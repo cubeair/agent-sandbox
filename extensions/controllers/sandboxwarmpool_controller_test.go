@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -3933,4 +3934,187 @@ func TestReconcilePool_SkipsDeleteOfSandboxAdoptedAfterList(t *testing.T) {
 			require.Equal(t, []string{tc.survivor}, poolSandboxNames(ctx, t, c, poolNamespace, poolNameHash))
 		})
 	}
+}
+
+// capacityTestTemplate returns the shared test template with a declared upper
+// bound, so the capacity gate can size one pool member.
+func capacityTestTemplate(namespace, cpu, memory string) *extensionsv1beta1.SandboxTemplate {
+	template := createTemplate(namespace)
+	template.Spec.PodTemplate.Spec.Containers[0].Resources = corev1.ResourceRequirements{
+		Limits: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse(cpu),
+			corev1.ResourceMemory: resource.MustParse(memory),
+		},
+	}
+	return template
+}
+
+// capacityTestNode returns one Ready, schedulable Node carrying cpu/memory.
+func capacityTestNode(cpu, memory string) *corev1.Node {
+	return &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: "capacity-node"},
+		Status: corev1.NodeStatus{
+			Allocatable: corev1.ResourceList{
+				corev1.ResourceCPU:    resource.MustParse(cpu),
+				corev1.ResourceMemory: resource.MustParse(memory),
+			},
+			Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}},
+		},
+	}
+}
+
+func countPoolMembers(ctx context.Context, t *testing.T, r *SandboxWarmPoolReconciler, poolNameHash string) int {
+	t.Helper()
+	list := &sandboxv1beta1.SandboxList{}
+	require.NoError(t, r.List(ctx, list, &client.ListOptions{Namespace: "default"}))
+	count := 0
+	for i := range list.Items {
+		if list.Items[i].Labels[warmPoolSandboxLabel] == poolNameHash {
+			count++
+		}
+	}
+	return count
+}
+
+// TestReconcilePoolCapacityClampsCreates covers the absolute (not additive)
+// clamp: the pool holds what the budget carries, and a second pass does not add
+// members on top of the ones already held.
+func TestReconcilePoolCapacityClampsCreates(t *testing.T) {
+	const poolNamespace = "default"
+	poolNameHash := sandboxcontrollers.NameHash("test-pool")
+	scheme := newTestScheme()
+	ctx := context.Background()
+	replicas := int32(5)
+
+	// 10 CPU / 12Gi carries three 2C/4Gi members.
+	template := capacityTestTemplate(poolNamespace, "2", "4Gi")
+	r := &SandboxWarmPoolReconciler{
+		Client:                       newFakeClient(scheme, template, capacityTestNode("10", "12Gi")),
+		Scheme:                       scheme,
+		MaxBatchSize:                 sandboxCreateDeleteMaxBatchSize,
+		UnschedulableRecheckInterval: 30 * time.Second,
+		Capacity:                     sandboxcontrollers.NewCapacityGate(1),
+	}
+	warmPool := newTestPool("test-pool", "test-template", replicas)
+
+	requeueAfter, err := r.reconcilePool(ctx, warmPool)
+	require.NoError(t, err)
+	require.Equal(t, 3, countPoolMembers(ctx, t, r, poolNameHash), "only the members the budget carries are created")
+	require.Equal(t, 30*time.Second, requeueAfter, "a capacity-limited pool polls for capacity")
+
+	condition := meta.FindStatusCondition(warmPool.Status.Conditions, extensionsv1beta1.SandboxWarmPoolConditionCapacityLimited)
+	require.NotNil(t, condition, "the pool reports why it holds fewer members than spec.replicas")
+	require.Equal(t, metav1.ConditionTrue, condition.Status)
+	require.Equal(t, sandboxv1beta1.SandboxReasonInsufficientCapacity, condition.Reason)
+	require.Contains(t, condition.Message, "3 of 5")
+
+	syncPoolExpectations(r, warmPool)
+	_, err = r.reconcilePool(ctx, warmPool)
+	require.NoError(t, err)
+	require.Equal(t, 3, countPoolMembers(ctx, t, r, poolNameHash),
+		"the members already held must not be added back on top of what fits")
+	require.Equal(t, int32(3), warmPool.Status.Replicas)
+}
+
+// TestReconcilePoolCapacityClampKeepsHealthyMembers covers the delete guard: the
+// excess check stays keyed on spec.replicas, so a clamp below the current member
+// count never deletes a healthy member.
+func TestReconcilePoolCapacityClampKeepsHealthyMembers(t *testing.T) {
+	const poolNamespace = "default"
+	poolNameHash := sandboxcontrollers.NameHash("test-pool")
+	scheme := newTestScheme()
+	ctx := context.Background()
+	replicas := int32(5)
+
+	template := capacityTestTemplate(poolNamespace, "2", "4Gi")
+	initial := []runtime.Object{template, capacityTestNode("10", "12Gi")}
+	for _, suffix := range []string{"-a", "-b", "-c", "-d"} {
+		sb := createPoolSandbox("test-pool", poolNamespace, poolNameHash, template, suffix)
+		sb.CreationTimestamp = metav1.Time{Time: time.Now().Add(-10 * time.Minute)}
+		sb.Status.Conditions = []metav1.Condition{{
+			Type:   string(sandboxv1beta1.SandboxConditionReady),
+			Status: metav1.ConditionTrue,
+		}}
+		initial = append(initial, sb)
+	}
+
+	r := &SandboxWarmPoolReconciler{
+		Client:                       newFakeClient(scheme, initial...),
+		Scheme:                       scheme,
+		MaxBatchSize:                 sandboxCreateDeleteMaxBatchSize,
+		UnschedulableRecheckInterval: 30 * time.Second,
+		Capacity:                     sandboxcontrollers.NewCapacityGate(1),
+	}
+	warmPool := newTestPool("test-pool", "test-template", replicas)
+
+	_, err := r.reconcilePool(ctx, warmPool)
+	require.NoError(t, err)
+	require.Equal(t, 4, countPoolMembers(ctx, t, r, poolNameHash),
+		"the clamp must not delete members the spec still asks for")
+}
+
+// TestReconcilePoolCapacityMissingLimits covers the fail-closed template: a
+// member with no declared upper bound cannot be sized, so the pool creates
+// nothing and says why instead of queueing members one by one.
+func TestReconcilePoolCapacityMissingLimits(t *testing.T) {
+	const poolNamespace = "default"
+	poolNameHash := sandboxcontrollers.NameHash("test-pool")
+	scheme := newTestScheme()
+	ctx := context.Background()
+	replicas := int32(2)
+
+	r := &SandboxWarmPoolReconciler{
+		Client:                       newFakeClient(scheme, createTemplate(poolNamespace), capacityTestNode("10", "12Gi")),
+		Scheme:                       scheme,
+		MaxBatchSize:                 sandboxCreateDeleteMaxBatchSize,
+		UnschedulableRecheckInterval: 30 * time.Second,
+		Capacity:                     sandboxcontrollers.NewCapacityGate(1),
+	}
+	warmPool := newTestPool("test-pool", "test-template", replicas)
+
+	_, err := r.reconcilePool(ctx, warmPool)
+	require.NoError(t, err)
+	require.Equal(t, 0, countPoolMembers(ctx, t, r, poolNameHash))
+
+	condition := meta.FindStatusCondition(warmPool.Status.Conditions, extensionsv1beta1.SandboxWarmPoolConditionCapacityLimited)
+	require.NotNil(t, condition)
+	require.Equal(t, metav1.ConditionTrue, condition.Status)
+	require.Equal(t, sandboxv1beta1.SandboxReasonMissingLimits, condition.Reason)
+}
+
+// TestReconcilePoolHoldsCapacityQueuedMember covers the churn fix: a member the
+// capacity gate refused has no Pod, so it looks like PodAbsent rather than
+// unschedulable, and the stuck-sandbox path would otherwise delete and recreate
+// it forever.
+func TestReconcilePoolHoldsCapacityQueuedMember(t *testing.T) {
+	const poolNamespace = "default"
+	poolNameHash := sandboxcontrollers.NameHash("test-pool")
+	scheme := newTestScheme()
+	ctx := context.Background()
+	replicas := int32(2)
+
+	template := createTemplate(poolNamespace)
+	queued := createPoolSandbox("test-pool", poolNamespace, poolNameHash, template, "-queued")
+	queued.CreationTimestamp = metav1.Time{Time: time.Now().Add(-10 * time.Minute)}
+	queued.Status.Conditions = []metav1.Condition{
+		{Type: string(sandboxv1beta1.SandboxConditionReady), Status: metav1.ConditionFalse},
+		{Type: string(sandboxv1beta1.SandboxConditionPodScheduled), Status: metav1.ConditionFalse, Reason: sandboxv1beta1.SandboxReasonPodAbsent},
+		{Type: string(sandboxv1beta1.SandboxConditionCapacityAvailable), Status: metav1.ConditionFalse, Reason: sandboxv1beta1.SandboxReasonInsufficientCapacity},
+	}
+
+	r := &SandboxWarmPoolReconciler{
+		Client:                       newFakeClient(scheme, template, queued),
+		Scheme:                       scheme,
+		MaxBatchSize:                 sandboxCreateDeleteMaxBatchSize,
+		UnschedulableRecheckInterval: 45 * time.Second,
+	}
+	warmPool := newTestPool("test-pool", "test-template", replicas)
+
+	requeueAfter, err := r.reconcilePool(ctx, warmPool)
+	require.NoError(t, err)
+
+	live := &sandboxv1beta1.Sandbox{}
+	require.NoError(t, r.Get(ctx, client.ObjectKeyFromObject(queued), live), "a capacity-queued member is held, not replaced")
+	require.Equal(t, int32(1), warmPool.Status.Replicas)
+	require.Equal(t, 45*time.Second, requeueAfter, "the pool polls for capacity instead of waiting for the resync")
 }

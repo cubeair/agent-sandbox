@@ -23,6 +23,7 @@ package capacity
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -49,6 +50,28 @@ func (r Resource) Add(o Resource) Resource {
 // LessOrEqual reports whether r fits within o.
 func (r Resource) LessOrEqual(o Resource) bool {
 	return r.MilliCPU <= o.MilliCPU && r.Memory <= o.Memory
+}
+
+// Subtract returns r minus o, never below zero. A cluster that is over-committed
+// by non-sandbox Pods has no capacity left to hand out, not a negative one.
+func (r Resource) Subtract(o Resource) Resource {
+	return Resource{
+		MilliCPU: max(0, r.MilliCPU-o.MilliCPU),
+		Memory:   max(0, r.Memory-o.Memory),
+	}
+}
+
+// Slots returns how many Pods of cost fit into available, bounded by the scarcer
+// of the two dimensions. A cost that declares nothing is unbounded.
+func Slots(available, cost Resource) int {
+	slots := math.MaxInt32
+	if cost.MilliCPU > 0 {
+		slots = min(slots, int(available.MilliCPU/cost.MilliCPU))
+	}
+	if cost.Memory > 0 {
+		slots = min(slots, int(available.Memory/cost.Memory))
+	}
+	return max(0, slots)
 }
 
 // IsZero reports whether r declares nothing.
@@ -242,6 +265,27 @@ func (l *Ledger) Total() Resource {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.totalLocked()
+}
+
+// ReservedExcept returns the sum of the reservations held by every Sandbox but
+// the ones in except. A pool calls it with its own members: the pool sizes
+// itself by how many slots the budget can carry in total, so counting its own
+// members on both sides would halve the target.
+func (l *Ledger) ReservedExcept(except []types.UID) Resource {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	skip := make(map[types.UID]struct{}, len(except))
+	for _, uid := range except {
+		skip[uid] = struct{}{}
+	}
+	total := Resource{}
+	for uid, held := range l.held {
+		if _, skipped := skip[uid]; skipped {
+			continue
+		}
+		total = total.Add(held.cost)
+	}
+	return total
 }
 
 func (l *Ledger) totalLocked() Resource {

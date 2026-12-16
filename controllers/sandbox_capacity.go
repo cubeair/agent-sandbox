@@ -84,13 +84,9 @@ func (r *SandboxReconciler) admitCapacity(ctx context.Context, sandbox *sandboxv
 		return false, gate.retryDelay(key), nil
 	}
 
-	nodes := &corev1.NodeList{}
-	if err := r.List(ctx, nodes); err != nil {
-		return false, 0, fmt.Errorf("list Nodes for the capacity budget: %w", err)
-	}
-	pods := &corev1.PodList{}
-	if err := r.List(ctx, pods); err != nil {
-		return false, 0, fmt.Errorf("list Pods for the committed capacity: %w", err)
+	budget, external, err := gate.budget(ctx, r.Client)
+	if err != nil {
+		return false, 0, err
 	}
 	waiting, err := r.waitingSandboxes(ctx, sandbox)
 	if err != nil {
@@ -103,8 +99,8 @@ func (r *SandboxReconciler) admitCapacity(ctx context.Context, sandbox *sandboxv
 		Created:   sandbox.CreationTimestamp.Time,
 		Cost:      cost,
 		Waiting:   waiting,
-		Committed: capacity.ExternalUsage(pods.Items),
-		Budget:    capacity.Budget(nodes.Items, gate.overcommitFactor),
+		Committed: external,
+		Budget:    budget,
 	})
 	if decision.Admitted {
 		gate.forget(key)
@@ -117,6 +113,32 @@ func (r *SandboxReconciler) admitCapacity(ctx context.Context, sandbox *sandboxv
 		fmt.Sprintf("Needs %s; %s of the %s budget is admitted; queue position %d",
 			cost, decision.Used, decision.Budget, decision.Rank))
 	return false, gate.retryDelay(key), nil
+}
+
+// budget returns the capacity Sandboxes may declare and the capacity that Pods
+// outside the sandbox path already reserve.
+func (g *CapacityGate) budget(ctx context.Context, reader client.Reader) (capacity.Resource, capacity.Resource, error) {
+	nodes := &corev1.NodeList{}
+	if err := reader.List(ctx, nodes); err != nil {
+		return capacity.Resource{}, capacity.Resource{}, fmt.Errorf("list Nodes for the capacity budget: %w", err)
+	}
+	pods := &corev1.PodList{}
+	if err := reader.List(ctx, pods); err != nil {
+		return capacity.Resource{}, capacity.Resource{}, fmt.Errorf("list Pods for the committed capacity: %w", err)
+	}
+	return capacity.Budget(nodes.Items, g.overcommitFactor), capacity.ExternalUsage(pods.Items), nil
+}
+
+// Snapshot returns the capacity no Sandbox has claimed yet, and the total budget
+// it is drawn from. Reservations held by the Sandboxes in except are set aside:
+// a warm pool asks with its own members, because it sizes itself against the
+// whole budget rather than against what is left after itself.
+func (g *CapacityGate) Snapshot(ctx context.Context, reader client.Reader, except []types.UID) (available, budget capacity.Resource, err error) {
+	budget, external, err := g.budget(ctx, reader)
+	if err != nil {
+		return capacity.Resource{}, capacity.Resource{}, err
+	}
+	return budget.Subtract(external).Subtract(g.ledger.ReservedExcept(except)), budget, nil
 }
 
 // waitingSandboxes returns the Sandboxes that are waiting for capacity. They

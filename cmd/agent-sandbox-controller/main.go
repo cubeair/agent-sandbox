@@ -549,6 +549,11 @@ func main() {
 		sandboxRecorder = mgr.GetEventRecorder("sandbox-controller")
 	}
 
+	// One gate for every Sandbox-creating controller: the reservations the
+	// sandbox controller records are what keep a warm pool from refilling past
+	// the budget the plain Sandboxes already claimed.
+	capacityGate := controllers.NewCapacityGate(capacityOvercommitFactor)
+
 	sandboxReconciler := &controllers.SandboxReconciler{
 		Client:            mgr.GetClient(),
 		APIReader:         mgr.GetAPIReader(),
@@ -557,7 +562,7 @@ func main() {
 		Tracer:            instrumenter,
 		ClusterDomain:     clusterDomain,
 		WriteBehindWindow: sandboxWriteBehindWindow,
-		Capacity:          controllers.NewCapacityGate(capacityOvercommitFactor),
+		Capacity:          capacityGate,
 	}
 	if err = sandboxReconciler.SetupWithManager(mgr, sandboxConcurrentWorkers); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "Sandbox")
@@ -661,6 +666,7 @@ func main() {
 			MaxRefillRate:                sandboxWarmPoolMaxRefillRate,
 			ReadinessGracePeriod:         sandboxWarmPoolReadinessGracePeriod,
 			UnschedulableRecheckInterval: sandboxWarmPoolUnschedulableRecheckInterval,
+			Capacity:                     capacityGate,
 		}).SetupWithManager(mgr, sandboxWarmPoolConcurrentWorkers); err != nil {
 			setupLog.Error(err, "unable to create controller", "controller", "SandboxWarmPool")
 			os.Exit(1)

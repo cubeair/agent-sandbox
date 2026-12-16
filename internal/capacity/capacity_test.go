@@ -15,6 +15,7 @@
 package capacity
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -239,4 +240,31 @@ func TestLedgerHoldKeepsFirstCost(t *testing.T) {
 func TestResourceString(t *testing.T) {
 	require.Equal(t, "4/6Gi", Resource{MilliCPU: 4000, Memory: 6 << 30}.String())
 	require.Equal(t, "250m/128Mi", Resource{MilliCPU: 250, Memory: 128 << 20}.String())
+}
+
+func TestResourceSubtractClampsAtZero(t *testing.T) {
+	budget := Resource{MilliCPU: 4000, Memory: 4 << 30}
+	require.Equal(t, Resource{MilliCPU: 2000, Memory: 2 << 30}, budget.Subtract(Resource{MilliCPU: 2000, Memory: 2 << 30}))
+	require.Equal(t, Resource{}, budget.Subtract(Resource{MilliCPU: 8000, Memory: 8 << 30}))
+	require.Equal(t, Resource{MilliCPU: 3000}, budget.Subtract(Resource{MilliCPU: 1000, Memory: 8 << 30}),
+		"an over-committed dimension leaves no capacity, not a negative one")
+}
+
+func TestSlotsTakesTheScarcerDimension(t *testing.T) {
+	slot := Resource{MilliCPU: 2000, Memory: 4 << 30}
+	require.Equal(t, 3, Slots(Resource{MilliCPU: 10000, Memory: 12 << 30}, slot))
+	require.Equal(t, 2, Slots(Resource{MilliCPU: 4000, Memory: 12 << 30}, slot), "CPU is the limit here")
+	require.Equal(t, 0, Slots(Resource{}, slot))
+	require.Equal(t, 0, Slots(Resource{MilliCPU: 1999, Memory: 12 << 30}, slot))
+	require.Equal(t, math.MaxInt32, Slots(Resource{}, Resource{}), "a slot that declares nothing is unbounded")
+}
+
+func TestLedgerReservedExcept(t *testing.T) {
+	ledger := NewLedger()
+	ledger.Hold("a", types.NamespacedName{Name: "a"}, Resource{MilliCPU: 1000, Memory: 1 << 30})
+	ledger.Hold("b", types.NamespacedName{Name: "b"}, Resource{MilliCPU: 2000, Memory: 2 << 30})
+	require.Equal(t, Resource{MilliCPU: 3000, Memory: 3 << 30}, ledger.ReservedExcept(nil))
+	require.Equal(t, Resource{MilliCPU: 2000, Memory: 2 << 30}, ledger.ReservedExcept([]types.UID{"a"}),
+		"a pool sets its own members aside")
+	require.Equal(t, Resource{}, ledger.ReservedExcept([]types.UID{"a", "b"}))
 }

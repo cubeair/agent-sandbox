@@ -50,6 +50,7 @@ import (
 	sandboxv1beta1 "sigs.k8s.io/agent-sandbox/api/v1beta1"
 	sandboxcontrollers "sigs.k8s.io/agent-sandbox/controllers"
 	extensionsv1beta1 "sigs.k8s.io/agent-sandbox/extensions/api/v1beta1"
+	"sigs.k8s.io/agent-sandbox/internal/capacity"
 )
 
 const (
@@ -134,6 +135,12 @@ type SandboxWarmPoolReconciler struct {
 	// Recorder emits pool-level Events (e.g. WarmPoolNotProgressing). May be
 	// nil (tests); all uses are nil-guarded.
 	Recorder events.EventRecorder
+
+	// Capacity, when set, caps how many members the pool may hold by the cluster
+	// capacity budget and holds members the gate refused for capacity instead of
+	// deleting them. Nil disables the cap (tests, and controller builds without
+	// the capacity gate).
+	Capacity *sandboxcontrollers.CapacityGate
 
 	// expectations tracks in-flight sandbox creations/deletions per pool so a
 	// reconcile never re-creates toward the target off a cache that has not
@@ -542,6 +549,7 @@ func (r *SandboxWarmPoolReconciler) reconcilePool(ctx context.Context, warmPool 
 	now := r.clockNow()
 	var healthySandboxes []sandboxv1beta1.Sandbox
 	unschedulableReplicas := int32(0)
+	capacityQueuedReplicas := int32(0)
 	gatedReplicas := int32(0)
 	// nextGraceDeadline is the time remaining until the earliest readiness
 	// grace deadline among not-yet-Ready sandboxes (0 = none pending).
@@ -563,6 +571,18 @@ func (r *SandboxWarmPoolReconciler) reconcilePool(ctx context.Context, warmPool 
 				if remaining := graceWindow - age + graceRequeueSlack; nextGraceDeadline == 0 || remaining < nextGraceDeadline {
 					nextGraceDeadline = remaining
 				}
+				healthySandboxes = append(healthySandboxes, sb)
+				continue
+			}
+			// A member the capacity gate refused has no Pod, so its mirrored
+			// PodScheduled condition is False/PodAbsent rather than
+			// False/Unschedulable: the stuck-sandbox path below would delete it
+			// and its replacement would queue in exactly the same way, an
+			// unbounded delete->create loop through the gate. Hold it like an
+			// unschedulable member and let the capacity recheck requeue re-run
+			// this evaluation.
+			if isSandboxCapacityQueued(&sb) {
+				capacityQueuedReplicas++
 				healthySandboxes = append(healthySandboxes, sb)
 				continue
 			}
@@ -623,11 +643,52 @@ func (r *SandboxWarmPoolReconciler) reconcilePool(ctx context.Context, warmPool 
 	// never balloon past spec.replicas while deletes lag (#1215).
 	totalReplicas := currentReplicas + inactiveReplicas
 
+	// Cap the pool by the cluster capacity budget. The cap is absolute rather
+	// than additive: the budget is divided by one member's declaration with the
+	// pool's own members excluded from the claimed side, because spec.replicas
+	// already caps the result. An additive cap (fits + existing members) counts
+	// the members twice, fills the pool past the budget and leaves every member
+	// queued.
+	createTarget := desiredReplicas
+	capacityReason, capacityMessage := "", ""
+	if r.Capacity != nil && tmplErr == nil && totalReplicas < desiredReplicas {
+		target, reason, message, err := r.capacityTarget(ctx, sandboxList.Items, template, desiredReplicas)
+		if err != nil {
+			logger.Error(err, "Failed to size the pool against the capacity budget")
+			allErrors = errors.Join(allErrors, err)
+			requeueAfter = minNonZeroDuration(requeueAfter, expectationsPendingRequeueDelay)
+		} else {
+			createTarget = target
+			capacityReason, capacityMessage = reason, message
+		}
+	}
+	if r.Capacity != nil {
+		condition := metav1.Condition{
+			Type:               extensionsv1beta1.SandboxWarmPoolConditionCapacityLimited,
+			Status:             metav1.ConditionFalse,
+			Reason:             sandboxv1beta1.SandboxReasonSufficientCapacity,
+			Message:            fmt.Sprintf("The %d requested replicas fit the capacity budget", desiredReplicas),
+			ObservedGeneration: warmPool.Generation,
+		}
+		if capacityReason != "" {
+			condition.Status = metav1.ConditionTrue
+			condition.Reason = capacityReason
+			condition.Message = capacityMessage
+			logger.Info("Pool limited by the capacity budget",
+				"desired", desiredReplicas, "target", createTarget, "message", capacityMessage)
+			// Nothing else touches a pool whose members cannot get a Pod:
+			// wait for capacity on a rate-limited requeue.
+			requeueAfter = minNonZeroDuration(requeueAfter, r.unschedulableRecheckInterval())
+		}
+		meta.SetStatusCondition(&warmPool.Status.Conditions, condition)
+	}
+
 	logger.Info("Pool status",
 		"desired", desiredReplicas,
 		"current", currentReplicas,
 		"inactive", inactiveReplicas,
 		"unschedulable", unschedulableReplicas,
+		"capacityQueued", capacityQueuedReplicas,
 		"gated", gatedReplicas,
 		"poolName", warmPool.Name,
 		"poolNameHash", poolNameHash)
@@ -654,7 +715,7 @@ func (r *SandboxWarmPoolReconciler) reconcilePool(ctx context.Context, warmPool 
 	// Record the observed member count and check whether replacement creation
 	// should yield to a recent member drop (claim adoption burst). No-op when
 	// ReplenishDelay is zero.
-	replenishHold := r.observeMembersForReplenish(poolKey, currentReplicas, desiredReplicas, now)
+	replenishHold := r.observeMembersForReplenish(poolKey, currentReplicas, createTarget, now)
 
 	// Create new sandboxes if we need more.
 	// Hard invariant: never create while the existing population (active,
@@ -666,7 +727,7 @@ func (r *SandboxWarmPoolReconciler) reconcilePool(ctx context.Context, warmPool 
 	// as terminating members must keep the hold's wake-up armed, so that once
 	// the deletions are observed the remaining hold window (not a watch-event
 	// race) decides when refill starts.
-	if replenishHold > 0 && currentReplicas < desiredReplicas && tmplErr == nil {
+	if replenishHold > 0 && currentReplicas < createTarget && tmplErr == nil {
 		// Members recently dropped out of the pool (e.g. adopted by a burst
 		// of claims). Defer replacement creation so the burst gets the API
 		// server budget first; status above still reflects actual counts.
@@ -681,8 +742,8 @@ func (r *SandboxWarmPoolReconciler) reconcilePool(ctx context.Context, warmPool 
 			"deficit", desiredReplicas-currentReplicas,
 			"requeueAfter", replenishHold)
 		requeueAfter = minNonZeroDuration(requeueAfter, replenishHold)
-	} else if totalReplicas < desiredReplicas && tmplErr == nil {
-		deficit := min(desiredReplicas-totalReplicas, maxBatchSize)
+	} else if totalReplicas < createTarget && tmplErr == nil {
+		deficit := min(createTarget-totalReplicas, maxBatchSize)
 		// Shape first, then gate: the token bucket decides how many creates
 		// this pass may issue, and the expectations gate below decides
 		// whether issuing them against the current cache is safe.
@@ -833,6 +894,13 @@ func (r *SandboxWarmPoolReconciler) reconcilePool(ctx context.Context, warmPool 
 	if cause != "" {
 		requeueAfter = minNonZeroDuration(requeueAfter, r.unschedulableRecheckInterval())
 	}
+	if capacityQueuedReplicas > 0 {
+		// Capacity-queued members wake nothing else in the pool: their own
+		// Sandbox events do not move while they wait, and a different object
+		// releasing capacity is not a pool event. Poll for the refill instead of
+		// relying on the ~10h resync.
+		requeueAfter = minNonZeroDuration(requeueAfter, r.unschedulableRecheckInterval())
+	}
 
 	// Self-schedule the post-grace evaluation for not-yet-Ready sandboxes so
 	// the stuck-GC and the unschedulable-hold run on time even in a cluster
@@ -849,6 +917,60 @@ func (r *SandboxWarmPoolReconciler) reconcilePool(ctx context.Context, warmPool 
 	}
 
 	return requeueAfter, allErrors
+}
+
+// capacityTarget returns how many members the pool may hold, and why it holds
+// fewer than desired. The target is absolute: the capacity no Sandbox has
+// claimed yet, plus the slots the pool's own members already occupy is not
+// added back, because the budget divided by one slot already includes them.
+//
+// A template without a declared upper bound cannot be sized (the member could
+// take a whole Node), so the target is zero rather than the desired count: the
+// members would be created and then refused by the gate one by one.
+func (r *SandboxWarmPoolReconciler) capacityTarget(
+	ctx context.Context,
+	members []sandboxv1beta1.Sandbox,
+	template *extensionsv1beta1.SandboxTemplate,
+	desired int32,
+) (target int32, reason, message string, err error) {
+	slot, err := capacity.PodRequirements(&template.Spec.PodTemplate.Spec)
+	if err != nil {
+		if _, missing := errors.AsType[*capacity.MissingLimitsError](err); missing {
+			return 0, sandboxv1beta1.SandboxReasonMissingLimits,
+				fmt.Sprintf("The template cannot be sized against the capacity budget: %v", err), nil
+		}
+		return desired, "", "", fmt.Errorf("size the warm pool template: %w", err)
+	}
+	own := make([]types.UID, 0, len(members))
+	for i := range members {
+		own = append(own, members[i].UID)
+	}
+	available, budget, err := r.Capacity.Snapshot(ctx, r.Client, own)
+	if err != nil {
+		return desired, "", "", fmt.Errorf("read the capacity budget for the warm pool: %w", err)
+	}
+	slots := capacity.Slots(available, slot)
+	if slots >= int(desired) {
+		return desired, "", "", nil
+	}
+	return int32(slots), sandboxv1beta1.SandboxReasonInsufficientCapacity,
+		fmt.Sprintf("%d of %d replicas fit: one sandbox carries %s and %s of the %s budget is unclaimed",
+			slots, desired, slot, available, budget), nil
+}
+
+// isSandboxCapacityQueued reports whether a pool member is waiting for the
+// capacity gate rather than being stuck, and so should be held instead of
+// replaced.
+func isSandboxCapacityQueued(sb *sandboxv1beta1.Sandbox) bool {
+	if !sb.DeletionTimestamp.IsZero() {
+		return false
+	}
+	cond := meta.FindStatusCondition(sb.Status.Conditions, string(sandboxv1beta1.SandboxConditionCapacityAvailable))
+	if cond == nil || cond.Status != metav1.ConditionFalse {
+		return false
+	}
+	return cond.Reason == sandboxv1beta1.SandboxReasonInsufficientCapacity ||
+		cond.Reason == sandboxv1beta1.SandboxReasonMissingLimits
 }
 
 // minNonZeroDuration returns the smaller of two requeue delays, treating zero

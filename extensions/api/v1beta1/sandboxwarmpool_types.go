@@ -29,6 +29,11 @@ const (
 	TemplateRefField = ".spec.sandboxTemplateRef.name"
 )
 
+// SandboxWarmPoolConditionCapacityLimited reports whether the pool holds fewer
+// members than spec.replicas because the cluster capacity budget cannot carry
+// them. It is absent when the capacity gate is disabled.
+const SandboxWarmPoolConditionCapacityLimited = "CapacityLimited"
+
 // SandboxTemplateRef references a SandboxTemplate.
 type SandboxTemplateRef struct {
 	// name of the SandboxTemplate
@@ -135,6 +140,15 @@ type SandboxWarmPoolStatus struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// conditions report the pool's state where it differs from spec.replicas.
+	// A pool held below spec.replicas by the cluster capacity budget reports
+	// CapacityLimited=True with reason InsufficientCapacity, so clients can tell
+	// a healthy but saturated pool from a broken one.
+	// +optional
+	// +listType=map
+	// +listMapKey=type
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
 // +genclient

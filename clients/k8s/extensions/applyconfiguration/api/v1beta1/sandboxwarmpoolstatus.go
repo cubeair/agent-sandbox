@@ -16,6 +16,10 @@
 
 package v1beta1
 
+import (
+	v1 "k8s.io/client-go/applyconfigurations/meta/v1"
+)
+
 // SandboxWarmPoolStatusApplyConfiguration represents a declarative configuration of the SandboxWarmPoolStatus type for use
 // with apply.
 //
@@ -33,6 +37,11 @@ type SandboxWarmPoolStatusApplyConfiguration struct {
 	// changes do not bump the pool's generation, so this does not track template
 	// rollout progress.
 	ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
+	// conditions report the pool's state where it differs from spec.replicas.
+	// A pool held below spec.replicas by the cluster capacity budget reports
+	// CapacityLimited=True with reason InsufficientCapacity, so clients can tell
+	// a healthy but saturated pool from a broken one.
+	Conditions []v1.ConditionApplyConfiguration `json:"conditions,omitempty"`
 }
 
 // SandboxWarmPoolStatusApplyConfiguration constructs a declarative configuration of the SandboxWarmPoolStatus type for use with
@@ -70,5 +79,18 @@ func (b *SandboxWarmPoolStatusApplyConfiguration) WithSelector(value string) *Sa
 // If called multiple times, the ObservedGeneration field is set to the value of the last call.
 func (b *SandboxWarmPoolStatusApplyConfiguration) WithObservedGeneration(value int64) *SandboxWarmPoolStatusApplyConfiguration {
 	b.ObservedGeneration = &value
+	return b
+}
+
+// WithConditions adds the given value to the Conditions field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Conditions field.
+func (b *SandboxWarmPoolStatusApplyConfiguration) WithConditions(values ...*v1.ConditionApplyConfiguration) *SandboxWarmPoolStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithConditions")
+		}
+		b.Conditions = append(b.Conditions, *values[i])
+	}
 	return b
 }
