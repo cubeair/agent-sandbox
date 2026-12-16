@@ -245,6 +245,20 @@ func (l *Ledger) ReleaseKey(key types.NamespacedName) {
 	}
 }
 
+// UIDForKey returns the uid holding the reservation for key. Callers use it where
+// a Sandbox is already gone and only the request key is known, but they still
+// need the uid to decide whether the Sandbox's Pod is gone too.
+func (l *Ledger) UIDForKey(key types.NamespacedName) (types.UID, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for uid, held := range l.held {
+		if held.key == key {
+			return uid, true
+		}
+	}
+	return "", false
+}
+
 // Held reports whether uid holds a reservation.
 func (l *Ledger) Held(uid types.UID) bool {
 	l.mu.Lock()

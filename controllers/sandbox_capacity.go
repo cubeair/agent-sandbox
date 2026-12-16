@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -183,15 +184,46 @@ func hasBackingPod(sandbox *sandboxv1beta1.Sandbox) bool {
 	return condition != nil && condition.Reason != sandboxv1beta1.SandboxReasonPodAbsent
 }
 
-// releaseCapacity frees the Sandbox's share of the budget. It accepts a nil
-// Sandbox for the case where the Sandbox was deleted before its UID was read.
-func (r *SandboxReconciler) releaseCapacity(sandbox *sandboxv1beta1.Sandbox, key types.NamespacedName) {
+// releaseCapacityIfDrained frees the Sandbox's share of the budget once nothing
+// is left running for it.
+//
+// A deleted or suspended Sandbox outlives its own deletion by its Pod's
+// termination grace period (Kubernetes defaults to 30s), and releasing at the
+// Sandbox's deletion would admit the next Sandbox onto capacity that the still
+// terminating Pod occupies. So the reservation is held until the Pod carrying
+// this Sandbox's UID is gone; the Pod watch (Owns) re-triggers the reconcile
+// that finally releases it.
+func (r *SandboxReconciler) releaseCapacityIfDrained(ctx context.Context, sandbox *sandboxv1beta1.Sandbox, key types.NamespacedName) {
 	if r.Capacity == nil {
 		return
 	}
+	uid := types.UID("")
+	if sandbox != nil {
+		uid = sandbox.UID
+	}
+	if uid == "" {
+		if held, ok := r.Capacity.ledger.UIDForKey(key); ok {
+			uid = held
+		}
+	}
+	if uid != "" {
+		pods := &corev1.PodList{}
+		if err := r.List(ctx, pods, client.InNamespace(key.Namespace), client.MatchingLabels{
+			sandboxv1beta1.SandboxUIDLabel: string(uid),
+		}); err != nil {
+			// Keep the reservation: over-counting capacity delays an admission,
+			// admitting twice can take a Node down.
+			log.FromContext(ctx).Error(err, "Failed to check for a lingering Pod; holding the capacity reservation",
+				"sandbox", key)
+			return
+		}
+		if len(pods.Items) > 0 {
+			return
+		}
+	}
 	r.Capacity.forget(key)
-	if sandbox != nil && sandbox.UID != "" {
-		r.Capacity.ledger.Release(sandbox.UID)
+	if uid != "" {
+		r.Capacity.ledger.Release(uid)
 		return
 	}
 	r.Capacity.ledger.ReleaseKey(key)

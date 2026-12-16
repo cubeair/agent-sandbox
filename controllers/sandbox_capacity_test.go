@@ -15,6 +15,7 @@
 package controllers
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -166,8 +167,10 @@ func TestAdmitCapacityRefusesMissingLimits(t *testing.T) {
 	require.Contains(t, condition.Message, "limit")
 }
 
-// TestReconcileReleasesCapacityOnDelete proves a deleted Sandbox frees its share,
-// which is what admits the Sandboxes queued behind it.
+// TestReconcileReleasesCapacityOnDelete proves a deleted Sandbox frees its share
+// once its Pod is gone, which is what admits the Sandboxes queued behind it. The
+// Pod outlives the Sandbox by its termination grace period, and until it is gone
+// the capacity it occupies is not free.
 func TestReconcileReleasesCapacityOnDelete(t *testing.T) {
 	now := time.Now()
 	first := capacitySandbox("sb-1", "uid-1", now)
@@ -183,6 +186,12 @@ func TestReconcileReleasesCapacityOnDelete(t *testing.T) {
 	require.NoError(t, c.Delete(t.Context(), first))
 	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(first)})
 	require.NoError(t, err)
+	require.True(t, r.Capacity.ledger.Held("uid-1"),
+		"the Pod still terminates, so its capacity is not free yet")
+
+	require.NoError(t, deleteSandboxPods(t.Context(), c, "uid-1"))
+	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(first)})
+	require.NoError(t, err)
 	require.False(t, r.Capacity.ledger.Held("uid-1"))
 
 	_, _, err = r.reconcilePod(t.Context(), second.DeepCopy(), NameHash(second.Name), nil)
@@ -191,7 +200,8 @@ func TestReconcileReleasesCapacityOnDelete(t *testing.T) {
 }
 
 // TestReconcileReleasesCapacityWhenSuspended covers an idle Sandbox releasing its
-// share so it is not held from an active one.
+// share so it is not held from an active one, once the Pod the suspension deletes
+// is gone.
 func TestReconcileReleasesCapacityWhenSuspended(t *testing.T) {
 	sandbox := capacitySandbox("sb-1", "uid-1", time.Now())
 	c := newFakeClient(capacityNode("2", "4Gi"), sandbox)
@@ -204,9 +214,25 @@ func TestReconcileReleasesCapacityWhenSuspended(t *testing.T) {
 	suspended := sandbox.DeepCopy()
 	suspended.Spec.OperatingMode = sandboxv1beta1.SandboxOperatingModeSuspended
 	require.NoError(t, c.Update(t.Context(), suspended))
+	require.NoError(t, deleteSandboxPods(t.Context(), c, "uid-1"))
 	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(sandbox)})
 	require.NoError(t, err)
 	require.False(t, r.Capacity.ledger.Held("uid-1"))
+}
+
+// deleteSandboxPods removes the Pods carrying uid's label, standing in for the
+// Pod actually disappearing after its termination grace period.
+func deleteSandboxPods(ctx context.Context, c client.Client, uid string) error {
+	pods := &corev1.PodList{}
+	if err := c.List(ctx, pods, client.MatchingLabels{sandboxv1beta1.SandboxUIDLabel: uid}); err != nil {
+		return err
+	}
+	for i := range pods.Items {
+		if err := c.Delete(ctx, &pods.Items[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // TestRebuildCapacitySeedsSandboxesWithPods keeps a controller restart from

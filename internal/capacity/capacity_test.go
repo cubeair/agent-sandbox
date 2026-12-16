@@ -219,6 +219,11 @@ func TestLedgerReleaseFreesCapacity(t *testing.T) {
 	require.False(t, ledger.Admit(Request{UID: "b", Key: types.NamespacedName{Name: "b"}, Cost: cost, Budget: budget}).Admitted)
 
 	require.True(t, ledger.Held("a"))
+	uid, ok := ledger.UIDForKey(key)
+	require.True(t, ok)
+	require.Equal(t, types.UID("a"), uid)
+	_, ok = ledger.UIDForKey(types.NamespacedName{Name: "absent"})
+	require.False(t, ok)
 	ledger.ReleaseKey(key)
 	require.False(t, ledger.Held("a"))
 	require.True(t, ledger.Admit(Request{UID: "b", Key: types.NamespacedName{Name: "b"}, Cost: cost, Budget: budget}).Admitted)

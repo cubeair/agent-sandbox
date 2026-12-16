@@ -424,8 +424,9 @@ func (r *SandboxReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 			r.resumeStartTimes.Delete(req.NamespacedName)
 			r.deferralClock.clear(req.NamespacedName)
 			r.recreateBackoff.clear(req.NamespacedName)
-			// The Sandbox is gone, so its share of the budget is free again.
-			r.releaseCapacity(nil, req.NamespacedName)
+			// The Sandbox is gone; its share of the budget frees up once the Pod
+			// that still terminates is gone as well.
+			r.releaseCapacityIfDrained(ctx, nil, req.NamespacedName)
 			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{}, err
@@ -450,15 +451,19 @@ func (r *SandboxReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		r.deferralClock.clear(req.NamespacedName)
 		r.recreateBackoff.clear(req.NamespacedName)
 		r.forgetSandboxCreationMetrics(sandbox.UID)
-		// The Sandbox is going away, so its share of the budget is free again.
-		r.releaseCapacity(sandbox, req.NamespacedName)
+		// The Sandbox is going away; hold its reservation until its Pod is gone,
+		// otherwise the next Sandbox is admitted onto a Node that has not freed
+		// the capacity yet.
+		r.releaseCapacityIfDrained(ctx, sandbox, req.NamespacedName)
 		return ctrl.Result{}, nil
 	}
 
 	// A suspended Sandbox has no backing Pod and holds no capacity, so an idle
 	// Sandbox does not keep the budget from an active one. Resuming reclaims it.
+	// The release waits for the Pod the suspension deletes to disappear, so the
+	// termination grace period is not a window for a second admission.
 	if sandbox.Spec.OperatingMode == sandboxv1beta1.SandboxOperatingModeSuspended {
-		r.releaseCapacity(sandbox, req.NamespacedName)
+		r.releaseCapacityIfDrained(ctx, sandbox, req.NamespacedName)
 	}
 
 	// Backoff only has meaning while this Sandbox can recreate Failed Pods.
