@@ -28,6 +28,51 @@ For the benchmark data and sizing rationale behind these settings — including 
 * `--sandbox-warm-pool-replenish-delay` (default: `0`): How long the SandboxWarmPool controller defers creating replacement sandboxes after pool members drop out of the pool (e.g. a burst of SandboxClaims adopting warm sandboxes), so the burst gets API server priority. The hold re-arms while members keep dropping. `0` (default) replenishes immediately. Caution: while refill is deferred, a failed claim create can leave the pool drained — see the fragility warning in [Performance Tuning](performance-tuning.md#warm-pool-refill-shaping) before enabling.
 * `--enable-warm-pool-eviction` (default: `true`): Mark pods created by a warm pool as ready-to-evict by default.
 
+## Capacity Admission
+
+The Sandbox controller admits a Sandbox only when the declared capacity of its Pod fits in the cluster budget. The flag below tunes that budget; the rest of this section describes the semantics and the limits of the estimate.
+
+* `--capacity-overcommit-factor` (default: `1.0`): Multiplier applied to the Nodes' allocatable CPU and memory when deciding whether a Sandbox fits. `1.0` admits declared limits up to the allocatable total; values above `1` allow deliberate overcommit. A non-finite, zero, or negative value stops the controller at startup instead of silently admitting everything.
+
+### How the budget is computed
+
+* **Budget**: the sum of `status.allocatable` over every schedulable Node, multiplied by `--capacity-overcommit-factor`.
+* **Already reserved**: the `requests` of every Pod that is not a sandbox Pod (system components, DaemonSets, other workloads) are subtracted, so a node that is already busy does not lend its capacity to sandboxes twice.
+* **Cost of one Sandbox**: per container, `max(requests, limits)` summed over the containers (init containers count too) of `spec.podTemplate`. A container without `limits` is treated as unbounded: the Sandbox is not admitted and reports `CapacityAvailable=False, reason=MissingLimits`. This is fail-closed on purpose — an unlimited Sandbox could take a whole Node.
+* **Ledger**: the controller keeps an in-memory reservation per Sandbox UID. A reservation is taken at admission, not when the Pod becomes visible, so concurrent reconciles cannot admit the same capacity twice; it is released when the Sandbox is deleted or suspended. The table is rebuilt from the Sandboxes that already have a Pod when the controller starts.
+
+### What a waiting Sandbox looks like
+
+A Sandbox that does not fit is not given a Pod. It reports:
+
+```text
+CapacityAvailable=False
+  reason: InsufficientCapacity
+  message: Needs 2/4Gi; 6200m/12428Mi of the 10/16353344Ki budget is admitted; queue position 2
+Ready=False
+  reason: InsufficientCapacity
+```
+
+Queue position is FIFO by `creationTimestamp` (ties broken by name), and a Sandbox is admitted when everything queued ahead of it plus itself fits — so a small Sandbox is not blocked by a large one behind it. A waiting Sandbox retries with a growing delay (30s, 2m, then 5m) and is woken immediately when capacity is released by a Sandbox deletion or when a Node's capacity changes.
+
+`SandboxWarmPool` uses the same budget: it creates at most the number of members that fit, and reports `CapacityLimited=True, reason=InsufficientCapacity` with a message such as `3 of 10 replicas fit`. Members the gate refused are held, not deleted and re-created.
+
+### Metrics
+
+* `agent_sandbox_capacity_queued{namespace}`: Sandboxes waiting for capacity.
+* `agent_sandbox_warmpool_capacity_limited{namespace, warmpool_name}`: `1` when a pool holds fewer members than `spec.replicas` because the budget is exhausted.
+
+See [examples/capacity](../examples/capacity/) for a runnable walkthrough and [the capacity metrics](metrics.md) alongside the rest of the reference.
+
+### Known limits
+
+* The budget is a cluster-wide total, not a per-Node packing decision. With multiple Nodes, node affinity, topology spread constraints, taints, or large per-Node reservations, the total over- or under-estimates what a given Sandbox can actually get. Scheduler-side rejections still happen; the gate only bounds declared capacity.
+* Declared capacity is not usage. A container that bursts up to its `limits` can still contend with its neighbours on the same Node; cgroups, not this gate, bound that.
+* Only CPU and memory are accounted. `ephemeral-storage`, GPUs, and other extended resources are not part of the budget yet.
+* A Sandbox with `operatingMode: Suspended` releases its reservation, matching a workload that idles most of the time and bursts occasionally.
+* Callers must treat `InsufficientCapacity` as "queued", not "failed": retrying the creation of a queued Sandbox only lengthens the queue.
+* A warm pool is only woken by its own members and by its own re-check interval, so capacity released elsewhere reaches it on that interval rather than immediately.
+
 ## Warm Pool Readiness
 
 A `SandboxWarmPool` can override the readiness grace period for its own sandboxes with `spec.readinessGracePeriodSeconds`, for example for a pool backed by a slower runtime. The effective value is the pool field, then an explicitly set `--sandbox-warm-pool-readiness-grace-period` flag, then the value from the [agent-sandbox-config ConfigMap](#agent-sandbox-config-configmap), then the built-in default. The unschedulable re-check interval stays controller-level.

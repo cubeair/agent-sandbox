@@ -17,6 +17,7 @@ package metrics
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -559,4 +560,47 @@ func TestWarmPoolCollectorSkipsSandboxListWithoutPools(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 0, count)
 	require.False(t, listedSandboxes.Load(), "sandboxes were listed although no warm pools exist")
+}
+
+// TestWarmPoolCollectorCapacityLimited covers
+// agent_sandbox_warmpool_capacity_limited: every live pool reports 0 or 1, so a
+// pool that fits its spec.replicas is visible as healthy rather than absent.
+func TestWarmPoolCollectorCapacityLimited(t *testing.T) {
+	limited := &extensionsv1beta1.SandboxWarmPool{
+		ObjectMeta: metav1.ObjectMeta{Name: "tight", Namespace: "default", UID: "uid-tight"},
+		Spec: extensionsv1beta1.SandboxWarmPoolSpec{
+			TemplateRef: extensionsv1beta1.SandboxTemplateRef{Name: "template-1"},
+		},
+		Status: extensionsv1beta1.SandboxWarmPoolStatus{
+			Conditions: []metav1.Condition{{
+				Type:   extensionsv1beta1.SandboxWarmPoolConditionCapacityLimited,
+				Status: metav1.ConditionTrue,
+				Reason: sandboxv1beta1.SandboxReasonInsufficientCapacity,
+			}},
+		},
+	}
+	healthy := &extensionsv1beta1.SandboxWarmPool{
+		ObjectMeta: metav1.ObjectMeta{Name: "roomy", Namespace: "default", UID: "uid-roomy"},
+		Spec: extensionsv1beta1.SandboxWarmPoolSpec{
+			TemplateRef: extensionsv1beta1.SandboxTemplateRef{Name: "template-1"},
+		},
+		Status: extensionsv1beta1.SandboxWarmPoolStatus{
+			Conditions: []metav1.Condition{{
+				Type:   extensionsv1beta1.SandboxWarmPoolConditionCapacityLimited,
+				Status: metav1.ConditionFalse,
+				Reason: sandboxv1beta1.SandboxReasonSufficientCapacity,
+			}},
+		},
+	}
+
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(NewWarmPoolCollector(newFakeClient(limited, healthy).Build(), logr.Discard()))
+
+	expected := `
+# HELP agent_sandbox_warmpool_capacity_limited 1 when a warm pool holds fewer members than spec.replicas because the capacity budget is exhausted, 0 otherwise.
+# TYPE agent_sandbox_warmpool_capacity_limited gauge
+agent_sandbox_warmpool_capacity_limited{namespace="default",warmpool_name="roomy"} 0
+agent_sandbox_warmpool_capacity_limited{namespace="default",warmpool_name="tight"} 1
+`
+	require.NoError(t, testutil.GatherAndCompare(registry, strings.NewReader(expected), "agent_sandbox_warmpool_capacity_limited"))
 }

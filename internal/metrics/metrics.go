@@ -303,6 +303,32 @@ var (
 		nil,
 	)
 
+	// AgentSandboxCapacityQueuedDesc describes the agent_sandbox_capacity_queued metric.
+	// Sandboxes that report CapacityAvailable=False with reason InsufficientCapacity
+	// have no Pod and no reservation: they wait for other Sandboxes to release.
+	// Labels:
+	// - namespace: the namespace of the waiting sandboxes.
+	AgentSandboxCapacityQueuedDesc = prometheus.NewDesc(
+		"agent_sandbox_capacity_queued",
+		"Number of sandboxes per namespace waiting for cluster capacity (CapacityAvailable=False, reason InsufficientCapacity).",
+		[]string{"namespace"},
+		nil,
+	)
+
+	// AgentSandboxWarmPoolCapacityLimitedDesc describes the
+	// agent_sandbox_warmpool_capacity_limited metric. It exposes the pool's
+	// CapacityLimited condition as a number, so a pool held below spec.replicas
+	// by the budget is alertable without reading CR status.
+	// Labels:
+	// - namespace: the namespace of the warm pool
+	// - warmpool_name: the name of the warm pool.
+	AgentSandboxWarmPoolCapacityLimitedDesc = prometheus.NewDesc(
+		"agent_sandbox_warmpool_capacity_limited",
+		"1 when a warm pool holds fewer members than spec.replicas because the capacity budget is exhausted, 0 otherwise.",
+		[]string{"namespace", "warmpool_name"},
+		nil,
+	)
+
 	buildVersionInfo = version.Get()
 
 	// BuildInfo exposes agent-sandbox-controller build metadata as a constant gauge.

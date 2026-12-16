@@ -46,6 +46,13 @@ func TestExtractControllerMetrics(t *testing.T) {
 			ConstLabels: []string{"build_date", "compiler", "git_commit", "git_version", "go_version", "platform"},
 		},
 		{
+			// Bare descriptor; Gauge type comes from the MustNewConstMetric
+			// call in sandbox_collector.go.
+			Name:   "agent_sandbox_capacity_queued",
+			Type:   typeGauge,
+			Labels: []string{"namespace"},
+		},
+		{
 			Name:   "agent_sandbox_claim_controller_startup_latency_ms",
 			Type:   typeHistogram,
 			Labels: []string{"launch_type", "sandbox_template"},
@@ -99,6 +106,13 @@ func TestExtractControllerMetrics(t *testing.T) {
 			Name:   "agent_sandbox_suspend_total",
 			Type:   typeCounter,
 			Labels: []string{"namespace", "sandbox_template", "owned_by", "result"},
+		},
+		{
+			// Bare descriptor; Gauge type comes from the MustNewConstMetric
+			// call in warmpool_collector.go.
+			Name:   "agent_sandbox_warmpool_capacity_limited",
+			Type:   typeGauge,
+			Labels: []string{"namespace", "warmpool_name"},
 		},
 		{
 			// Bare descriptor; Gauge type comes from the MustNewConstMetric

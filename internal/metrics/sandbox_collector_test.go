@@ -16,6 +16,7 @@
 package metrics
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/go-logr/logr"
@@ -494,4 +495,45 @@ func TestSandboxCollector(t *testing.T) {
 			require.Equal(t, tc.expectedLabels, actualLabels)
 		})
 	}
+}
+
+// TestSandboxCollectorCapacityQueued covers agent_sandbox_capacity_queued: only
+// Sandboxes the capacity gate refused (InsufficientCapacity) are queued. A
+// Sandbox without limits is also not admitted, but it is a configuration error
+// rather than a queue entry, and an admitted Sandbox holds capacity.
+func TestSandboxCollectorCapacityQueued(t *testing.T) {
+	sandbox := func(namespace, name string, conditions ...metav1.Condition) runtime.Object {
+		return &sandboxv1beta1.Sandbox{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+			Status:     sandboxv1beta1.SandboxStatus{Conditions: conditions},
+		}
+	}
+
+	fakeClient := newFakeClient(
+		sandbox("default", "queued-1",
+			metav1.Condition{Type: string(sandboxv1beta1.SandboxConditionCapacityAvailable), Status: metav1.ConditionFalse, Reason: sandboxv1beta1.SandboxReasonInsufficientCapacity}),
+		sandbox("default", "queued-2",
+			metav1.Condition{Type: string(sandboxv1beta1.SandboxConditionCapacityAvailable), Status: metav1.ConditionFalse, Reason: sandboxv1beta1.SandboxReasonInsufficientCapacity}),
+		sandbox("default", "admitted",
+			metav1.Condition{Type: string(sandboxv1beta1.SandboxConditionCapacityAvailable), Status: metav1.ConditionTrue, Reason: sandboxv1beta1.SandboxReasonSufficientCapacity}),
+		sandbox("default", "missing-limits",
+			metav1.Condition{Type: string(sandboxv1beta1.SandboxConditionCapacityAvailable), Status: metav1.ConditionFalse, Reason: sandboxv1beta1.SandboxReasonMissingLimits}),
+		sandbox("other", "queued-3",
+			metav1.Condition{Type: string(sandboxv1beta1.SandboxConditionCapacityAvailable), Status: metav1.ConditionFalse, Reason: sandboxv1beta1.SandboxReasonInsufficientCapacity}),
+		// A namespace with Sandboxes but no queue reports the steady 0 that
+		// closes the alert.
+		sandbox("idle", "admitted"),
+	).Build()
+
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(NewSandboxCollector(fakeClient, logr.Discard()))
+
+	expected := `
+# HELP agent_sandbox_capacity_queued Number of sandboxes per namespace waiting for cluster capacity (CapacityAvailable=False, reason InsufficientCapacity).
+# TYPE agent_sandbox_capacity_queued gauge
+agent_sandbox_capacity_queued{namespace="default"} 2
+agent_sandbox_capacity_queued{namespace="idle"} 0
+agent_sandbox_capacity_queued{namespace="other"} 1
+`
+	require.NoError(t, testutil.GatherAndCompare(registry, strings.NewReader(expected), "agent_sandbox_capacity_queued"))
 }
