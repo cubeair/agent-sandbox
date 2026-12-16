@@ -164,6 +164,10 @@ containers directly, and the agent only has to wait for the first-screen marker.
 
 ## Boundaries
 
+- A snapshot of incompressible data is about 2% larger than one tarball of the
+  same tree (measured: 137.4 MB of shards for a 134.2 MB tarball), because every
+  shard pays its own gzip header and cannot share a compression dictionary with
+  the next one. Below roughly 100 KiB per shard the overhead grows quickly.
 - The format and both tools are standalone. Wiring a restore path that produces
   these snapshots (an engine or workspace manager writing them instead of a
   single tarball) is a separate change, and this repository ships no controller
