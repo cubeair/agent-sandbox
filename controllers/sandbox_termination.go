@@ -183,6 +183,7 @@ func (r *SandboxReconciler) reconcileTerminatingSandbox(ctx context.Context, san
 
 	if pod.DeletionTimestamp.IsZero() {
 		plan := r.planTermination(sandbox, pod)
+		graceSeconds := int64(plan.grace / time.Second)
 		if plan.learn {
 			r.terminations.put(sandbox.UID, pendingTermination{
 				learnerKey: plan.learnerKey,
@@ -193,14 +194,14 @@ func (r *SandboxReconciler) reconcileTerminatingSandbox(ctx context.Context, san
 		}
 		var opts []client.DeleteOption
 		if plan.override {
-			opts = append(opts, client.GracePeriodSeconds(int(plan.grace/time.Second)))
+			opts = append(opts, client.GracePeriodSeconds(int(graceSeconds)))
 		}
 		logger.Info("Deleting the backing Pod before letting the Sandbox go",
 			"Pod.Name", pod.Name, "Sandbox.Name", sandbox.Name,
-			"graceSeconds", plan.grace/time.Second, "adapted", plan.override, "probe", plan.probe)
+			"graceSeconds", graceSeconds, "adapted", plan.override, "probe", plan.probe)
 		if plan.learn && r.Recorder != nil {
 			r.Recorder.Eventf(sandbox, nil, corev1.EventTypeNormal, "GracePeriodAdapted", "Terminating",
-				"Deleting Pod %q with a %ds termination grace period", pod.Name, plan.grace/time.Second)
+				"Deleting Pod %q with a %ds termination grace period", pod.Name, graceSeconds)
 		}
 		if err := r.Delete(ctx, pod, opts...); err != nil && !k8serrors.IsNotFound(err) {
 			r.terminations.forget(sandbox.UID)
