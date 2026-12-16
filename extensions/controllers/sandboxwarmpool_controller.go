@@ -674,7 +674,9 @@ func (r *SandboxWarmPoolReconciler) reconcilePool(ctx context.Context, warmPool 
 			condition.Status = metav1.ConditionTrue
 			condition.Reason = capacityReason
 			condition.Message = capacityMessage
-			logger.Info("Pool limited by the capacity budget",
+			// Every member event re-reconciles the pool, so this fires on each
+			// of them; the condition above is the durable signal.
+			logger.V(2).Info("Pool limited by the capacity budget",
 				"desired", desiredReplicas, "target", createTarget, "message", capacityMessage)
 			// Nothing else touches a pool whose members cannot get a Pod:
 			// wait for capacity on a rate-limited requeue.
