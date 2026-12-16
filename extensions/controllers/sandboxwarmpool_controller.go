@@ -663,6 +663,13 @@ func (r *SandboxWarmPoolReconciler) reconcilePool(ctx context.Context, warmPool 
 		}
 	}
 	if r.Capacity != nil {
+		// A pool filled before the budget shrank holds all its members while
+		// some of them wait for capacity; that is as limited as a pool the clamp
+		// stopped below spec.replicas, and spec.replicas alone would hide it.
+		if capacityReason == "" && capacityQueuedReplicas > 0 {
+			capacityReason = sandboxv1beta1.SandboxReasonInsufficientCapacity
+			capacityMessage = fmt.Sprintf("%d of %d members are waiting for capacity", capacityQueuedReplicas, currentReplicas)
+		}
 		condition := metav1.Condition{
 			Type:               extensionsv1beta1.SandboxWarmPoolConditionCapacityLimited,
 			Status:             metav1.ConditionFalse,
