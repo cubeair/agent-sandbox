@@ -155,6 +155,30 @@ const (
 	// Teardown of its underlying resources may still be pending (see Lifecycle).
 	SandboxReasonExpired = "SandboxExpired"
 
+	// SandboxConditionCapacityAvailable reports whether the controller admitted
+	// this Sandbox against the cluster capacity budget. The budget is the sum of
+	// the schedulable Nodes' allocatable CPU and memory, less what Pods that do
+	// not back a Sandbox already reserve.
+	//
+	// While the condition is False the Sandbox has no backing Pod. The controller
+	// keeps the Sandbox in a queue ordered by creation time and retries it with a
+	// growing delay, and a capacity change on a Node or the deletion of another
+	// Sandbox retries it immediately.
+	SandboxConditionCapacityAvailable ConditionType = "CapacityAvailable"
+	// SandboxReasonSufficientCapacity indicates the Sandbox was admitted and its
+	// share of the budget is reserved.
+	SandboxReasonSufficientCapacity = "SufficientCapacity"
+	// SandboxReasonInsufficientCapacity is a CapacityAvailable=False and
+	// Ready=False reason: the Sandboxes created before this one, together with
+	// this one, declare more CPU or memory than the budget allows. The message
+	// reports the request, the admitted total, the budget, and the queue position.
+	SandboxReasonInsufficientCapacity = "InsufficientCapacity"
+	// SandboxReasonMissingLimits is a CapacityAvailable=False reason: a container
+	// in the Pod template sets no CPU or memory limit, so the Sandbox declares no
+	// upper bound and cannot be admitted. Setting both limits for every container
+	// clears the condition.
+	SandboxReasonMissingLimits = "MissingLimits"
+
 	// SandboxPodNameAnnotation is the annotation used to track the pod name adopted from a warm pool.
 	// Deprecated: New Sandboxes use their own name for the backing pod while non-empty legacy annotations may still be honored.
 	SandboxPodNameAnnotation = "agents.x-k8s.io/pod-name"

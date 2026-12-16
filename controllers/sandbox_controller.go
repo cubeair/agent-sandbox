@@ -41,6 +41,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
@@ -90,14 +91,15 @@ const (
 //   - metadata.finalizers: never read on Pods by any controller in this repo
 //     (the sandboxes/finalizers RBAC is for the Sandbox CR itself, not Pods).
 //     Stripping is safe and saves a trivial amount of memory.
-//   - spec: the only spec field any controller reads is spec.nodeName
-//     (propagated to Sandbox status), so it is the only field preserved. The
-//     pod spec the controller WRITES is built from the Sandbox's PodTemplate
-//     (reconcilePod's create path), never from the cached pod, and every pod write in this
-//     repo is a metadata-only merge patch diffed against the same transformed
-//     cache object — stripped fields appear on neither side of the diff, so
-//     they can never leak into (or be deleted by) a patch. See
-//     TestPodCacheTransformMergePatchUnaffected.
+//   - spec: the fields any controller reads are spec.nodeName (propagated to
+//     Sandbox status) and each container's resources (the capacity ledger
+//     subtracts the requests of Pods that do not back a Sandbox), so those are
+//     the only fields preserved. The pod spec the controller WRITES is built
+//     from the Sandbox's PodTemplate (reconcilePod's create path), never from
+//     the cached pod, and every pod write in this repo is a metadata-only merge
+//     patch diffed against the same transformed cache object — stripped fields
+//     appear on neither side of the diff, so they can never leak into (or be
+//     deleted by) a patch. See TestPodCacheTransformMergePatchUnaffected.
 //
 // metadata (labels/annotations/ownerRefs) and status are kept in full.
 // Non-pod inputs (e.g. cache.DeletedFinalStateUnknown tombstones) pass
@@ -109,8 +111,24 @@ func PodCacheTransform(obj any) (any, error) {
 	}
 	pod.ManagedFields = nil
 	pod.Finalizers = nil
-	pod.Spec = corev1.PodSpec{NodeName: pod.Spec.NodeName}
+	pod.Spec = corev1.PodSpec{
+		NodeName:       pod.Spec.NodeName,
+		InitContainers: containerResources(pod.Spec.InitContainers),
+		Containers:     containerResources(pod.Spec.Containers),
+	}
 	return pod, nil
+}
+
+// containerResources keeps only the name and resources of each container.
+func containerResources(containers []corev1.Container) []corev1.Container {
+	if len(containers) == 0 {
+		return nil
+	}
+	kept := make([]corev1.Container, len(containers))
+	for i, container := range containers {
+		kept[i] = corev1.Container{Name: container.Name, Resources: container.Resources}
+	}
+	return kept
 }
 
 // resourceOwnership represents the ownership state of a Kubernetes resource relative to a Sandbox.
@@ -362,6 +380,11 @@ type SandboxReconciler struct {
 	// deletes a Failed Pod (Deployment-style in-memory backoff).
 	recreateBackoff recreateBackoff
 
+	// Capacity bounds Sandbox admission by the cluster capacity budget. Nil
+	// disables admission checking, which unit tests rely on; the manager always
+	// sets it.
+	Capacity *CapacityGate
+
 	// Only Sandbox watch events admit new UIDs, excluding the initial inventory.
 	// Removing a UID after Ready consumes its eligibility, so subsequent readiness
 	// flaps cannot record again. A restart excludes even previously suspended
@@ -374,6 +397,7 @@ type SandboxReconciler struct {
 //+kubebuilder:rbac:groups=agents.x-k8s.io,resources=sandboxes/finalizers,verbs=get;update;patch
 //+kubebuilder:rbac:groups=agents.x-k8s.io,resources=sandboxes/status,verbs=get;update;patch
 //+kubebuilder:rbac:groups=core,resources=pods,verbs=get;list;watch;create;update;patch;delete
+//+kubebuilder:rbac:groups=core,resources=nodes,verbs=get;list;watch
 //+kubebuilder:rbac:groups=core,resources=services,verbs=get;list;watch;create;update;patch;delete
 //+kubebuilder:rbac:groups=core,resources=persistentvolumeclaims,verbs=get;list;watch;create;update;patch;delete
 //+kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
@@ -400,6 +424,8 @@ func (r *SandboxReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 			r.resumeStartTimes.Delete(req.NamespacedName)
 			r.deferralClock.clear(req.NamespacedName)
 			r.recreateBackoff.clear(req.NamespacedName)
+			// The Sandbox is gone, so its share of the budget is free again.
+			r.releaseCapacity(nil, req.NamespacedName)
 			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{}, err
@@ -424,7 +450,15 @@ func (r *SandboxReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		r.deferralClock.clear(req.NamespacedName)
 		r.recreateBackoff.clear(req.NamespacedName)
 		r.forgetSandboxCreationMetrics(sandbox.UID)
+		// The Sandbox is going away, so its share of the budget is free again.
+		r.releaseCapacity(sandbox, req.NamespacedName)
 		return ctrl.Result{}, nil
+	}
+
+	// A suspended Sandbox has no backing Pod and holds no capacity, so an idle
+	// Sandbox does not keep the budget from an active one. Resuming reclaims it.
+	if sandbox.Spec.OperatingMode == sandboxv1beta1.SandboxOperatingModeSuspended {
+		r.releaseCapacity(sandbox, req.NamespacedName)
 	}
 
 	// Backoff only has meaning while this Sandbox can recreate Failed Pods.
@@ -784,6 +818,16 @@ func (r *SandboxReconciler) computeReadyCondition(sandbox *sandboxv1beta1.Sandbo
 		} else {
 			readyCondition.Message = "Sandbox is suspended"
 		}
+		return readyCondition
+	}
+
+	// A Sandbox the controller did not admit has no Pod, and waiting for capacity
+	// is not a reconciler error: report the admission verdict so a consumer can
+	// tell "still queued" from "the controller is failing".
+	if capacityCondition := meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionCapacityAvailable)); capacityCondition != nil &&
+		capacityCondition.Status == metav1.ConditionFalse && capacityCondition.ObservedGeneration == sandbox.Generation {
+		readyCondition.Reason = capacityCondition.Reason
+		readyCondition.Message = capacityCondition.Message
 		return readyCondition
 	}
 
@@ -2090,6 +2134,18 @@ func (r *SandboxReconciler) reconcilePod(ctx context.Context, sandbox *sandboxv1
 		}
 	}
 
+	// Capacity admission: refuse to create the Pod while the capacity every
+	// admitted Sandbox declares, plus this one, exceeds the budget. The Sandbox
+	// keeps its reservation until it is deleted or suspended, so the check does
+	// not depend on this Sandbox's own Pod being visible in the cache yet.
+	admitted, capacityRequeue, capacityErr := r.admitCapacity(ctx, sandbox)
+	if capacityErr != nil {
+		return nil, 0, capacityErr
+	}
+	if !admitted {
+		return nil, capacityRequeue, nil
+	}
+
 	// Create new Pod
 	logger.Info("Creating a new Pod", "Pod.Namespace", sandbox.Namespace, "Pod.Name", sandbox.Name)
 	podLabels := make(map[string]string, len(sandbox.Spec.PodTemplate.ObjectMeta.Labels)+1)
@@ -2613,6 +2669,11 @@ func (r *SandboxReconciler) SetupWithManager(mgr ctrl.Manager, concurrentWorkers
 		For(&sandboxv1beta1.Sandbox{}, builder.WithPredicates(r.sandboxCreationMetricsPredicate())).
 		Owns(&corev1.Pod{}, builder.WithPredicates(labelSelectorPredicate)).
 		Owns(&corev1.Service{}, builder.WithPredicates(labelSelectorPredicate)).
+		// A Sandbox waiting for capacity has no child resources, so the two
+		// events that can free capacity are what wake it: a Node gaining room and
+		// another Sandbox releasing its reservation.
+		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.queuedSandboxes), builder.WithPredicates(nodeCapacityChangePredicate())).
+		Watches(&sandboxv1beta1.Sandbox{}, handler.EnqueueRequestsFromMapFunc(r.queuedSandboxes), builder.WithPredicates(sandboxDeletedPredicate())).
 		WithOptions(controller.Options{MaxConcurrentReconciles: concurrentWorkers}).
 		Complete(r)
 }

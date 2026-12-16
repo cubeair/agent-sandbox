@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	sandboxv1beta1 "sigs.k8s.io/agent-sandbox/api/v1beta1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -43,6 +44,9 @@ func fullPodFixture() *corev1.Pod {
 			Containers: []corev1.Container{{
 				Name: "c", Image: "debian:latest",
 				Env: []corev1.EnvVar{{Name: "A", Value: "B"}},
+				Resources: corev1.ResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("250m")},
+				},
 			}},
 			InitContainers: []corev1.Container{{Name: "init", Image: "busybox"}},
 			Volumes:        []corev1.Volume{{Name: "v"}},
@@ -79,9 +83,19 @@ func TestPodCacheTransform(t *testing.T) {
 	if pod.Finalizers != nil {
 		t.Error("finalizers not stripped")
 	}
-	if len(pod.Spec.Containers) != 0 || len(pod.Spec.InitContainers) != 0 ||
-		len(pod.Spec.Volumes) != 0 || len(pod.Spec.Tolerations) != 0 {
+	if len(pod.Spec.Volumes) != 0 || len(pod.Spec.Tolerations) != 0 {
 		t.Errorf("pod spec not stripped: %+v", pod.Spec)
+	}
+	// Containers are kept, but only their name and resources: the capacity
+	// ledger subtracts the requests of Pods that do not back a Sandbox.
+	if len(pod.Spec.Containers) != 1 || len(pod.Spec.InitContainers) != 1 {
+		t.Fatalf("containers not kept: %+v", pod.Spec)
+	}
+	if kept := pod.Spec.Containers[0]; kept.Name != "c" || len(kept.Env) != 0 || kept.Image != "" {
+		t.Errorf("container payload not stripped: %+v", kept)
+	}
+	if got := pod.Spec.Containers[0].Resources.Requests.Cpu().MilliValue(); got != 250 {
+		t.Errorf("container resources lost: %dm", got)
 	}
 
 	// Kept: the fields the controllers actually read.

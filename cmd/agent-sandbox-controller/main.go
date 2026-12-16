@@ -35,6 +35,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/felixge/fgprof"
+	corev1 "k8s.io/api/core/v1"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/tools/events"
@@ -48,8 +49,10 @@ import (
 	"sigs.k8s.io/agent-sandbox/internal/version"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	//+kubebuilder:scaffold:imports
@@ -84,6 +87,7 @@ func main() {
 	var sandboxWarmPoolReplenishDelay time.Duration
 	var sandboxWarmPoolMaxRefillRate float64
 	var sandboxWriteBehindWindow time.Duration
+	var capacityOvercommitFactor float64
 	var sandboxClaimWarmCandidateGracePeriod time.Duration
 	var sandboxWarmPoolReadinessGracePeriod time.Duration
 	var sandboxWarmPoolUnschedulableRecheckInterval time.Duration
@@ -181,6 +185,9 @@ func main() {
 			"by the previous process. Default false (annotations persisted).")
 	flag.DurationVar(&sandboxWriteBehindWindow, "sandbox-write-behind-window", 0,
 		"Coalescing window for the Sandbox controller's recoverable metadata-only writes. 0 disables coalescing.")
+	flag.Float64Var(&capacityOvercommitFactor, "capacity-overcommit-factor", 1.0,
+		"Multiplier applied to the Nodes' allocatable CPU and memory when deciding whether a Sandbox fits. "+
+			"1.0 admits declared limits up to the allocatable total; values above 1 allow overcommit. Must be positive.")
 	flag.BoolVar(&metricsSecureServing, "metrics-secure-serving", false,
 		"Serve metrics over HTTPS instead of HTTP. When enabled without --metrics-cert-dir, "+
 			"a self-signed certificate is generated automatically. Conventional HTTPS metrics port is :8443.")
@@ -246,6 +253,12 @@ func main() {
 	}
 	if sandboxWarmPoolUnschedulableRecheckInterval <= 0 {
 		setupLog.Error(nil, "--sandbox-warm-pool-unschedulable-recheck-interval must be a positive duration", "value", sandboxWarmPoolUnschedulableRecheckInterval)
+		os.Exit(1)
+	}
+	// Flag parsing accepts "NaN" and "+Inf"; either would make every Sandbox
+	// comparison against the budget meaningless.
+	if math.IsNaN(capacityOvercommitFactor) || math.IsInf(capacityOvercommitFactor, 0) || capacityOvercommitFactor <= 0 {
+		setupLog.Error(nil, "--capacity-overcommit-factor must be a finite value > 0", "value", capacityOvercommitFactor)
 		os.Exit(1)
 	}
 	watchNamespaces, err := parseWatchNamespaces(watchNamespace)
@@ -507,6 +520,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	// The capacity ledger reads the Node allocatable inventory on every
+	// admission. Fail fast when that read is not permitted, rather than
+	// admitting every Sandbox against an empty budget.
+	if err := mgr.GetAPIReader().List(context.Background(), &corev1.NodeList{}, client.Limit(1)); err != nil {
+		setupLog.Error(err, "unable to list Nodes for the capacity budget; the controller needs get/list/watch on nodes")
+		os.Exit(1)
+	}
+
 	// Register the custom Sandbox metric collector globally.
 	asmetrics.RegisterSandboxCollector(mgr.GetClient(), mgr.GetLogger().WithName("sandbox-collector"))
 
@@ -528,7 +549,7 @@ func main() {
 		sandboxRecorder = mgr.GetEventRecorder("sandbox-controller")
 	}
 
-	if err = (&controllers.SandboxReconciler{
+	sandboxReconciler := &controllers.SandboxReconciler{
 		Client:            mgr.GetClient(),
 		APIReader:         mgr.GetAPIReader(),
 		Scheme:            mgr.GetScheme(),
@@ -536,8 +557,30 @@ func main() {
 		Tracer:            instrumenter,
 		ClusterDomain:     clusterDomain,
 		WriteBehindWindow: sandboxWriteBehindWindow,
-	}).SetupWithManager(mgr, sandboxConcurrentWorkers); err != nil {
+		Capacity:          controllers.NewCapacityGate(capacityOvercommitFactor),
+	}
+	if err = sandboxReconciler.SetupWithManager(mgr, sandboxConcurrentWorkers); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "Sandbox")
+		os.Exit(1)
+	}
+
+	// Seed the capacity ledger with the Sandboxes that already hold a Pod, once
+	// the caches are warm. A restart that started from an empty ledger would
+	// admit a second full burst on top of what is already running.
+	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		if !mgr.GetCache().WaitForCacheSync(ctx) {
+			return nil
+		}
+		seeded, err := sandboxReconciler.RebuildCapacity(ctx)
+		if err != nil {
+			return fmt.Errorf("seed the capacity ledger: %w", err)
+		}
+		setupLog.Info("Seeded the capacity ledger from existing Sandboxes", "sandboxes", seeded,
+			"overcommitFactor", capacityOvercommitFactor)
+		<-ctx.Done()
+		return nil
+	})); err != nil {
+		setupLog.Error(err, "unable to add the capacity ledger seeding runnable")
 		os.Exit(1)
 	}
 
