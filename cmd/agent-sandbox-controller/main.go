@@ -46,6 +46,7 @@ import (
 	"sigs.k8s.io/agent-sandbox/extensions/controllers/queue"
 	internalconfig "sigs.k8s.io/agent-sandbox/internal/config"
 	asmetrics "sigs.k8s.io/agent-sandbox/internal/metrics"
+	"sigs.k8s.io/agent-sandbox/internal/termination"
 	"sigs.k8s.io/agent-sandbox/internal/version"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -88,6 +89,7 @@ func main() {
 	var sandboxWarmPoolMaxRefillRate float64
 	var sandboxWriteBehindWindow time.Duration
 	var capacityOvercommitFactor float64
+	var terminationProbePeriod int
 	var sandboxClaimWarmCandidateGracePeriod time.Duration
 	var sandboxWarmPoolReadinessGracePeriod time.Duration
 	var sandboxWarmPoolUnschedulableRecheckInterval time.Duration
@@ -188,6 +190,9 @@ func main() {
 	flag.Float64Var(&capacityOvercommitFactor, "capacity-overcommit-factor", 1.0,
 		"Multiplier applied to the Nodes' allocatable CPU and memory when deciding whether a Sandbox fits. "+
 			"1.0 admits declared limits up to the allocatable total; values above 1 allow overcommit. Must be positive.")
+	flag.IntVar(&terminationProbePeriod, "sandbox-termination-probe-period", termination.DefaultProbePeriod,
+		"Deletions of a template at the shortest termination grace period before the controller spends one "+
+			"30s deletion to check whether the workload has grown to need the time again. Must be positive.")
 	flag.BoolVar(&metricsSecureServing, "metrics-secure-serving", false,
 		"Serve metrics over HTTPS instead of HTTP. When enabled without --metrics-cert-dir, "+
 			"a self-signed certificate is generated automatically. Conventional HTTPS metrics port is :8443.")
@@ -259,6 +264,10 @@ func main() {
 	// comparison against the budget meaningless.
 	if math.IsNaN(capacityOvercommitFactor) || math.IsInf(capacityOvercommitFactor, 0) || capacityOvercommitFactor <= 0 {
 		setupLog.Error(nil, "--capacity-overcommit-factor must be a finite value > 0", "value", capacityOvercommitFactor)
+		os.Exit(1)
+	}
+	if terminationProbePeriod <= 0 {
+		setupLog.Error(nil, "--sandbox-termination-probe-period must be positive", "value", terminationProbePeriod)
 		os.Exit(1)
 	}
 	watchNamespaces, err := parseWatchNamespaces(watchNamespace)
@@ -563,6 +572,9 @@ func main() {
 		ClusterDomain:     clusterDomain,
 		WriteBehindWindow: sandboxWriteBehindWindow,
 		Capacity:          capacityGate,
+		Termination: termination.NewLearner(termination.Options{
+			ProbePeriod: terminationProbePeriod,
+		}),
 	}
 	if err = sandboxReconciler.SetupWithManager(mgr, sandboxConcurrentWorkers); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "Sandbox")

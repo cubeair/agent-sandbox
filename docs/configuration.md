@@ -73,6 +73,46 @@ See [examples/capacity](../examples/capacity/) for a runnable walkthrough and [t
 * Callers must treat `InsufficientCapacity` as "queued", not "failed": retrying the creation of a queued Sandbox only lengthens the queue.
 * A warm pool is only woken by its own members and by its own re-check interval, so capacity released elsewhere reaches it on that interval rather than immediately.
 
+## Sandbox Deletion and Termination Grace
+
+A Pod's `terminationGracePeriodSeconds` is fixed when the Pod is created, and Kubernetes defaults it to 30s. An agent runtime that ignores `SIGTERM` therefore costs the full 30s on every delete, suspend, and pool scale-down. The Sandbox controller deletes the backing Pod itself, through the `agents.x-k8s.io/sandbox-cleanup` finalizer, so it can choose the grace period at deletion time instead.
+
+* `--sandbox-termination-probe-period` (default: `20`): deletions of one template at the shortest grace period before the controller spends one 30s deletion to check whether the workload has grown to need the time again. Must be positive.
+
+### How the grace period is chosen
+
+In order:
+
+1. **`spec.podTemplate.spec.terminationGracePeriodSeconds`**, when set. The template author's value is authoritative, and the Pod already carries it.
+2. **`0`** when nothing inside the Pod can be waiting to flush:
+   * the Sandbox is a `SandboxWarmPool` member that no `SandboxClaim` has adopted (a spare; adoption replaces the pool's controller reference and drops the pool label), or
+   * every container in the Pod has already terminated.
+3. **The learned value for the template**, otherwise.
+
+### What the learner does
+
+The controller keeps one grace period per SandboxTemplate, in memory:
+
+* It starts at 30s, so a restarted controller behaves like an unmodified one.
+* Three consecutive deletions that hit the deadline in a row (the container was `SIGKILL`ed) halve it, down to a 1s floor: waiting longer does not change the outcome, it only delays the delete.
+* A deletion that ends before its deadline grows it back to 1.5x the *slowest* such exit in the last 8, so a workload that starts to flush is not killed. This is also how a probe promotes a template.
+* At the floor, one deletion in `--sandbox-termination-probe-period` is given the full 30s. That probe is the only way to notice a container that has begun to need more time than the shortened grace period gives it.
+* Terminations that are not this controller's (template-declared, or "nothing to flush") produce no samples, so they cannot distort the statistics.
+
+A container that ignores `SIGTERM` converges as `30s → 15s → 8s → 4s → 2s → 1s`; the slowest possible deletion of a template is re-observed rather than assumed.
+
+### What changes for callers
+
+* A deleted Sandbox stays in `Terminating` until its Pod is gone, then disappears. The wait is bounded by the Pod's grace period plus one minute, after which the Pod is left to the garbage collector so a lost Node cannot block the deletion forever.
+* Capacity is released when the Pod disappears, not when the Sandbox is deleted ([Capacity Admission](#capacity-admission)).
+* `shutdownPolicy: Retain` is unaffected: the Sandbox does not enter this path.
+
+### Known limits
+
+* The learner cannot see sessions opened through the router or `sandboxd`, only whether a `SandboxClaim` adopted the Sandbox. A pool member that was `exec`-ed into but never claimed is still treated as "nothing to flush".
+* Expiry (`spec.shutdownTime`) deletes the Pod directly with the Pod's own grace period, so it does not benefit from the adapted value yet.
+* Learner state is per process. After a restart the first deletions of each template pay 30s again.
+
 ## Warm Pool Readiness
 
 A `SandboxWarmPool` can override the readiness grace period for its own sandboxes with `spec.readinessGracePeriodSeconds`, for example for a pool backed by a slower runtime. The effective value is the pool field, then an explicitly set `--sandbox-warm-pool-readiness-grace-period` flag, then the value from the [agent-sandbox-config ConfigMap](#agent-sandbox-config-configmap), then the built-in default. The unschedulable re-check interval stays controller-level.

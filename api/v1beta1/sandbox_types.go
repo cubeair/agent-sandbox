@@ -214,6 +214,11 @@ const (
 	// SandboxUIDLabel identifies the Sandbox incarnation backing a Pod.
 	// Controller-managed Services select Pods using this label.
 	SandboxUIDLabel = "agents.x-k8s.io/sandbox-uid"
+	// SandboxCleanupFinalizer keeps a deleted Sandbox around until the
+	// controller has deleted its Pod. The Pod's termination grace period is
+	// fixed when the Pod is created, so this is what lets the controller delete
+	// it with a grace period that fits the workload instead of the 30s default.
+	SandboxCleanupFinalizer = "agents.x-k8s.io/sandbox-cleanup"
 )
 
 type PodMetadata struct {

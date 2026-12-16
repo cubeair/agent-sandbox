@@ -48,6 +48,7 @@ import (
 	sandboxv1beta1 "sigs.k8s.io/agent-sandbox/api/v1beta1"
 	extensionsv1beta1 "sigs.k8s.io/agent-sandbox/extensions/api/v1beta1"
 	asmetrics "sigs.k8s.io/agent-sandbox/internal/metrics"
+	"sigs.k8s.io/agent-sandbox/internal/termination"
 	"sigs.k8s.io/agent-sandbox/internal/utils"
 )
 
@@ -385,6 +386,16 @@ type SandboxReconciler struct {
 	// sets it.
 	Capacity *CapacityGate
 
+	// Termination learns, per template, how long a Pod's containers need between
+	// SIGTERM and exit. The controller uses it instead of the 30s Kubernetes
+	// default when it deletes the backing Pod. Nil keeps the Pod's own grace
+	// period.
+	Termination *termination.Learner
+
+	// terminations tracks the Pod deletions this controller issued, so the Pod's
+	// disappearance becomes a learner sample.
+	terminations terminationTracker
+
 	// Only Sandbox watch events admit new UIDs, excluding the initial inventory.
 	// Removing a UID after Ready consumes its eligibility, so subsequent readiness
 	// flaps cannot record again. A restart excludes even previously suspended
@@ -443,7 +454,9 @@ func (r *SandboxReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	ctx, end := r.Tracer.StartSpan(ctx, sandbox, "ReconcileSandbox", initialAttrs)
 	defer end()
 
-	// If the sandbox is being deleted, do nothing
+	// If the sandbox is being deleted, delete its Pod with a grace period that
+	// fits the workload, wait for the Pod to go, and only then let the Sandbox
+	// disappear.
 	if !sandbox.DeletionTimestamp.IsZero() {
 		logger.Info("Sandbox is being deleted")
 		r.suspendStartTimes.Delete(req.NamespacedName)
@@ -451,11 +464,7 @@ func (r *SandboxReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		r.deferralClock.clear(req.NamespacedName)
 		r.recreateBackoff.clear(req.NamespacedName)
 		r.forgetSandboxCreationMetrics(sandbox.UID)
-		// The Sandbox is going away; hold its reservation until its Pod is gone,
-		// otherwise the next Sandbox is admitted onto a Node that has not freed
-		// the capacity yet.
-		r.releaseCapacityIfDrained(ctx, sandbox, req.NamespacedName)
-		return ctrl.Result{}, nil
+		return r.reconcileTerminatingSandbox(ctx, sandbox, req.NamespacedName)
 	}
 
 	// A suspended Sandbox has no backing Pod and holds no capacity, so an idle
@@ -557,6 +566,13 @@ func (r *SandboxReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		if statusUpdateErr := r.updateStatus(ctx, oldStatus, oldResourceVersion, sandbox); statusUpdateErr != nil {
 			// Surface update error
 			err = errors.Join(err, statusUpdateErr)
+		}
+		// Take ownership of the backing Pod's deletion while the Sandbox is
+		// still alive: a finalizer cannot be added once the deletion has
+		// started. It runs after the status write on purpose — both write this
+		// object, and the status write locks to the version this pass read.
+		if finalizerErr := r.ensureCleanupFinalizer(ctx, sandbox); finalizerErr != nil {
+			err = errors.Join(err, finalizerErr)
 		}
 	}
 
