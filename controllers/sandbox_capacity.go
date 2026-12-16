@@ -306,6 +306,24 @@ func nodeCapacityChangePredicate() predicate.Funcs {
 	}
 }
 
+// podGonePredicate passes only the deletion of a Pod that belongs to a Sandbox:
+// that is the moment the capacity its reservation held actually frees up.
+func podGonePredicate() predicate.Funcs {
+	return predicate.Funcs{
+		CreateFunc: func(event.CreateEvent) bool { return false },
+		DeleteFunc: func(e event.DeleteEvent) bool {
+			pod, ok := e.Object.(*corev1.Pod)
+			if !ok {
+				return false
+			}
+			_, sandboxPod := pod.Labels[sandboxv1beta1.SandboxUIDLabel]
+			return sandboxPod
+		},
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc:  func(event.UpdateEvent) bool { return false },
+	}
+}
+
 // sandboxDeletedPredicate passes only deletions: a deleted Sandbox releases its
 // reservation, which can admit the Sandboxes queued behind it.
 func sandboxDeletedPredicate() predicate.Funcs {

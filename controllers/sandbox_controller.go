@@ -2679,6 +2679,10 @@ func (r *SandboxReconciler) SetupWithManager(mgr ctrl.Manager, concurrentWorkers
 		// another Sandbox releasing its reservation.
 		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.queuedSandboxes), builder.WithPredicates(nodeCapacityChangePredicate())).
 		Watches(&sandboxv1beta1.Sandbox{}, handler.EnqueueRequestsFromMapFunc(r.queuedSandboxes), builder.WithPredicates(sandboxDeletedPredicate())).
+		// A reservation is held until the Sandbox's Pod is gone, so the Pod
+		// disappearing (not the Sandbox) is what frees the capacity that a queued
+		// Sandbox waits for.
+		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(r.queuedSandboxes), builder.WithPredicates(podGonePredicate())).
 		WithOptions(controller.Options{MaxConcurrentReconciles: concurrentWorkers}).
 		Complete(r)
 }
