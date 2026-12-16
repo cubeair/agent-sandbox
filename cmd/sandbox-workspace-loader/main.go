@@ -44,17 +44,20 @@ func run() error {
 		"how many remaining shards to unpack at once")
 	retries := flags.Int("retries", workspace.DefaultRetries,
 		"how many extra attempts a failed shard gets")
+	skipFirstScreen := flags.Bool("skip-first-screen", false,
+		"restore only the remaining shards, for a sidecar that starts after an init container restored the first screen")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		return err
 	}
 
 	report, err := workspace.Load(workspace.LoadOptions{
-		ManifestPath: *manifest,
-		Root:         *root,
-		Wait:         workspace.WaitMode(*wait),
-		MarkerDir:    *markerDir,
-		Concurrency:  *concurrency,
-		Retries:      *retries,
+		ManifestPath:    *manifest,
+		Root:            *root,
+		Wait:            workspace.WaitMode(*wait),
+		MarkerDir:       *markerDir,
+		Concurrency:     *concurrency,
+		Retries:         *retries,
+		SkipFirstScreen: *skipFirstScreen,
 	})
 	// The report is printed even when the restore failed: the split between the
 	// first-screen time and the total time is what tells a caller whether the

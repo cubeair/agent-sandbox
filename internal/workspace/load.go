@@ -63,6 +63,12 @@ type LoadOptions struct {
 	// Wait defaults to WaitFirstScreen.
 	Wait WaitMode
 
+	// SkipFirstScreen unpacks only the remaining shards. It is what a sidecar
+	// wants when an init container has already restored the first screen: the
+	// workspace is in use by then, and re-extracting a first-screen file would
+	// truncate it under the agent that is reading it.
+	SkipFirstScreen bool
+
 	// MarkerDir receives FirstScreenReadyMarker and AllReadyMarker. When empty,
 	// no marker is written.
 	MarkerDir string
@@ -106,6 +112,9 @@ func Load(opts LoadOptions) (LoadReport, error) {
 	if wait != WaitFirstScreen && wait != WaitAll {
 		return LoadReport{}, fmt.Errorf("unknown wait mode %q", wait)
 	}
+	if opts.SkipFirstScreen && wait != WaitAll {
+		return LoadReport{}, errors.New("skipping the first screen only makes sense with wait=all")
+	}
 	concurrency := opts.Concurrency
 	if concurrency <= 0 {
 		concurrency = DefaultConcurrency
@@ -130,7 +139,7 @@ func Load(opts LoadOptions) (LoadReport, error) {
 
 	firstScreen := manifest.FirstScreenShards()
 	remaining := manifest.RemainingShards()
-	report := LoadReport{Shards: len(manifest.Shards), FirstScreenShards: len(firstScreen)}
+	report := LoadReport{Shards: len(manifest.Shards)}
 	shardDir := filepath.Dir(opts.ManifestPath)
 	start := time.Now()
 
@@ -138,20 +147,23 @@ func Load(opts LoadOptions) (LoadReport, error) {
 	// stretch where being predictable (same order every restore) is worth more
 	// than the extra parallelism, and it keeps the peak IO of the critical path
 	// bounded.
-	for _, shard := range firstScreen {
-		result := unpack(shardDir, root, shard, retries)
-		report.add(result)
-		if result.err != nil {
-			return report, result.err
+	if !opts.SkipFirstScreen {
+		report.FirstScreenShards = len(firstScreen)
+		for _, shard := range firstScreen {
+			result := unpack(shardDir, root, shard, retries)
+			report.add(result)
+			if result.err != nil {
+				return report, result.err
+			}
 		}
-	}
-	report.FirstScreenMs = time.Since(start).Milliseconds()
-	if err := writeMarker(opts.MarkerDir, FirstScreenReadyMarker); err != nil {
-		return report, err
-	}
-	if wait == WaitFirstScreen {
-		report.TotalMs = report.FirstScreenMs
-		return report, nil
+		report.FirstScreenMs = time.Since(start).Milliseconds()
+		if err := writeMarker(opts.MarkerDir, FirstScreenReadyMarker); err != nil {
+			return report, err
+		}
+		if wait == WaitFirstScreen {
+			report.TotalMs = report.FirstScreenMs
+			return report, nil
+		}
 	}
 
 	results := unpackAll(shardDir, root, remaining, concurrency, retries)

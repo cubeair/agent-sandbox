@@ -147,6 +147,38 @@ func TestLoadRejectsEntriesThatEscapeTheRoot(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(parent, "escape.txt"))
 }
 
+func TestLoadCanSkipTheFirstScreenForASidecar(t *testing.T) {
+	source := buildWorkspace(t)
+	_, snapshotDir := pack(t, source, []string{"AGENTS.md"}, 0)
+	markerDir := t.TempDir()
+
+	report, root := load(t, snapshotDir, LoadOptions{Wait: WaitFirstScreen, MarkerDir: markerDir, Retries: 1})
+	assert.Equal(t, 1, report.Files)
+
+	// The init container is done and the agent is reading those files; the
+	// sidecar must only add the rest.
+	rest, err := Load(LoadOptions{
+		ManifestPath:    filepath.Join(snapshotDir, ManifestName),
+		Root:            root,
+		Wait:            WaitAll,
+		MarkerDir:       markerDir,
+		Retries:         1,
+		SkipFirstScreen: true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 5, rest.Files, "only the shards after the first screen")
+	assert.Equal(t, 0, rest.FirstScreenShards)
+	assert.Equal(t, int64(0), rest.FirstScreenMs)
+	assert.FileExists(t, filepath.Join(markerDir, FirstScreenReadyMarker))
+	assert.FileExists(t, filepath.Join(markerDir, AllReadyMarker))
+	assert.FileExists(t, filepath.Join(root, "data", "one.bin"))
+}
+
+func TestLoadRejectsSkippingTheFirstScreenWithoutWaitAll(t *testing.T) {
+	_, err := Load(LoadOptions{ManifestPath: "manifest.json", Root: t.TempDir(), SkipFirstScreen: true})
+	require.Error(t, err)
+}
+
 func TestLoadRejectsUnknownWaitMode(t *testing.T) {
 	_, err := Load(LoadOptions{ManifestPath: "manifest.json", Root: t.TempDir(), Wait: "eventually"})
 	assert.Error(t, err)

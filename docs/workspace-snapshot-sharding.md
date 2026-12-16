@@ -21,13 +21,19 @@ A sharded snapshot replaces that serial chain with independent units:
 - a shard is also the natural unit of a remote fetch: a store that keeps the
   snapshot as objects can serve shard *N* as one range request.
 
-Measured inside a 2-core sandbox on a synthetic 128 MiB workspace of 2048 files:
+Measured inside a 2-core sandbox on a synthetic 128 MiB workspace of 2048 files,
+restoring with this package against restoring one gzipped tarball of the same
+tree (both in Go, both reading a local file):
 
 | shape | restore time | usable |
 | --- | --- | --- |
-| one gzipped tarball | 1378 ms (copy 49 + checksum 390 + untar 919) | 1378 ms |
-| 8 shards, verified and unpacked in parallel | 909 ms | 909 ms |
-| first shard of 8 only | — | 119 ms |
+| one gzipped tarball (copy, checksum whole, clear, untar) | 254–593 ms | 254–593 ms |
+| 8 shards, verified and unpacked in parallel | 86–160 ms | 17–35 ms |
+| init container restores the first shard, sidecar the rest | — | 20–35 ms, complete ~100–140 ms later |
+
+The spread is dominated by the spool copy a single-tarball restore does (23–270 ms
+between runs); the sharded path reads its shards where they are and copies
+nothing.
 
 The gains above are parallel verification and unpacking plus the first-screen
 ordering. They do not include any transfer saving: with a local snapshot store
@@ -115,6 +121,7 @@ sandbox-workspace-loader \
 | `--marker-dir` | receives `first-screen-ready` then `all-ready`; empty disables the markers |
 | `--concurrency` | how many remaining shards unpack at once, default 4 |
 | `--retries` | extra attempts per shard, default 3 |
+| `--skip-first-screen` | restore only the remaining shards, for a sidecar that starts after an init container already restored the first screen |
 
 The loader prints one line of counters and one of timings, so a benchmark reads
 the split directly:
@@ -137,6 +144,7 @@ The two modes match the two ways a Pod can wait for a workspace:
 ```yaml
 spec:
   initContainers:
+    # Restores the files the agent needs, then exits: the Pod starts.
     - name: workspace-first-screen
       image: sandbox-workspace-loader
       args: ["--manifest=/snapshot/manifest.json", "--root=/workspace",
@@ -145,22 +153,25 @@ spec:
         - {name: workspace, mountPath: /workspace}
         - {name: snapshot, mountPath: /snapshot}
         - {name: markers, mountPath: /var/run/workspace}
-  containers:
+    # Native sidecar: starts after the init container above and keeps fetching
+    # the rest. It skips the first screen on purpose -- those files are in use.
     - name: workspace-rest
       image: sandbox-workspace-loader
+      restartPolicy: Always
       args: ["--manifest=/snapshot/manifest.json", "--root=/workspace",
-             "--wait=all", "--marker-dir=/var/run/workspace"]
-      # restartPolicy Always: re-runs are idempotent
+             "--wait=all", "--skip-first-screen", "--marker-dir=/var/run/workspace"]
       volumeMounts:
         - {name: workspace, mountPath: /workspace}
         - {name: snapshot, mountPath: /snapshot}
         - {name: markers, mountPath: /var/run/workspace}
+  containers:
     - name: agent
       # waits for /var/run/workspace/first-screen-ready
 ```
 
 Nothing in the format needs a CRD field: a SandboxTemplate can carry the two
-containers directly, and the agent only has to wait for the first-screen marker.
+init containers directly, and the agent only has to wait for the first-screen
+marker.
 
 ## Boundaries
 
