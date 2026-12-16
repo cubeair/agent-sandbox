@@ -125,6 +125,15 @@ A `SandboxWarmPool` can override the readiness grace period for its own sandboxe
 * `--cache-label-selectors` (default: `false`): Scope the manager's Pod and Service informer caches to objects carrying the sandbox tracking label (`agents.x-k8s.io/sandbox-name-hash`). The controller only ever creates/looks up Pods and Services it labeled itself, so on shared or high-churn clusters this cuts informer list/watch volume, JSON decode CPU, and cache memory from O(cluster) to O(sandboxes). CAVEAT: externally pre-provisioned resources that rely on the `agents.x-k8s.io/adoptable=true` adoption path MUST also carry the tracking label (value = the owning sandbox's name hash) to remain visible to the controller when this flag is enabled.
 * `--sandbox-write-behind-window` (default: `0`): Coalescing window for the Sandbox controller's recoverable metadata-only writes. `0` disables coalescing.
 
+## Ephemeral Storage Default
+
+`--sandbox-ephemeral-storage=<quantity>` (default: unset, disabled) writes the value as both the request and the limit of every container in a Sandbox Pod that declares neither, so a template that forgets the limit cannot fill the Node's disk and take the kubelet — and every other Sandbox on that Node — with it.
+
+* **Only the undeclared case is defaulted.** A container that declares either an `ephemeral-storage` request or a limit is left exactly as submitted: filling in a limit next to a user's larger request would make the Pod invalid, and overriding a deliberate value would change what the template asked for.
+* **The Sandbox object is not rewritten.** The default shapes the Pod the controller creates, so changing the flag affects the next Pod, not the spec the user submitted.
+* **A write over the limit evicts the Pod**, it does not fail the write: the Sandbox's Pod is `Evicted` and the Sandbox reports `Ready=False` while it is recreated. Size it for the workload, not as an exact quota.
+* `emptyDir` `sizeLimit` is not a substitute: on an ext4-backed k3d Node a 64Mi `sizeLimit` accepted a 128Mi write with the Pod still `Running`, while a container-level `ephemeral-storage` limit evicted the same Pod.
+
 ## Sandbox Service routing upgrades
 
 For clusters using the [GKE Dataplane V2 identity exclusions](../examples/agent-sandbox-rl/examples/network_policy/README.md#gke-dataplane-v2-identities), add the `agents.x-k8s.io/sandbox-uid` exclusion to `labels` in `cilium-config` before upgrading the controller. First follow the guide's checks to confirm no network policy selects this label.
@@ -569,7 +578,7 @@ Settable flags: `kube-api-qps`, `kube-api-burst`, `api-connections`,
 `sandbox-warm-pool-unschedulable-recheck-interval`,
 `enable-warm-pool-eviction`, `disable-sandbox-events`,
 `disable-claim-events`, `disable-claim-observability-annotations`,
-`sandbox-write-behind-window`.
+`sandbox-write-behind-window`, `sandbox-ephemeral-storage`.
 
 See the flag descriptions earlier in this document for defaults and
 semantics. Keys not in this list are ignored and logged.

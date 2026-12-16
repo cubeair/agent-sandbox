@@ -55,6 +55,7 @@ var tunableFlags = map[string]bool{
 	"disable-claim-events":                             true,
 	"disable-claim-observability-annotations":          true,
 	"sandbox-write-behind-window":                      true,
+	"sandbox-ephemeral-storage":                        true,
 }
 
 // knownNonFlagKeys are ConfigMap keys consumed by other mechanisms

@@ -29,6 +29,7 @@ import (
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -350,6 +351,11 @@ type SandboxReconciler struct {
 	// In-memory only; transitions in flight across a controller restart are not timed.
 	suspendStartTimes lifecycleTimeMap
 	resumeStartTimes  lifecycleTimeMap
+
+	// PodEphemeralStorage, when non-nil and non-zero, is written as both the
+	// request and the limit of every container in a Pod this controller creates
+	// that declares neither. See applyEphemeralStorageDefault.
+	PodEphemeralStorage *resource.Quantity
 
 	// WriteBehindWindow, when > 0, defers this controller's RECOVERABLE
 	// metadata-only write — the pod label/annotation reconciliation patch —
@@ -2223,6 +2229,7 @@ func (r *SandboxReconciler) reconcilePod(ctx context.Context, sandbox *sandboxv1
 	}
 
 	mutatedSpec := sandbox.Spec.PodTemplate.Spec.DeepCopy()
+	applyEphemeralStorageDefault(mutatedSpec, r.PodEphemeralStorage)
 
 	// Build PVC volumes from volumeClaimTemplates
 	var pvcVolumes []corev1.Volume

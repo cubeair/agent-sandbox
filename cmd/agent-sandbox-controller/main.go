@@ -36,6 +36,7 @@ import (
 
 	"github.com/felixge/fgprof"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/tools/events"
@@ -89,6 +90,7 @@ func main() {
 	var sandboxWarmPoolMaxRefillRate float64
 	var sandboxWriteBehindWindow time.Duration
 	var capacityOvercommitFactor float64
+	var sandboxEphemeralStorage string
 	var terminationProbePeriod int
 	var sandboxClaimWarmCandidateGracePeriod time.Duration
 	var sandboxWarmPoolReadinessGracePeriod time.Duration
@@ -190,6 +192,10 @@ func main() {
 	flag.Float64Var(&capacityOvercommitFactor, "capacity-overcommit-factor", 1.0,
 		"Multiplier applied to the Nodes' allocatable CPU and memory when deciding whether a Sandbox fits. "+
 			"1.0 admits declared limits up to the allocatable total; values above 1 allow overcommit. Must be positive.")
+	flag.StringVar(&sandboxEphemeralStorage, "sandbox-ephemeral-storage", "",
+		"Default ephemeral-storage request and limit written to every container of a Sandbox Pod that declares "+
+			"neither. Empty or 0 disables it. A container with no limit can fill the Node's disk, so this is the "+
+			"floor for templates that do not set one; a container that declares either value is left untouched.")
 	flag.IntVar(&terminationProbePeriod, "sandbox-termination-probe-period", termination.DefaultProbePeriod,
 		"Deletions of a template at the shortest termination grace period before the controller spends one "+
 			"30s deletion to check whether the workload has grown to need the time again. Must be positive.")
@@ -268,6 +274,11 @@ func main() {
 	}
 	if terminationProbePeriod <= 0 {
 		setupLog.Error(nil, "--sandbox-termination-probe-period must be positive", "value", terminationProbePeriod)
+		os.Exit(1)
+	}
+	podEphemeralStorage, err := parseEphemeralStorageDefault(sandboxEphemeralStorage)
+	if err != nil {
+		setupLog.Error(err, "invalid --sandbox-ephemeral-storage")
 		os.Exit(1)
 	}
 	watchNamespaces, err := parseWatchNamespaces(watchNamespace)
@@ -564,14 +575,15 @@ func main() {
 	capacityGate := controllers.NewCapacityGate(capacityOvercommitFactor)
 
 	sandboxReconciler := &controllers.SandboxReconciler{
-		Client:            mgr.GetClient(),
-		APIReader:         mgr.GetAPIReader(),
-		Scheme:            mgr.GetScheme(),
-		Recorder:          sandboxRecorder,
-		Tracer:            instrumenter,
-		ClusterDomain:     clusterDomain,
-		WriteBehindWindow: sandboxWriteBehindWindow,
-		Capacity:          capacityGate,
+		Client:              mgr.GetClient(),
+		APIReader:           mgr.GetAPIReader(),
+		Scheme:              mgr.GetScheme(),
+		Recorder:            sandboxRecorder,
+		Tracer:              instrumenter,
+		ClusterDomain:       clusterDomain,
+		WriteBehindWindow:   sandboxWriteBehindWindow,
+		PodEphemeralStorage: podEphemeralStorage,
+		Capacity:            capacityGate,
 		Termination: termination.NewLearner(termination.Options{
 			ProbePeriod: terminationProbePeriod,
 		}),
@@ -770,4 +782,26 @@ func parseWatchNamespaces(flagValue string) ([]string, error) {
 		return nil, fmt.Errorf("%s must contain at least one non-empty namespace", source)
 	}
 	return result, nil
+}
+
+// parseEphemeralStorageDefault turns the --sandbox-ephemeral-storage value into
+// the quantity the Sandbox controller writes onto unconfigured containers. An
+// empty value (or "0") disables the default; a negative value is a
+// configuration error rather than a silent no-op, because a typo would
+// otherwise leave every container unbounded.
+func parseEphemeralStorageDefault(flagValue string) (*resource.Quantity, error) {
+	if strings.TrimSpace(flagValue) == "" {
+		return nil, nil
+	}
+	quantity, err := resource.ParseQuantity(flagValue)
+	if err != nil {
+		return nil, err
+	}
+	if quantity.Sign() < 0 {
+		return nil, fmt.Errorf("must not be negative, got %s", flagValue)
+	}
+	if quantity.IsZero() {
+		return nil, nil
+	}
+	return &quantity, nil
 }
