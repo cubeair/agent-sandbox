@@ -24,6 +24,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -369,6 +370,84 @@ func TestObserveTerminationFeedsTheLearner(t *testing.T) {
 		r.observeTermination(terminationSandboxUID, time.Now())
 		require.Equal(t, 30*time.Second, learner.Next(key).Grace)
 	})
+}
+
+// suspendedSandbox is the state .Spec.OperatingMode=Suspended leaves behind: the
+// Sandbox object stays, its backing Pod has to go.
+func suspendedSandbox() *sandboxv1beta1.Sandbox {
+	sandbox := terminationSandbox()
+	sandbox.Spec.OperatingMode = sandboxv1beta1.SandboxOperatingModeSuspended
+	return sandbox
+}
+
+// expiredSandbox is a retained Sandbox whose shutdownTime has passed and which is
+// already marked expired, so the pass reaches the teardown in handleSandboxExpiry.
+func expiredSandbox() *sandboxv1beta1.Sandbox {
+	sandbox := terminationSandbox()
+	sandbox.Spec.ShutdownTime = new(metav1.NewTime(time.Now().Add(-time.Minute)))
+	sandbox.Spec.ShutdownPolicy = ptr.To(sandboxv1beta1.ShutdownPolicyRetain)
+	setSandboxExpiredCondition(sandbox)
+	return sandbox
+}
+
+// learnedGraceRecorder returns a reconciler over initialObjs whose learner already
+// sits at 15s (three truncations in a row), and records the grace period of every
+// Pod deletion the reconciler issues.
+func learnedGraceRecorder(t *testing.T, initialObjs ...runtime.Object) (*SandboxReconciler, *termination.Learner, *[]int64) {
+	t.Helper()
+	deletedGrace := new([]int64)
+	fc := newFakeClientWithInterceptor(interceptor.Funcs{
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if _, ok := obj.(*corev1.Pod); ok {
+				options := &client.DeleteOptions{}
+				for _, opt := range opts {
+					opt.ApplyToDelete(options)
+				}
+				*deletedGrace = append(*deletedGrace, ptr.Deref(options.GracePeriodSeconds, -1))
+			}
+			return c.Delete(ctx, obj, opts...)
+		},
+	}, initialObjs...)
+	learner := termination.NewLearner(termination.Options{})
+	for range 3 {
+		learner.Observe(terminationSandboxNS+"/"+terminationTemplate, termination.Sample{}, false)
+	}
+	r := &SandboxReconciler{Client: fc, Scheme: Scheme, Tracer: asmetrics.NewNoOp(), Termination: learner}
+	return r, learner, deletedGrace
+}
+
+// TestReconcileSuspendedSandboxDeletesPodWithLearnedGrace: suspension is the
+// hottest teardown in a pooled deployment — every idle Sandbox goes through it —
+// so it must not pay the Pod's declared 30s.
+func TestReconcileSuspendedSandboxDeletesPodWithLearnedGrace(t *testing.T) {
+	sandbox := suspendedSandbox()
+	r, learner, deletedGrace := learnedGraceRecorder(t, sandbox, terminationPod(sandbox))
+
+	_, err := r.Reconcile(t.Context(), terminationRequest())
+	require.NoError(t, err)
+	require.Equal(t, []int64{15}, *deletedGrace, "suspension deletes the Pod with the learned grace period")
+
+	// The Pod is gone, so this pass is where its disappearance gets sampled.
+	_, err = r.Reconcile(t.Context(), terminationRequest())
+	require.NoError(t, err)
+	require.Equal(t, time.Second, learner.Next(terminationSandboxNS+"/"+terminationTemplate).Grace,
+		"the suspension path feeds the learner")
+}
+
+// TestHandleSandboxExpiryDeletesPodWithLearnedGrace: expiry tears the Pod down
+// with the same learned window, and its disappearance is sampled the same way.
+func TestHandleSandboxExpiryDeletesPodWithLearnedGrace(t *testing.T) {
+	sandbox := expiredSandbox()
+	r, learner, deletedGrace := learnedGraceRecorder(t, sandbox, terminationPod(sandbox))
+
+	_, err := r.Reconcile(t.Context(), terminationRequest())
+	require.NoError(t, err)
+	require.Equal(t, []int64{15}, *deletedGrace, "expiry deletes the Pod with the learned grace period")
+
+	_, err = r.Reconcile(t.Context(), terminationRequest())
+	require.NoError(t, err)
+	require.Equal(t, time.Second, learner.Next(terminationSandboxNS+"/"+terminationTemplate).Grace,
+		"the expiry path feeds the learner")
 }
 
 // TestTerminationDeadlineIsBounded keeps the abandonment bound deterministic.

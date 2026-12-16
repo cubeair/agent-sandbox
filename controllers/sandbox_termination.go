@@ -182,30 +182,8 @@ func (r *SandboxReconciler) reconcileTerminatingSandbox(ctx context.Context, san
 	}
 
 	if pod.DeletionTimestamp.IsZero() {
-		plan := r.planTermination(sandbox, pod)
-		graceSeconds := int64(plan.grace / time.Second)
-		if plan.learn {
-			r.terminations.put(sandbox.UID, pendingTermination{
-				learnerKey: plan.learnerKey,
-				grace:      plan.grace,
-				probe:      plan.probe,
-				issuedAt:   time.Now(),
-			})
-		}
-		var opts []client.DeleteOption
-		if plan.override {
-			opts = append(opts, client.GracePeriodSeconds(int(graceSeconds)))
-		}
-		logger.Info("Deleting the backing Pod before letting the Sandbox go",
-			"Pod.Name", pod.Name, "Sandbox.Name", sandbox.Name,
-			"graceSeconds", graceSeconds, "adapted", plan.override, "probe", plan.probe)
-		if plan.learn && r.Recorder != nil {
-			r.Recorder.Eventf(sandbox, nil, corev1.EventTypeNormal, "GracePeriodAdapted", "Terminating",
-				"Deleting Pod %q with a %ds termination grace period", pod.Name, graceSeconds)
-		}
-		if err := r.Delete(ctx, pod, opts...); err != nil && !k8serrors.IsNotFound(err) {
-			r.terminations.forget(sandbox.UID)
-			return reconcile.Result{}, fmt.Errorf("failed to delete pod: %w", err)
+		if err := r.deletePodWithPlannedGrace(ctx, sandbox, pod, "sandbox-terminating"); err != nil {
+			return reconcile.Result{}, err
 		}
 	}
 
@@ -221,6 +199,45 @@ func (r *SandboxReconciler) reconcileTerminatingSandbox(ctx context.Context, san
 		return reconcile.Result{}, r.removeCleanupFinalizer(ctx, sandbox)
 	}
 	return reconcile.Result{RequeueAfter: min(deadline.Sub(now), terminationWaitPoll)}, nil
+}
+
+// deletePodWithPlannedGrace deletes a Pod this controller owns with the grace
+// period planTermination decides, and records the deletion so the Pod's
+// disappearance becomes a learner sample.
+//
+// Every teardown path that leaves a Pod behind goes through here — the Sandbox
+// being deleted, suspended, or expiring — because the cost of a runtime that
+// ignores SIGTERM is the grace period itself, not the reason the Pod is going
+// away. A path that called r.Delete directly would pay the Pod's declared 30s
+// every time, which is exactly what the suspension path used to do.
+func (r *SandboxReconciler) deletePodWithPlannedGrace(ctx context.Context, sandbox *sandboxv1beta1.Sandbox, pod *corev1.Pod, reason string) error {
+	logger := log.FromContext(ctx)
+	plan := r.planTermination(sandbox, pod)
+	graceSeconds := int64(plan.grace / time.Second)
+	if plan.learn {
+		r.terminations.put(sandbox.UID, pendingTermination{
+			learnerKey: plan.learnerKey,
+			grace:      plan.grace,
+			probe:      plan.probe,
+			issuedAt:   time.Now(),
+		})
+	}
+	var opts []client.DeleteOption
+	if plan.override {
+		opts = append(opts, client.GracePeriodSeconds(int(graceSeconds)))
+	}
+	logger.Info("Deleting the backing Pod",
+		"Pod.Namespace", pod.Namespace, "Pod.Name", pod.Name, "Sandbox.Name", sandbox.Name,
+		"reason", reason, "graceSeconds", graceSeconds, "adapted", plan.override, "probe", plan.probe)
+	if plan.learn && r.Recorder != nil {
+		r.Recorder.Eventf(sandbox, nil, corev1.EventTypeNormal, "GracePeriodAdapted", "Terminating",
+			"Deleting Pod %q with a %ds termination grace period", pod.Name, graceSeconds)
+	}
+	if err := r.Delete(ctx, pod, opts...); err != nil && !k8serrors.IsNotFound(err) {
+		r.terminations.forget(sandbox.UID)
+		return fmt.Errorf("failed to delete pod: %w", err)
+	}
+	return nil
 }
 
 // releaseCapacity frees the Sandbox's reservation without waiting for a Pod:

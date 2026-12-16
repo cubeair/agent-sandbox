@@ -1902,6 +1902,11 @@ func (r *SandboxReconciler) reconcilePod(ctx context.Context, sandbox *sandboxv1
 			logger.Error(err, "Failed to get Pod")
 			return nil, 0, fmt.Errorf("pod get failed: %w", err)
 		}
+		// The tracked Pod is gone. If this controller deleted it (suspension, or
+		// expiry of a retained Sandbox), its disappearance is the sample that
+		// teaches the termination learner; otherwise there is nothing pending
+		// and this is a no-op.
+		r.observeTermination(sandbox.UID, time.Now())
 		if podNameAnnotationExists {
 			logger.Info("Pod referenced by annotation not found, clearing annotation to recover state", "podName", podName)
 			if err := r.clearPodNameAnnotation(ctx, sandbox); err != nil {
@@ -1942,8 +1947,8 @@ func (r *SandboxReconciler) reconcilePod(ctx context.Context, sandbox *sandboxv1
 			case resourceOwnedBySandbox:
 				if pod.DeletionTimestamp.IsZero() {
 					logger.Info("Deleting Pod because .Spec.OperatingMode is Suspended", "Pod.Namespace", pod.Namespace, "Pod.Name", pod.Name)
-					if err := r.Delete(ctx, pod); err != nil {
-						return pod, 0, fmt.Errorf("failed to delete pod: %w", err)
+					if err := r.deletePodWithPlannedGrace(ctx, sandbox, pod, "sandbox-suspended"); err != nil {
+						return pod, 0, err
 					}
 				} else {
 					logger.V(4).Info("Pod is already being deleted", "Pod.Namespace", pod.Namespace, "Pod.Name", pod.Name)
@@ -2538,15 +2543,21 @@ func (r *SandboxReconciler) handleSandboxExpiry(ctx context.Context, sandbox *sa
 	podName := resolvePodName(sandbox)
 	pod := &corev1.Pod{}
 	if err := r.Get(ctx, types.NamespacedName{Name: podName, Namespace: sandbox.Namespace}, pod); err != nil {
-		if !k8serrors.IsNotFound(err) {
+		if k8serrors.IsNotFound(err) {
+			// The Pod this expiry deleted is gone: turn its disappearance into a
+			// termination-learner sample.
+			r.observeTermination(sandbox.UID, time.Now())
+		} else {
 			allErrors = errors.Join(allErrors, fmt.Errorf("failed to get pod: %w", err))
 		}
 	} else {
 		ownership, controllerRef := checkOwnership(pod, sandbox)
 		switch ownership {
 		case resourceOwnedBySandbox:
-			if err := r.Delete(ctx, pod); err != nil && !k8serrors.IsNotFound(err) {
-				allErrors = errors.Join(allErrors, fmt.Errorf("failed to delete pod: %w", err))
+			if pod.DeletionTimestamp.IsZero() {
+				if err := r.deletePodWithPlannedGrace(ctx, sandbox, pod, "sandbox-expired"); err != nil {
+					allErrors = errors.Join(allErrors, err)
+				}
 			}
 		case resourceUnowned:
 			logger.Info("Skipping pod deletion during expiry: pod has no controllerRef pointing to this sandbox",
