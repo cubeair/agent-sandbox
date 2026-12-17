@@ -191,13 +191,18 @@ func runInspect(ctx context.Context, command string, args []string) error {
 		buf := make([]byte, 64<<10)
 		position := *offset
 		remaining := *length
+		// --length 0 means "to the end"; a positive limit has to stop at zero,
+		// which is not the same thing as a read that reached EOF.
+		limited := remaining > 0
 		for {
 			want := int64(len(buf))
-			if remaining > 0 && remaining < want {
-				want = remaining
-			}
-			if want == 0 {
-				break
+			if limited {
+				if remaining <= 0 {
+					break
+				}
+				if remaining < want {
+					want = remaining
+				}
 			}
 			n, err := handle.ReadAt(buf[:want], position)
 			if n > 0 {
@@ -205,7 +210,7 @@ func runInspect(ctx context.Context, command string, args []string) error {
 					return writeErr
 				}
 				position += int64(n)
-				if remaining > 0 {
+				if limited {
 					remaining -= int64(n)
 				}
 			}

@@ -365,3 +365,112 @@ func TestTruncDoNotTouchSpoolForOTrunc(t *testing.T) {
 		t.Fatalf("O_TRUNC hydrated the old content: spool file is %d bytes", info.Size())
 	}
 }
+
+// TestSnapshotAfterCreateEmptyFile covers the most common agent action there is:
+// create a file and snapshot before writing anything to it.
+func TestSnapshotAfterCreateEmptyFile(t *testing.T) {
+	f := newFixture(t)
+	f.write("keep.txt", "keep")
+	f.build()
+	fs := f.open(Options{SpoolDir: t.TempDir()})
+	ctx := context.Background()
+
+	handle, err := fs.Open(ctx, "new.txt", os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatalf("Open(O_CREATE): %v", err)
+	}
+	if err := handle.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	// Snapshot reads the spool of every spooled node, so the empty file has to
+	// exist on disk even though nothing was written to it.
+	result, err := fs.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("Snapshot after creating an empty file: %v", err)
+	}
+	if result.Stats.Files != 2 {
+		t.Fatalf("snapshot files = %d, want 2", result.Stats.Files)
+	}
+	if _, err := Verify(ctx, f.snaps, f.openCache(), result.ID); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	restored := f.open(Options{ID: result.ID, ReadOnly: true})
+	if got := readAll(t, restored, "new.txt"); got != "" {
+		t.Fatalf("new.txt in the new snapshot = %q, want empty", got)
+	}
+	if got := readAll(t, restored, "keep.txt"); got != "keep" {
+		t.Fatalf("keep.txt in the new snapshot = %q", got)
+	}
+}
+
+// TestSnapshotAfterTruncate snapshots a file that O_TRUNC emptied.
+func TestSnapshotAfterTruncate(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", "0123456789")
+	f.build()
+	fs := f.open(Options{SpoolDir: t.TempDir()})
+	ctx := context.Background()
+
+	handle, err := fs.Open(ctx, "a.txt", os.O_RDWR|os.O_TRUNC, 0o644)
+	if err != nil {
+		t.Fatalf("Open(O_TRUNC): %v", err)
+	}
+	if err := handle.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	result, err := fs.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("Snapshot after O_TRUNC: %v", err)
+	}
+	if result.Stats.Bytes != 0 {
+		t.Fatalf("snapshot bytes = %d, want 0", result.Stats.Bytes)
+	}
+	if _, err := Verify(ctx, f.snaps, f.openCache(), result.ID); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	restored := f.open(Options{ID: result.ID, ReadOnly: true})
+	if got := readAll(t, restored, "a.txt"); got != "" {
+		t.Fatalf("a.txt after O_TRUNC = %q, want empty", got)
+	}
+}
+
+// TestSharedSpoolDirKeepsVolumesSeparate checks that two volumes pointed at one
+// spool directory cannot overwrite each other's files. Sequence numbers restart
+// in every volume, so the names need a per-volume prefix.
+func TestSharedSpoolDirKeepsVolumesSeparate(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", "0123456789")
+	f.build()
+	spool := t.TempDir()
+	ctx := context.Background()
+
+	first := f.open(Options{SpoolDir: spool})
+	firstHandle, err := first.Open(ctx, "a.txt", os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatalf("open first: %v", err)
+	}
+	defer firstHandle.Close()
+	if _, err := firstHandle.WriteAt([]byte("AAA"), 0); err != nil {
+		t.Fatalf("first write: %v", err)
+	}
+
+	second := f.open(Options{SpoolDir: spool})
+	secondHandle, err := second.Open(ctx, "a.txt", os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatalf("open second: %v", err)
+	}
+	defer secondHandle.Close()
+	if _, err := secondHandle.WriteAt([]byte("BBB"), 0); err != nil {
+		t.Fatalf("second write: %v", err)
+	}
+
+	if got := readAll(t, first, "a.txt"); got != "AAA3456789" {
+		t.Fatalf("first volume reads %q after the second volume wrote, want %q", got, "AAA3456789")
+	}
+	if got := readAll(t, second, "a.txt"); got != "BBB3456789" {
+		t.Fatalf("second volume reads %q, want %q", got, "BBB3456789")
+	}
+	if names := spoolFiles(t, spool); len(names) != 2 {
+		t.Fatalf("spool holds %v, want one file per volume", names)
+	}
+}

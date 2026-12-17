@@ -85,7 +85,15 @@ $ go tool pprof -top /tmp/vfs.test /tmp/cpu.pprof
 - A directory whose entries differ only by case is refused on restore, because
   the default macOS volume is case-insensitive.
 - Writes hydrate the whole file into the spool first. That is the write
-  amplification this version accepts; see the design document.
+  amplification this version accepts; see the design document. A created or
+  truncated file gets an empty spool file immediately, so a snapshot never
+  depends on a write having happened.
+- `Handle.ReadAt` follows `io.ReaderAt`: a read that reaches the end of the file
+  returns the bytes it found with `io.EOF`, and `io.Copy` and `io.ReadFull`
+  behave as they do on an `os.File`.
+- Spool file names carry a per-volume prefix. Two volumes can share a
+  `SpoolDir` without reading each other's writes, and the FS never deletes files
+  from a directory the caller supplied.
 - No hard links, sparse files, xattrs, ACLs, ownership, `mmap`, or platform
   advisory locks. The access state directory serializes writers with an
   exclusive-create lock file and a stale timeout, which behaves the same on
