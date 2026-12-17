@@ -965,7 +965,7 @@ func (r *SandboxWarmPoolReconciler) capacityTarget(
 	// are guaranteed to queue behind older waiters: subtract the waiting
 	// Sandboxes' declared capacity before sizing the pool. The pool's own
 	// members are excluded because their slots are part of this target.
-	waiting, err := r.queuedSandboxCost(ctx, ownSet)
+	waiting, err := r.queuedSandboxCost(ctx, ownSet, budget)
 	if err != nil {
 		return desired, "", "", fmt.Errorf("read queued Sandboxes for the warm pool: %w", err)
 	}
@@ -986,8 +986,10 @@ func (r *SandboxWarmPoolReconciler) capacityTarget(
 // queuedSandboxCost returns the declared capacity of Sandboxes that are waiting
 // for admission and are not pool members. They have no reservation and no
 // backing Pod, so their capacity is not yet included in the ledger or the
-// committed usage, but they stand ahead of any member a pool creates now.
-func (r *SandboxWarmPoolReconciler) queuedSandboxCost(ctx context.Context, own map[types.UID]struct{}) (capacity.Resource, error) {
+// committed usage, but they stand ahead of any member a pool creates now. A
+// Sandbox whose cost exceeds the whole budget can never be admitted and must not
+// hold the pool target at zero forever.
+func (r *SandboxWarmPoolReconciler) queuedSandboxCost(ctx context.Context, own map[types.UID]struct{}, budget capacity.Resource) (capacity.Resource, error) {
 	sandboxes := &sandboxv1beta1.SandboxList{}
 	if err := r.List(ctx, sandboxes); err != nil {
 		return capacity.Resource{}, fmt.Errorf("list Sandboxes: %w", err)
@@ -1010,6 +1012,9 @@ func (r *SandboxWarmPoolReconciler) queuedSandboxCost(ctx context.Context, own m
 		cost, err := capacity.PodRequirements(&sb.Spec.PodTemplate.Spec)
 		if err != nil {
 			// A Sandbox that cannot be admitted does not hold capacity back.
+			continue
+		}
+		if !cost.LessOrEqual(budget) {
 			continue
 		}
 		total = total.Add(cost)

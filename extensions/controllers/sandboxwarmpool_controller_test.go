@@ -3938,12 +3938,12 @@ func TestReconcilePool_SkipsDeleteOfSandboxAdoptedAfterList(t *testing.T) {
 
 // capacityTestTemplate returns the shared test template with a declared upper
 // bound, so the capacity gate can size one pool member.
-func capacityTestTemplate(namespace, cpu, memory string) *extensionsv1beta1.SandboxTemplate {
-	template := createTemplate(namespace)
+func capacityTestTemplate() *extensionsv1beta1.SandboxTemplate {
+	template := createTemplate("default")
 	template.Spec.PodTemplate.Spec.Containers[0].Resources = corev1.ResourceRequirements{
 		Limits: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse(cpu),
-			corev1.ResourceMemory: resource.MustParse(memory),
+			corev1.ResourceCPU:    resource.MustParse("2"),
+			corev1.ResourceMemory: resource.MustParse("4Gi"),
 		},
 	}
 	return template
@@ -3980,14 +3980,13 @@ func countPoolMembers(ctx context.Context, t *testing.T, r *SandboxWarmPoolRecon
 // clamp: the pool holds what the budget carries, and a second pass does not add
 // members on top of the ones already held.
 func TestReconcilePoolCapacityClampsCreates(t *testing.T) {
-	const poolNamespace = "default"
 	poolNameHash := sandboxcontrollers.NameHash("test-pool")
 	scheme := newTestScheme()
 	ctx := context.Background()
 	replicas := int32(5)
 
 	// 10 CPU / 12Gi carries three 2C/4Gi members.
-	template := capacityTestTemplate(poolNamespace, "2", "4Gi")
+	template := capacityTestTemplate()
 	r := &SandboxWarmPoolReconciler{
 		Client:                       newFakeClient(scheme, template, capacityTestNode("10", "12Gi")),
 		Scheme:                       scheme,
@@ -4027,7 +4026,7 @@ func TestReconcilePoolCapacityAccountsForQueuedSandboxes(t *testing.T) {
 	ctx := context.Background()
 	replicas := int32(5)
 
-	template := capacityTestTemplate(poolNamespace, "2", "4Gi")
+	template := capacityTestTemplate()
 	queued := &sandboxv1beta1.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:              "queued-direct",
@@ -4070,6 +4069,54 @@ func TestReconcilePoolCapacityAccountsForQueuedSandboxes(t *testing.T) {
 		"the second pass must not create more members while the queue occupies capacity")
 }
 
+// TestReconcilePoolCapacityIgnoresImpossibleQueuedSandbox keeps a waiter that
+// can never fit the budget from holding the pool target at zero forever.
+func TestReconcilePoolCapacityIgnoresImpossibleQueuedSandbox(t *testing.T) {
+	const poolNamespace = "default"
+	poolNameHash := sandboxcontrollers.NameHash("test-pool")
+	scheme := newTestScheme()
+	ctx := context.Background()
+	replicas := int32(2)
+
+	template := capacityTestTemplate()
+	podTemplate := *template.Spec.PodTemplate.DeepCopy()
+	podTemplate.Spec.Containers[0].Resources.Requests = corev1.ResourceList{
+		corev1.ResourceCPU:    resource.MustParse("1"),
+		corev1.ResourceMemory: resource.MustParse("1Gi"),
+	}
+	podTemplate.Spec.Containers[0].Resources.Limits = corev1.ResourceList{
+		corev1.ResourceCPU:    resource.MustParse("16"),
+		corev1.ResourceMemory: resource.MustParse("32Gi"),
+	}
+	impossible := &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "impossible-direct",
+			Namespace:         poolNamespace,
+			UID:               "impossible-direct-uid",
+			CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Minute)),
+		},
+		Spec: sandboxv1beta1.SandboxSpec{
+			SandboxBlueprint: sandboxv1beta1.SandboxBlueprint{PodTemplate: sandboxv1beta1.PodTemplate{Spec: podTemplate.Spec}},
+		},
+	}
+	r := &SandboxWarmPoolReconciler{
+		Client:                       newFakeClient(scheme, template, capacityTestNode("8", "8Gi"), impossible),
+		Scheme:                       scheme,
+		MaxBatchSize:                 sandboxCreateDeleteMaxBatchSize,
+		UnschedulableRecheckInterval: 30 * time.Second,
+		Capacity:                     sandboxcontrollers.NewCapacityGate(1),
+	}
+	warmPool := newTestPool("test-pool", "test-template", replicas)
+
+	_, err := r.reconcilePool(ctx, warmPool)
+	require.NoError(t, err)
+	require.Equal(t, 2, countPoolMembers(ctx, t, r, poolNameHash),
+		"a waiter larger than the budget must not subtract from the pool target")
+	if condition := meta.FindStatusCondition(warmPool.Status.Conditions, extensionsv1beta1.SandboxWarmPoolConditionCapacityLimited); condition != nil {
+		require.NotContains(t, condition.Message, "queued Sandboxes")
+	}
+}
+
 // TestReconcilePoolCapacityClampKeepsHealthyMembers covers the delete guard: the
 // excess check stays keyed on spec.replicas, so a clamp below the current member
 // count never deletes a healthy member.
@@ -4080,7 +4127,7 @@ func TestReconcilePoolCapacityClampKeepsHealthyMembers(t *testing.T) {
 	ctx := context.Background()
 	replicas := int32(5)
 
-	template := capacityTestTemplate(poolNamespace, "2", "4Gi")
+	template := capacityTestTemplate()
 	initial := []runtime.Object{template, capacityTestNode("10", "12Gi")}
 	for _, suffix := range []string{"-a", "-b", "-c", "-d"} {
 		sb := createPoolSandbox("test-pool", poolNamespace, poolNameHash, template, suffix)
