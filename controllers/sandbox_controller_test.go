@@ -8524,6 +8524,90 @@ func TestRecordSandboxCreationMetrics(t *testing.T) {
 	}
 }
 
+func TestRecordSandboxScheduleMetrics(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		launchType string
+		template   string
+	}{
+		{name: "direct", launchType: "cold", template: "__unknown__"},
+		{name: "claim", launchType: "cold", template: "test-template"},
+		{name: "warm pool", launchType: "warm", template: "test-template"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			asmetrics.SandboxScheduleLatency.Reset()
+			createdAt := metav1.NewTime(time.Now().UTC().Add(-10 * time.Second).Truncate(time.Second))
+			scheduledAt := metav1.NewTime(createdAt.Add(2 * time.Second))
+			sandbox := &sandboxv1beta1.Sandbox{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "sandbox-schedule-metrics", Namespace: "default", UID: "schedule-metrics-uid",
+					CreationTimestamp: createdAt,
+					Labels:            map[string]string{sandboxv1beta1.SandboxLaunchTypeLabel: tc.launchType},
+				},
+				Status: sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
+					Type:               string(sandboxv1beta1.SandboxConditionPodScheduled),
+					Status:             metav1.ConditionTrue,
+					LastTransitionTime: scheduledAt,
+				}}},
+			}
+			if tc.template != "__unknown__" {
+				sandbox.Annotations = map[string]string{sandboxv1beta1.SandboxTemplateRefAnnotation: tc.template}
+			}
+			oldStatus := &sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
+				Type:   string(sandboxv1beta1.SandboxConditionPodScheduled),
+				Status: metav1.ConditionFalse,
+				Reason: sandboxv1beta1.SandboxReasonPodSchedulingUnknown,
+			}}}
+			r := &SandboxReconciler{}
+			r.recordSandboxScheduleMetrics(t.Context(), sandbox, oldStatus)
+
+			// A steady-state update with PodScheduled already True must not record again.
+			oldTrue := sandbox.Status.DeepCopy()
+			sandbox.Status.Conditions[0].LastTransitionTime = metav1.NewTime(scheduledAt.Add(5 * time.Second))
+			r.recordSandboxScheduleMetrics(t.Context(), sandbox, oldTrue)
+
+			metricsCh := make(chan prometheus.Metric, 1)
+			asmetrics.SandboxScheduleLatency.Collect(metricsCh)
+			metric := <-metricsCh
+			collected := &dto.Metric{}
+			require.NoError(t, metric.Write(collected))
+			assert.Equal(t, uint64(1), collected.GetHistogram().GetSampleCount())
+			assert.InDelta(t, 2.0, collected.GetHistogram().GetSampleSum(), 0.001)
+			labelValues := make(map[string]string)
+			for _, label := range collected.GetLabel() {
+				labelValues[label.GetName()] = label.GetValue()
+			}
+			assert.Equal(t, "default", labelValues["namespace"])
+			assert.Equal(t, tc.launchType, labelValues["launch_type"])
+			assert.Equal(t, tc.template, labelValues["sandbox_template"])
+		})
+	}
+}
+
+func TestRecordSandboxScheduleMetricsInvalidTimestamps(t *testing.T) {
+	asmetrics.SandboxScheduleLatency.Reset()
+	r := &SandboxReconciler{}
+	r.recordSandboxScheduleMetrics(t.Context(), &sandboxv1beta1.Sandbox{
+		Status: sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
+			Type:               string(sandboxv1beta1.SandboxConditionPodScheduled),
+			Status:             metav1.ConditionTrue,
+			LastTransitionTime: metav1.Now(),
+		}}},
+	}, &sandboxv1beta1.SandboxStatus{})
+	assert.Zero(t, testutil.CollectAndCount(asmetrics.SandboxScheduleLatency))
+
+	createdAt := metav1.NewTime(time.Now().Add(time.Minute))
+	r.recordSandboxScheduleMetrics(t.Context(), &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{CreationTimestamp: createdAt},
+		Status: sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
+			Type:               string(sandboxv1beta1.SandboxConditionPodScheduled),
+			Status:             metav1.ConditionTrue,
+			LastTransitionTime: metav1.NewTime(createdAt.Add(-time.Second)),
+		}}},
+	}, &sandboxv1beta1.SandboxStatus{})
+	assert.Zero(t, testutil.CollectAndCount(asmetrics.SandboxScheduleLatency))
+}
+
 func TestSandboxCreationMetricsInitialInventory(t *testing.T) {
 	for _, initialState := range []metav1.ConditionStatus{metav1.ConditionTrue, metav1.ConditionFalse, metav1.ConditionUnknown} {
 		t.Run(string(initialState), func(t *testing.T) {

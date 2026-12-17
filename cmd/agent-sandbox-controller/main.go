@@ -45,6 +45,7 @@ import (
 	extensionsv1beta1 "sigs.k8s.io/agent-sandbox/extensions/api/v1beta1"
 	extensionscontrollers "sigs.k8s.io/agent-sandbox/extensions/controllers"
 	"sigs.k8s.io/agent-sandbox/extensions/controllers/queue"
+	"sigs.k8s.io/agent-sandbox/internal/capacity"
 	internalconfig "sigs.k8s.io/agent-sandbox/internal/config"
 	asmetrics "sigs.k8s.io/agent-sandbox/internal/metrics"
 	"sigs.k8s.io/agent-sandbox/internal/termination"
@@ -90,6 +91,7 @@ func main() {
 	var sandboxWarmPoolMaxRefillRate float64
 	var sandboxWriteBehindWindow time.Duration
 	var capacityOvercommitFactor float64
+	var capacityAdmissionPolicy string
 	var sandboxEphemeralStorage string
 	var terminationProbePeriod int
 	var sandboxClaimWarmCandidateGracePeriod time.Duration
@@ -192,6 +194,10 @@ func main() {
 	flag.Float64Var(&capacityOvercommitFactor, "capacity-overcommit-factor", 1.0,
 		"Multiplier applied to the Nodes' allocatable CPU and memory when deciding whether a Sandbox fits. "+
 			"1.0 admits declared limits up to the allocatable total; values above 1 allow overcommit. Must be positive.")
+	flag.StringVar(&capacityAdmissionPolicy, "capacity-admission-policy", string(capacity.PolicyFairShare),
+		"Capacity admission policy: fair-share (default), best-effort, aging-reservation, or strict-fifo (legacy). "+
+			"Non-strict policies allow later light Sandboxes to backfill, yield WarmPool members to waiting users, "+
+			"and record admission policy metrics.")
 	flag.StringVar(&sandboxEphemeralStorage, "sandbox-ephemeral-storage", "",
 		"Default ephemeral-storage request and limit written to every container of a Sandbox Pod that declares "+
 			"neither. Empty or 0 disables it. A container with no limit can fill the Node's disk, so this is the "+
@@ -270,6 +276,12 @@ func main() {
 	// comparison against the budget meaningless.
 	if math.IsNaN(capacityOvercommitFactor) || math.IsInf(capacityOvercommitFactor, 0) || capacityOvercommitFactor <= 0 {
 		setupLog.Error(nil, "--capacity-overcommit-factor must be a finite value > 0", "value", capacityOvercommitFactor)
+		os.Exit(1)
+	}
+	switch capacity.Policy(capacityAdmissionPolicy) {
+	case capacity.PolicyStrictFIFO, capacity.PolicyBestEffort, capacity.PolicyAgingReservation, capacity.PolicyFairShare:
+	default:
+		setupLog.Error(nil, "invalid --capacity-admission-policy", "value", capacityAdmissionPolicy)
 		os.Exit(1)
 	}
 	if terminationProbePeriod <= 0 {
@@ -573,6 +585,14 @@ func main() {
 	// sandbox controller records are what keep a warm pool from refilling past
 	// the budget the plain Sandboxes already claimed.
 	capacityGate := controllers.NewCapacityGate(capacityOvercommitFactor)
+	capacityGate.SetAdmissionPolicy(capacity.Policy(capacityAdmissionPolicy), capacity.PolicyOptions{
+		AgingThreshold: 3 * time.Second,
+		PoolGuard:      capacity.Policy(capacityAdmissionPolicy) != capacity.PolicyStrictFIFO,
+	})
+	setupLog.Info("Capacity admission policy configured", "policy", capacityAdmissionPolicy)
+	// RebuildCapacity seeds the ledger after caches sync; admission must wait
+	// for that seed so a restart cannot admit a burst against an empty ledger.
+	capacityGate.RequireSeed()
 
 	sandboxReconciler := &controllers.SandboxReconciler{
 		Client:              mgr.GetClient(),

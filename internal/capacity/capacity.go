@@ -324,6 +324,13 @@ type Peer struct {
 	Key     types.NamespacedName
 	Created time.Time
 	Cost    Resource
+	// WaitSince is when the peer started waiting; zero falls back to Created.
+	WaitSince time.Time
+	// Owner groups Sandboxes for fair-share admission; empty falls back to the
+	// namespace.
+	Owner string
+	// Pool marks a WarmPool member, which yields to waiting user Sandboxes.
+	Pool bool
 }
 
 // Request is one Sandbox asking to be admitted.
@@ -344,6 +351,17 @@ type Request struct {
 	Committed Resource
 	// Budget is the capacity Sandboxes may declare in total.
 	Budget Resource
+	// WaitSince is when this Sandbox started waiting; zero falls back to Created.
+	WaitSince time.Time
+	// Owner groups Sandboxes for fair-share admission; empty falls back to the
+	// namespace.
+	Owner string
+	// Pool marks a WarmPool member, which yields to waiting user Sandboxes.
+	Pool bool
+	// OwnerUsage is the current per-owner allocation for fair-share decisions.
+	OwnerUsage map[string]Resource
+	// Now is the clock used for aging; zero uses time.Now().
+	Now time.Time
 }
 
 // Decision reports the outcome of one admission attempt.
@@ -366,6 +384,16 @@ type Decision struct {
 // ahead of it to fit as well, so a sequence of small requests cannot starve a
 // large one that is still waiting.
 func (l *Ledger) Admit(req Request) Decision {
+	return l.AdmitWithPolicy(req, PolicyStrictFIFO, PolicyOptions{})
+}
+
+// AdmitWithPolicy decides whether req fits under policy and, when it does,
+// records the reservation. The strict-FIFO path matches Admit; non-strict
+// policies evaluate req together with the waiting peers using the same selector
+// as AdmitBatch, but only reserve req itself. Peers selected earlier in the
+// simulated batch are not reserved here; holding req alone is always within
+// budget because the selected prefix plus req fit.
+func (l *Ledger) AdmitWithPolicy(req Request, policy Policy, opts PolicyOptions) Decision {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -374,7 +402,7 @@ func (l *Ledger) Admit(req Request) Decision {
 		return Decision{Admitted: true, Rank: 1, Used: used, Budget: req.Budget}
 	}
 
-	var ahead []Peer
+	waitingPeers := make([]Peer, 0, len(req.Waiting))
 	for _, peer := range req.Waiting {
 		if peer.UID == req.UID {
 			continue
@@ -382,26 +410,81 @@ func (l *Ledger) Admit(req Request) Decision {
 		if _, held := l.held[peer.UID]; held {
 			continue
 		}
-		if !aheadOf(peer.Created, peer.Key, req.Created, req.Key) {
-			continue
-		}
-		ahead = append(ahead, peer)
+		waitingPeers = append(waitingPeers, peer)
 	}
-	slices.SortFunc(ahead, func(a, b Peer) int {
-		return compareQueue(a.Created, a.Key, b.Created, b.Key)
-	})
 
-	need := used.Add(req.Cost)
-	for _, peer := range ahead {
-		need = need.Add(peer.Cost)
-	}
-	decision := Decision{Rank: len(ahead) + 1, Used: used, Budget: req.Budget}
-	if !need.LessOrEqual(req.Budget) {
+	if policy == "" || policy == PolicyStrictFIFO {
+		var ahead []Peer
+		for _, peer := range waitingPeers {
+			if !aheadOf(peer.Created, peer.Key, req.Created, req.Key) {
+				continue
+			}
+			ahead = append(ahead, peer)
+		}
+		slices.SortFunc(ahead, func(a, b Peer) int {
+			return compareQueue(a.Created, a.Key, b.Created, b.Key)
+		})
+		need := used.Add(req.Cost)
+		for _, peer := range ahead {
+			need = need.Add(peer.Cost)
+		}
+		decision := Decision{Rank: len(ahead) + 1, Used: used, Budget: req.Budget}
+		if !need.LessOrEqual(req.Budget) {
+			return decision
+		}
+		decision.Admitted = true
+		l.held[req.UID] = entry{key: req.Key, cost: req.Cost}
 		return decision
 	}
-	decision.Admitted = true
-	l.held[req.UID] = entry{key: req.Key, cost: req.Cost}
+
+	now := req.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	candidates := make([]Candidate, 0, len(waitingPeers)+1)
+	for _, peer := range waitingPeers {
+		candidates = append(candidates, candidateFromPeer(peer))
+	}
+	self := Candidate{
+		UID:       req.UID,
+		Key:       req.Key,
+		Cost:      req.Cost,
+		Created:   req.Created,
+		WaitSince: req.WaitSince,
+		Owner:     req.Owner,
+		Pool:      req.Pool,
+	}
+	candidates = append(candidates, self)
+	selected := selectAdmissions(candidates, used, req.Budget, req.OwnerUsage, policy, opts, now)
+
+	rank := 1
+	for _, peer := range waitingPeers {
+		if aheadOf(peer.Created, peer.Key, req.Created, req.Key) {
+			rank++
+		}
+	}
+	decision := Decision{Rank: rank, Used: used, Budget: req.Budget}
+	for i := range selected {
+		if selected[i].UID != req.UID {
+			continue
+		}
+		decision.Admitted = true
+		l.held[req.UID] = entry{key: req.Key, cost: req.Cost}
+		return decision
+	}
 	return decision
+}
+
+func candidateFromPeer(peer Peer) Candidate {
+	return Candidate{
+		UID:       peer.UID,
+		Key:       peer.Key,
+		Cost:      peer.Cost,
+		Created:   peer.Created,
+		WaitSince: peer.WaitSince,
+		Owner:     peer.Owner,
+		Pool:      peer.Pool,
+	}
 }
 
 // compareQueue orders two Sandboxes by creation time, breaking ties by name so

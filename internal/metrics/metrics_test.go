@@ -109,6 +109,18 @@ func TestSandboxCreationLatencyRecording(t *testing.T) {
 	}
 }
 
+func TestCapacityDecisionAndScheduleLatencyRecording(t *testing.T) {
+	CapacityDecisionDuration.Reset()
+	RecordCapacityDecision(5*time.Millisecond, "default", CapacityResultAdmitted)
+	RecordCapacityDecision(-1*time.Millisecond, "default", CapacityResultError)
+	require.Equal(t, 1, testutil.CollectAndCount(CapacityDecisionDuration))
+
+	SandboxScheduleLatency.Reset()
+	RecordSandboxScheduleLatency(2*time.Second, "default", LaunchTypeCold, "test-tmpl")
+	RecordSandboxScheduleLatency(-1*time.Second, "default", LaunchTypeCold, "test-tmpl")
+	require.Equal(t, 1, testutil.CollectAndCount(SandboxScheduleLatency))
+}
+
 func TestLatencyHelpersSkipNegativeDurations(t *testing.T) {
 	t.Run("claim controller startup skips future observed time", func(t *testing.T) {
 		ClaimControllerStartupLatency.Reset()

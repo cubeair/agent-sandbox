@@ -209,6 +209,51 @@ func TestLedgerRefusesToOvertakeAnEarlierSandbox(t *testing.T) {
 	require.Equal(t, 1, decision.Rank)
 }
 
+// TestLedgerSameSecondTieBreaksByName pins the known ordering limitation:
+// Kubernetes CreationTimestamp has second precision, so two Sandboxes created
+// in the same second are ordered by namespace/name. A lexicographically
+// earlier name can therefore be admitted ahead of a same-second peer that was
+// actually submitted first. Cross-second FIFO is covered by
+// TestLedgerRefusesToOvertakeAnEarlierSandbox.
+func TestLedgerSameSecondTieBreaksByName(t *testing.T) {
+	created := time.Unix(1_700_000_000, 0) // K8s timestamp precision: whole seconds
+	budget := Resource{MilliCPU: 4000, Memory: 4 << 30}
+	cost := Resource{MilliCPU: 4000, Memory: 4 << 30}
+	waiting := Peer{
+		UID:     "m-uid",
+		Key:     types.NamespacedName{Namespace: "default", Name: "m-waiting"},
+		Created: created,
+		Cost:    cost,
+	}
+
+	// "a-new" sorts before "m-waiting" and takes the capacity, even though the
+	// same-second peer was already waiting.
+	first := NewLedger()
+	decision := first.Admit(Request{
+		UID:     "a-uid",
+		Key:     types.NamespacedName{Namespace: "default", Name: "a-new"},
+		Created: created,
+		Cost:    cost,
+		Waiting: []Peer{waiting},
+		Budget:  budget,
+	})
+	require.True(t, decision.Admitted)
+	require.Equal(t, 1, decision.Rank)
+
+	// The inverse name order queues behind the same-second peer.
+	second := NewLedger()
+	decision = second.Admit(Request{
+		UID:     "z-uid",
+		Key:     types.NamespacedName{Namespace: "default", Name: "z-new"},
+		Created: created,
+		Cost:    cost,
+		Waiting: []Peer{waiting},
+		Budget:  budget,
+	})
+	require.False(t, decision.Admitted)
+	require.Equal(t, 2, decision.Rank)
+}
+
 func TestLedgerReleaseFreesCapacity(t *testing.T) {
 	ledger := NewLedger()
 	budget := Resource{MilliCPU: 4000, Memory: 4 << 30}

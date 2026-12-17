@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -29,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	sandboxv1beta1 "sigs.k8s.io/agent-sandbox/api/v1beta1"
+	"sigs.k8s.io/agent-sandbox/internal/capacity"
 	asmetrics "sigs.k8s.io/agent-sandbox/internal/metrics"
 )
 
@@ -235,6 +238,47 @@ func deleteSandboxPods(ctx context.Context, c client.Client, uid string) error {
 	return nil
 }
 
+// TestAdmitCapacityWaitsForInitialSeed proves admission cannot run against an
+// empty ledger while a controller restart is still seeding its reservations.
+func TestAdmitCapacityWaitsForInitialSeed(t *testing.T) {
+	sandbox := capacitySandbox("sb-1", "uid-1", time.Now())
+	c := newFakeClient(capacityNode("2", "4Gi"), sandbox)
+	gate := NewCapacityGate(1)
+	gate.RequireSeed()
+	r := &SandboxReconciler{Client: c, Scheme: Scheme, Tracer: asmetrics.NewNoOp(), Capacity: gate}
+
+	type result struct {
+		pod *corev1.Pod
+		err error
+	}
+	done := make(chan result, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		pod, _, err := r.reconcilePod(ctx, sandbox.DeepCopy(), NameHash(sandbox.Name), nil)
+		done <- result{pod: pod, err: err}
+	}()
+
+	select {
+	case got := <-done:
+		t.Fatalf("admission must wait for the initial seed, returned pod=%v err=%v", got.pod, got.err)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	seeded, err := r.RebuildCapacity(t.Context())
+	require.NoError(t, err)
+	require.Zero(t, seeded)
+
+	select {
+	case got := <-done:
+		require.NoError(t, got.err)
+		require.NotNil(t, got.pod, "admission must proceed after the ledger is seeded")
+	case <-time.After(2 * time.Second):
+		t.Fatal("admission did not resume after RebuildCapacity")
+	}
+	require.True(t, gate.hasReservation(sandbox.UID))
+}
+
 // TestRebuildCapacitySeedsSandboxesWithPods keeps a controller restart from
 // admitting a second burst on top of what is already running.
 func TestRebuildCapacitySeedsSandboxesWithPods(t *testing.T) {
@@ -253,6 +297,138 @@ func TestRebuildCapacitySeedsSandboxesWithPods(t *testing.T) {
 	require.Equal(t, 1, seeded)
 	require.True(t, r.Capacity.ledger.Held("uid-1"))
 	require.False(t, r.Capacity.ledger.Held("uid-2"))
+}
+
+// TestAdmitCapacityDecisionMetrics verifies every admission outcome is counted
+// under the matching result label so queueing can be distinguished from other
+// admission failures.
+func TestAdmitCapacityDecisionMetrics(t *testing.T) {
+	asmetrics.CapacityDecisionDuration.Reset()
+	defer asmetrics.CapacityDecisionDuration.Reset()
+
+	now := time.Now()
+	admitted := capacitySandbox("sb-1", "uid-1", now)
+	queued := capacitySandbox("sb-2", "uid-2", now.Add(500*time.Millisecond))
+	missingLimits := capacitySandbox("sb-3", "uid-3", now.Add(time.Second))
+	missingLimits.Spec.PodTemplate.Spec.Containers[0].Resources.Limits = nil
+	c := newFakeClient(capacityNode("2", "4Gi"), admitted, queued)
+	r := &SandboxReconciler{Client: c, Scheme: Scheme, Tracer: asmetrics.NewNoOp(), Capacity: NewCapacityGate(1)}
+
+	_, _, err := r.reconcilePod(t.Context(), admitted.DeepCopy(), NameHash(admitted.Name), nil)
+	require.NoError(t, err)
+	_, _, err = r.reconcilePod(t.Context(), queued.DeepCopy(), NameHash(queued.Name), nil)
+	require.NoError(t, err)
+	_, _, err = r.reconcilePod(t.Context(), missingLimits.DeepCopy(), NameHash(missingLimits.Name), nil)
+	require.NoError(t, err)
+
+	counts := map[string]uint64{}
+	metricsCh := make(chan prometheus.Metric, 10)
+	asmetrics.CapacityDecisionDuration.Collect(metricsCh)
+	close(metricsCh)
+	for metric := range metricsCh {
+		collected := &dto.Metric{}
+		require.NoError(t, metric.Write(collected))
+		labels := map[string]string{}
+		for _, label := range collected.GetLabel() {
+			labels[label.GetName()] = label.GetValue()
+		}
+		require.Equal(t, "default", labels["namespace"])
+		counts[labels["result"]] += collected.GetHistogram().GetSampleCount()
+	}
+	require.Equal(t, uint64(1), counts[asmetrics.CapacityResultAdmitted])
+	require.Equal(t, uint64(1), counts[asmetrics.CapacityResultInsufficient])
+	require.Equal(t, uint64(1), counts[asmetrics.CapacityResultMissingLimits])
+}
+
+// TestAdmitCapacityFairShareBackfillsAroundQueuedHead proves the controller
+// uses the configured non-strict policy for admission and records admission
+// wait only on the first admission of a Sandbox.
+func TestAdmitCapacityFairShareBackfillsAroundQueuedHead(t *testing.T) {
+	asmetrics.AdmissionPolicyDecisionsTotal.Reset()
+	asmetrics.AdmissionWaitDuration.Reset()
+	defer asmetrics.AdmissionPolicyDecisionsTotal.Reset()
+	defer asmetrics.AdmissionWaitDuration.Reset()
+
+	now := time.Now().Add(-10 * time.Second)
+	head := capacitySandbox("sb-head", "uid-head", now)
+	head.Namespace = "tenant-a"
+	head.Spec.PodTemplate.Spec.Containers[0].Resources.Limits[corev1.ResourceCPU] = resource.MustParse("4")
+	head.Spec.PodTemplate.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = resource.MustParse("9Gi")
+	small := capacitySandbox("sb-small", "uid-small", now.Add(time.Second))
+	small.Namespace = "tenant-b"
+	// Node fits the small Sandbox, but not the earlier large head together with it.
+	c := newFakeClient(capacityNode("6", "8Gi"), head, small)
+	gate := NewCapacityGate(1)
+	gate.SetAdmissionPolicy(capacity.PolicyFairShare, capacity.PolicyOptions{PoolGuard: true})
+	r := &SandboxReconciler{Client: c, Scheme: Scheme, Tracer: asmetrics.NewNoOp(), Capacity: gate}
+
+	admitted, _, err := r.admitCapacity(t.Context(), small.DeepCopy())
+	require.NoError(t, err)
+	require.True(t, admitted, "fair-share should let the small Sandbox backfill around the non-fitting head")
+	require.True(t, gate.hasReservation(small.UID))
+	require.False(t, gate.hasReservation(head.UID))
+
+	// A second reconcile of the already-held Sandbox must not add another wait sample.
+	admitted, _, err = r.admitCapacity(t.Context(), small.DeepCopy())
+	require.NoError(t, err)
+	require.True(t, admitted)
+
+	var admittedDecisions uint64
+	metricsCh := make(chan prometheus.Metric, 20)
+	asmetrics.AdmissionPolicyDecisionsTotal.Collect(metricsCh)
+	close(metricsCh)
+	for metric := range metricsCh {
+		collected := &dto.Metric{}
+		require.NoError(t, metric.Write(collected))
+		labels := map[string]string{}
+		for _, label := range collected.GetLabel() {
+			labels[label.GetName()] = label.GetValue()
+		}
+		if labels["namespace"] == "tenant-b" && labels["policy"] == string(capacity.PolicyFairShare) && labels["result"] == asmetrics.CapacityResultAdmitted {
+			admittedDecisions += uint64(collected.GetCounter().GetValue())
+		}
+	}
+	require.Equal(t, uint64(2), admittedDecisions)
+
+	var waitSamples uint64
+	waitCh := make(chan prometheus.Metric, 20)
+	asmetrics.AdmissionWaitDuration.Collect(waitCh)
+	close(waitCh)
+	for metric := range waitCh {
+		collected := &dto.Metric{}
+		require.NoError(t, metric.Write(collected))
+		labels := map[string]string{}
+		for _, label := range collected.GetLabel() {
+			labels[label.GetName()] = label.GetValue()
+		}
+		if labels["namespace"] == "tenant-b" {
+			waitSamples += collected.GetHistogram().GetSampleCount()
+		}
+	}
+	require.Equal(t, uint64(1), waitSamples, "wait must only be recorded on the first admission")
+}
+
+// TestAdmitCapacityFairSharePoolGuardYieldsToUser proves queued user demand
+// takes precedence over a WarmPool member under the controller's configured policy.
+func TestAdmitCapacityFairSharePoolGuardYieldsToUser(t *testing.T) {
+	now := time.Now()
+	user := capacitySandbox("sb-user", "uid-user", now.Add(time.Second))
+	pool := capacitySandbox("sb-pool", "uid-pool", now)
+	pool.Labels = map[string]string{sandboxv1beta1.SandboxWarmPoolLabel: "pool-1"}
+	c := newFakeClient(capacityNode("2", "4Gi"), user, pool)
+	gate := NewCapacityGate(1)
+	gate.SetAdmissionPolicy(capacity.PolicyFairShare, capacity.PolicyOptions{PoolGuard: true})
+	r := &SandboxReconciler{Client: c, Scheme: Scheme, Tracer: asmetrics.NewNoOp(), Capacity: gate}
+
+	admitted, _, err := r.admitCapacity(t.Context(), pool.DeepCopy())
+	require.NoError(t, err)
+	require.False(t, admitted, "pool member must yield while a user Sandbox is waiting")
+	require.False(t, gate.hasReservation(pool.UID))
+
+	admitted, _, err = r.admitCapacity(t.Context(), user.DeepCopy())
+	require.NoError(t, err)
+	require.True(t, admitted)
+	require.True(t, gate.hasReservation(user.UID))
 }
 
 // TestComputeReadyConditionReportsInsufficientCapacity keeps a queued Sandbox

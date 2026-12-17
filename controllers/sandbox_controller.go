@@ -1093,6 +1093,7 @@ func (r *SandboxReconciler) updateStatus(ctx context.Context, oldStatus *sandbox
 	r.recordReadyTransitionEvent(sandbox, oldStatus)
 	r.recordLifecycleMetrics(ctx, oldStatus, sandbox)
 	r.recordSandboxCreationMetrics(ctx, sandbox, oldStatus)
+	r.recordSandboxScheduleMetrics(ctx, sandbox, oldStatus)
 
 	// Surface error
 	return nil
@@ -1169,20 +1170,52 @@ func (r *SandboxReconciler) recordSandboxCreationMetrics(ctx context.Context, sa
 		return
 	}
 	logger := log.FromContext(ctx)
+	launchType, templateName := sandboxLatencyLabels(sandbox)
 
-	// Resolve metric labels.
-	launchType := asmetrics.LaunchTypeCold
+	logger.V(1).Info("Sandbox reached Ready state", "sandbox", sandbox.Name, "launchType", launchType)
+	asmetrics.RecordSandboxCreationLatency(latency, sandbox.Namespace, launchType, templateName)
+}
+
+// sandboxLatencyLabels resolves the labels shared by the Sandbox creation and
+// scheduling latency metrics.
+func sandboxLatencyLabels(sandbox *sandboxv1beta1.Sandbox) (launchType, templateName string) {
+	launchType = asmetrics.LaunchTypeCold
 	if sandbox.Labels[sandboxv1beta1.SandboxLaunchTypeLabel] == sandboxv1beta1.SandboxLaunchTypeWarm {
 		launchType = asmetrics.LaunchTypeWarm
 	}
 
-	templateName := "__unknown__"
+	templateName = "__unknown__"
 	if tmpl, ok := sandbox.Annotations[sandboxv1beta1.SandboxTemplateRefAnnotation]; ok && tmpl != "" {
 		templateName = tmpl
 	}
+	return launchType, templateName
+}
 
-	logger.V(1).Info("Sandbox reached Ready state", "sandbox", sandbox.Name, "launchType", launchType)
-	asmetrics.RecordSandboxCreationLatency(latency, sandbox.Namespace, launchType, templateName)
+// recordSandboxScheduleMetrics records how long a Sandbox took from creation to
+// its first persisted PodScheduled=True condition. It only records the
+// transition after status has been persisted, so retries and steady-state
+// passes do not add samples.
+func (r *SandboxReconciler) recordSandboxScheduleMetrics(ctx context.Context, sandbox *sandboxv1beta1.Sandbox, oldStatus *sandboxv1beta1.SandboxStatus) {
+	scheduled := meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodScheduled))
+	if scheduled == nil || scheduled.Status != metav1.ConditionTrue {
+		return
+	}
+	if oldStatus != nil {
+		if old := meta.FindStatusCondition(oldStatus.Conditions, string(sandboxv1beta1.SandboxConditionPodScheduled)); old != nil && old.Status == metav1.ConditionTrue {
+			return
+		}
+	}
+	if sandbox.CreationTimestamp.IsZero() || scheduled.LastTransitionTime.IsZero() {
+		return
+	}
+	latency := scheduled.LastTransitionTime.Sub(sandbox.CreationTimestamp.Time)
+	if latency < 0 {
+		return
+	}
+	launchType, templateName := sandboxLatencyLabels(sandbox)
+	log.FromContext(ctx).V(1).Info("Sandbox PodScheduled condition reached True",
+		"sandbox", sandbox.Name, "launchType", launchType, "latency", latency)
+	asmetrics.RecordSandboxScheduleLatency(latency, sandbox.Namespace, launchType, templateName)
 }
 
 func (r *SandboxReconciler) recordReadyTransitionEvent(sandbox *sandboxv1beta1.Sandbox, oldStatus *sandboxv1beta1.SandboxStatus) {
