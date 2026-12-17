@@ -31,3 +31,14 @@ binary="${TMPDIR:-/tmp}/wsvfs-fuse-mount.test"
 CGO_ENABLED=0 go test -tags wsvfsfuse -c -o "$binary" . || exit 1
 # subshell so the exit status of the test is the exit status of the script
 unshare -Urm sh -c "WSVFS_IN_USERNS=1 '$binary' -test.run TestMountIntegration -test.v -test.timeout 180s"
+
+# Run the whole test again through the helper path. With no fusermount installed
+# the first attempt fails on the missing binary, so this pass is what exercises
+# the direct-mount fallback end to end.
+if ! command -v fusermount3 >/dev/null 2>&1 && ! command -v fusermount >/dev/null 2>&1 &&
+	[ ! -x /bin/fusermount3 ] && [ ! -x /bin/fusermount ]; then
+	echo "no fusermount installed; mounting through the helper path to exercise the direct-mount fallback"
+	unshare -Urm sh -c "WSVFS_IN_USERNS=1 WSVFS_MOUNT_VIA_HELPER=1 '$binary' -test.run TestMountIntegration -test.v -test.timeout 180s"
+else
+	echo "fusermount is installed; the fallback branch runs in TestMountRetriesDirectWhenHelperIsMissing"
+fi

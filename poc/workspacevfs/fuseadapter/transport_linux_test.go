@@ -17,9 +17,12 @@
 package fuseadapter
 
 import (
+	"context"
 	"errors"
 	iofs "io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -151,6 +154,42 @@ func TestMountDoesNotBypassARefusingHelper(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "permission denied") {
 		t.Fatalf("refusal was rewritten: %v", err)
+	}
+}
+
+// TestMountRunsARefusingHelperOnce drives the real mount path with a fusermount
+// on PATH that exits non-zero. It needs no fuse device, because the helper fails
+// before the device is opened. The mount must fail after one attempt and report
+// the helper's own error, rather than retrying around the refusal.
+func TestMountRunsARefusingHelperOnce(t *testing.T) {
+	dir := t.TempDir()
+	counter := filepath.Join(dir, "calls")
+	helper := "#!/bin/sh\necho call >> " + counter + "\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "fusermount"), []byte(helper), 0o755); err != nil {
+		t.Fatalf("write fusermount stub: %v", err)
+	}
+	t.Setenv("PATH", dir)
+
+	adapter, err := New(Config{Provider: newFakeProvider(), Mountpoint: dir})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	err = adapter.Mount(context.Background())
+	if err == nil {
+		t.Fatal("mount succeeded with a helper that exits non-zero")
+	}
+	if strings.Contains(err.Error(), "retry") {
+		t.Fatalf("a refusing helper was bypassed: %v", err)
+	}
+	if !strings.Contains(err.Error(), "fusermount exited") {
+		t.Fatalf("the helper's own error was lost: %v", err)
+	}
+	calls, readErr := os.ReadFile(counter)
+	if readErr != nil {
+		t.Fatalf("read call counter: %v", readErr)
+	}
+	if got := strings.Count(string(calls), "call"); got != 1 {
+		t.Fatalf("the helper ran %d times, want 1", got)
 	}
 }
 

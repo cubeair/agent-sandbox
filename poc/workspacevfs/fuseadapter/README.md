@@ -23,7 +23,9 @@ Unit tests run the node, file, and ops layers against a mock provider and need
 neither `/dev/fuse` nor privileges. The integration test mounts a real snapshot
 and checks it with system calls; it was last run in this repository's sandbox,
 inside `unshare -Urm`, where there is no `fusermount` and the adapter mounts
-`/dev/fuse` directly. It has **not** been run on an ordinary host mount, with
+`/dev/fuse` directly. The script runs the test twice: once with `DirectMount`,
+and once through the helper path, where the missing helper makes the adapter
+fall back. It has **not** been run on an ordinary host mount, with a working
 `fusermount`, or with multiple users, and it says nothing about macOS.
 
 ## Build and test
@@ -83,9 +85,11 @@ darwin builds never include it.
 - **Attributes report the mounting user.** A snapshot stores permission bits but
   no owner, so every entry reports `UID`/`GID` from the config. `chmod`, `chown`,
   and `utimes` return `ENOTSUP`; only `truncate` is honored.
-- **Unsupported operations fail.** `symlink`, `mknod`, `link`, xattrs, ACLs, and
-  locks return `ENOTSUP`; `copy_file_range` and `fallocate` are not implemented,
-  so the kernel returns `ENOTSUP` too. Nothing pretends to succeed.
+- **Unsupported operations fail.** `symlink`, `mknod`, `link`, xattrs, ACLs,
+  locks, and `fallocate` return `ENOTSUP`. `copy_file_range` is not implemented
+  either, but the kernel never asks the adapter: on Linux 6.18 it copies the
+  bytes with its own read/write fallback and the call succeeds. The integration
+  test checks the result byte for byte rather than assuming an error.
 - **Read-only mounts enforce themselves.** `ReadOnly` adds the `ro` option to the
   kernel mount and makes every mutating operation return `EROFS`, so a caller
   cannot write even if the kernel option were ignored.
@@ -103,11 +107,12 @@ core assumes a single writer.
 ## Known limits
 
 - A file that is unlinked while open can still be read, written, and `fstat`ed
-  through its handle: the adapter remembers the attributes of each inode and
-  answers `getattr` from that when the path no longer resolves. Writable handles
-  use `DIRECT_IO`, so a write to an unlinked file may not change the size the
-  kernel reports until the attribute timeout (one second) expires; the bytes are
-  there, and a read through the handle sees them.
+  through its handle. The adapter records attributes against the inode the handle
+  belongs to, and answers `getattr` from the open handle when the kernel sends
+  one, so a write is visible as soon as the kernel asks again. The kernel caches
+  attributes for `AttrTimeout` (one second by default), so `fstat` can report the
+  pre-write size for up to that long; the bytes are already readable through the
+  handle. A handle whose path was unlinked never allocates a second inode number.
 - Write amplification: the first write to a file hydrates the whole file into the
   spool. This is core's current behavior, amplified by the mount.
 - No snapshot switching: `Reload` returns `ErrUnsupported`. Swapping a snapshot

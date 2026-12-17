@@ -24,6 +24,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -99,7 +100,7 @@ func TestMountIntegration(t *testing.T) {
 		Provider:    NewCoreProvider(volume, spool),
 		Mountpoint:  mountpoint,
 		SpoolDir:    spool,
-		DirectMount: true,
+		DirectMount: os.Getenv("WSVFS_MOUNT_VIA_HELPER") != "1",
 	})
 	if err != nil {
 		t.Fatalf("new adapter: %v", err)
@@ -110,8 +111,12 @@ func TestMountIntegration(t *testing.T) {
 	unmounted := false
 	t.Cleanup(func() {
 		if !unmounted {
-			_ = adapter.Unmount()
-			_ = removeMountpoint(mountpoint)
+			if err := adapter.Unmount(); err != nil {
+				t.Logf("cleanup unmount: %v", err)
+			}
+			if err := removeMountpoint(mountpoint); err != nil {
+				t.Logf("cleanup remove mountpoint: %v", err)
+			}
 		}
 	})
 
@@ -208,10 +213,38 @@ func TestMountIntegration(t *testing.T) {
 	}
 	if err := unix.Fallocate(int(fallocateFile.Fd()), 0, 0, 4096); err == nil {
 		t.Fatal("fallocate succeeded")
+	} else if !errors.Is(err, syscall.ENOTSUP) {
+		t.Fatalf("fallocate = %v, want ENOTSUP", err)
 	} else {
-		t.Logf("fallocate: %v", err)
+		t.Logf("fallocate failed as intended: %v", err)
 	}
 	fallocateFile.Close()
+
+	// copy_file_range is not implemented by the adapter either. This kernel still
+	// copies the bytes through its own read/write fallback, so the call succeeds;
+	// what must hold is that no route returns wrong or missing data.
+	copySource, err := os.Open(filepath.Join(mountpoint, "nested", "big.bin"))
+	if err != nil {
+		t.Fatalf("open for copy_file_range: %v", err)
+	}
+	copyPath := filepath.Join(work, "copy.bin")
+	copyTarget, err := os.OpenFile(copyPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		t.Fatalf("create copy target: %v", err)
+	}
+	copied, err := copyFileRangeAll(copySource, copyTarget, int64(len(big)))
+	if err != nil {
+		t.Fatalf("copy_file_range out of the mount: %v", err)
+	}
+	if copied != int64(len(big)) {
+		t.Fatalf("copy_file_range copied %d bytes, want %d", copied, len(big))
+	}
+	copySource.Close()
+	copyTarget.Close()
+	if content := readAll(t, copyPath); !bytes.Equal(content, big) {
+		t.Fatalf("copy_file_range produced %d bytes that differ from the source", len(content))
+	}
+	t.Logf("copy_file_range copied %d bytes with matching content (the kernel copied without daemon support)", copied)
 
 	// statfs reports the spool filesystem's free space.
 	var mountStat, spoolStat unix.Statfs_t
@@ -340,17 +373,28 @@ func TestMountIntegration(t *testing.T) {
 	if _, err := orphanFile.WriteAt([]byte("Z"), int64(len("orphan-data"))); err != nil {
 		t.Fatalf("write through an unlinked handle: %v", err)
 	}
-	// The write lands even though the path is gone. The kernel may keep reporting
-	// the size it cached before the write, because writable handles use DIRECT_IO
-	// and no getattr is issued; read the bytes back instead of trusting fstat.
+	// The write lands even though the path is gone. The kernel caches attributes
+	// for AttrTimeout (one second), so wait for it to ask the adapter again; the
+	// adapter answers from the open handle, which still sees the write.
 	tail := make([]byte, 1)
 	if n, err := orphanFile.ReadAt(tail, int64(len("orphan-data"))); err != nil || n != 1 || tail[0] != 'Z' {
 		t.Fatalf("read back through an unlinked handle = %q, %v", tail, err)
 	}
-	if info, err := orphanFile.Stat(); err != nil {
-		t.Fatalf("fstat after writing an unlinked handle: %v", err)
-	} else {
-		t.Logf("fstat on an unlinked open file returned size %d (kernel may keep the pre-write size)", info.Size())
+	wantOrphanSize := int64(len("orphan-data") + 1)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		info, err := orphanFile.Stat()
+		if err != nil {
+			t.Fatalf("fstat after writing an unlinked handle: %v", err)
+		}
+		if info.Size() == wantOrphanSize {
+			t.Logf("fstat on an unlinked open file returned %d bytes after the attribute timeout", info.Size())
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("fstat on an unlinked open file still reports %d bytes, want %d", info.Size(), wantOrphanSize)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	orphanFile.Close()
 
@@ -373,8 +417,18 @@ func TestMountIntegration(t *testing.T) {
 		t.Fatalf("mount read-only: %v", err)
 	}
 	roLine := mountLineFor(t, readOnlyMount)
-	if !strings.Contains(roLine, "fuse") || !strings.Contains(readRoOption(t, readOnlyMount), "ro") {
+	if !strings.Contains(roLine, "fuse") {
 		t.Fatalf("read-only mount line = %q", roLine)
+	}
+	// Parse the option field instead of searching it as a string: the read-write
+	// mount carries group_id=0, which contains "ro" as a substring.
+	rwOptions := mountOptions(t, mountpoint)
+	t.Logf("read-write mount options: %v", rwOptions)
+	if !slices.Contains(rwOptions, "rw") || slices.Contains(rwOptions, "ro") {
+		t.Fatalf("read-write mount options = %v", rwOptions)
+	}
+	if options := mountOptions(t, readOnlyMount); !slices.Contains(options, "ro") {
+		t.Fatalf("read-only mount options = %v, want an exact ro option", options)
 	}
 	if err := os.WriteFile(filepath.Join(readOnlyMount, "nope.txt"), []byte("x"), 0o644); !errors.Is(err, syscall.EROFS) {
 		t.Fatalf("write on a read-only mount = %v, want EROFS", err)
@@ -469,8 +523,9 @@ func removeMountpoint(path string) error {
 	return err
 }
 
-// readRoOption returns the option field of the /proc/mounts line for path.
-func readRoOption(t *testing.T, path string) string {
+// mountOptions returns the comma-separated option field of the /proc/mounts
+// line for path, or nil when it is not mounted.
+func mountOptions(t *testing.T, path string) []string {
 	t.Helper()
 	data, err := os.ReadFile("/proc/mounts")
 	if err != nil {
@@ -479,10 +534,31 @@ func readRoOption(t *testing.T, path string) string {
 	for line := range strings.SplitSeq(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) >= 4 && fields[1] == path {
-			return fields[3]
+			return strings.Split(fields[3], ",")
 		}
 	}
-	return ""
+	return nil
+}
+
+// copyFileRangeAll copies size bytes with copy_file_range, which may return
+// less than the full length for one call.
+func copyFileRangeAll(src, dst *os.File, size int64) (int64, error) {
+	var done int64
+	for done < size {
+		// The offsets are separate variables and the kernel may write progress
+		// back into them, so the returned count, not the pointer values, is what
+		// the loop accumulates.
+		in, out := done, done
+		n, err := unix.CopyFileRange(int(src.Fd()), &in, int(dst.Fd()), &out, int(size-done), 0)
+		done += int64(n)
+		if err != nil {
+			return done, err
+		}
+		if n == 0 {
+			return done, io.ErrUnexpectedEOF
+		}
+	}
+	return done, nil
 }
 
 // waitUnmounted waits until path is gone from /proc/mounts.

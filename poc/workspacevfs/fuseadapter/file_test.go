@@ -39,7 +39,7 @@ func openTestFile(t *testing.T, provider *fakeProvider, path string, flag int) *
 	if e != 0 {
 		t.Fatalf("open %s = %v", path, e)
 	}
-	return &File{state: adapter.state, handle: handle, append: plan.append, writable: plan.writable}
+	return &File{state: adapter.state, handle: handle, ino: adapter.state.inodes.ino(path), append: plan.append, writable: plan.writable}
 }
 
 func TestFileReadUsesRequestOffset(t *testing.T) {
@@ -209,6 +209,47 @@ func TestFilePassthroughDeclined(t *testing.T) {
 	}
 }
 
+// TestOrphanedHandleKeepsItsOwnInode covers the attribute refresh of a file that
+// was unlinked while it was open. Refreshing through the path would allocate a
+// second number for a name that no longer exists and leave the inode the kernel
+// still holds with its pre-write size for the rest of the mount.
+func TestOrphanedHandleKeepsItsOwnInode(t *testing.T) {
+	provider := newFakeProvider()
+	adapter, err := New(Config{Provider: provider})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	handle, plan, e := (&ops{state: adapter.state}).open(context.Background(), "a.txt", uint32(os.O_RDWR), 0)
+	if e != 0 {
+		t.Fatalf("open = %v", e)
+	}
+	ino := adapter.state.inodes.ino("a.txt")
+	file := &File{state: adapter.state, handle: handle, ino: ino, writable: plan.writable}
+	defer func() { _ = file.Release(context.Background()) }()
+
+	if e := (&ops{state: adapter.state}).remove(context.Background(), "", "a.txt"); e != 0 {
+		t.Fatalf("unlink = %v", e)
+	}
+	if _, e := file.Write(context.Background(), []byte("!"), 11); e != 0 {
+		t.Fatalf("write through an unlinked handle = %v", e)
+	}
+	if attr, ok := adapter.state.recall(ino); !ok || attr.Size != 12 {
+		t.Fatalf("inode %d attributes = %+v (remembered %v), want size 12", ino, attr, ok)
+	}
+	if got := adapter.InodeCount(); got != 0 {
+		t.Fatalf("the write left %d inode-table entries for an unlinked path", got)
+	}
+
+	node := &Node{state: adapter.state, ino: ino}
+	var out fuse.AttrOut
+	if e := node.Getattr(context.Background(), file, &out); e != 0 {
+		t.Fatalf("fstat through the unlinked handle = %v", e)
+	}
+	if out.Size != 12 {
+		t.Fatalf("fstat size after writing through an unlinked handle = %d, want 12", out.Size)
+	}
+}
+
 // TestFileConcurrentReads drives one handle from many goroutines at different
 // offsets. FUSE sends an offset with every request, so the adapter must never
 // keep a shared cursor.
@@ -291,7 +332,7 @@ func TestAppendIsSerializedAcrossHandles(t *testing.T) {
 		if e != 0 {
 			t.Fatalf("open: %v", e)
 		}
-		return &File{state: adapter.state, handle: handle, append: plan.append, writable: true}
+		return &File{state: adapter.state, handle: handle, ino: adapter.state.inodes.ino("a.txt"), append: plan.append, writable: true}
 	}
 	first, second := openAppend(), openAppend()
 	defer func() { _ = first.Release(context.Background()) }()

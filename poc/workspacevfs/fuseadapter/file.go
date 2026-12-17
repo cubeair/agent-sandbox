@@ -31,6 +31,12 @@ type File struct {
 	state  *state
 	handle Handle
 
+	// ino is the inode number of the file this handle was opened for. Attributes
+	// are recorded under it rather than under the path: after an unlink the path
+	// is gone, and resolving it again would hand out a second number and leave
+	// the one the kernel still holds with a stale size.
+	ino uint64
+
 	// append mirrors O_APPEND. Core is not given O_APPEND, so the adapter turns
 	// each write into a WriteAt at the current size. The lock makes that
 	// read-then-write atomic within this process; it says nothing about other
@@ -86,7 +92,7 @@ func (f *File) Write(_ context.Context, data []byte, off int64) (uint32, syscall
 		return uint32(n), errno(err)
 	}
 	if attr, statErr := f.handle.Stat(); statErr == nil {
-		f.state.remember(f.state.inodes.ino(f.handle.Path()), attr)
+		f.state.remember(f.ino, attr)
 	}
 	return uint32(n), 0
 }
@@ -124,9 +130,8 @@ func (f *File) Getattr(_ context.Context, out *fuse.AttrOut) syscall.Errno {
 	if err != nil {
 		return errno(err)
 	}
-	inode := f.state.inodes.ino(f.handle.Path())
-	f.state.remember(inode, attr)
-	fillAttr(&out.Attr, attr, inode, f.state.cfg.UID, f.state.cfg.GID)
+	f.state.remember(f.ino, attr)
+	fillAttr(&out.Attr, attr, f.ino, f.state.cfg.UID, f.state.cfg.GID)
 	out.SetTimeout(f.state.cfg.AttrTimeout)
 	return 0
 }

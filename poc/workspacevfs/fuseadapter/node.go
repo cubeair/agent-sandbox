@@ -83,11 +83,19 @@ func (n *Node) newChild(ctx context.Context, name string, attr vfs.Attr) *Node {
 }
 
 // Getattr reports metadata for this node.
-func (n *Node) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+//
+// fstat gives the kernel's open file to this call. The core handle still knows
+// the file after its path is unlinked, so the handle is the accurate source;
+// without one, an inode whose path no longer resolves is answered from the last
+// attributes seen for it.
+func (n *Node) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	if file, ok := f.(*File); ok {
+		return file.Getattr(ctx, out)
+	}
 	attr, e := n.operations().stat(ctx, n.path())
 	if e != 0 {
 		// An inode whose path was unlinked no longer resolves, but the kernel can
-		// still ask for its attributes; fstat on the open handle lands here.
+		// still ask for its attributes.
 		if e == syscall.ENOENT {
 			if cached, ok := n.state.recall(n.ino); ok {
 				fillAttr(&out.Attr, cached, n.ino, n.state.cfg.UID, n.state.cfg.GID)
@@ -140,7 +148,7 @@ func (n *Node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, s
 	if e != 0 {
 		return nil, 0, e
 	}
-	return &File{state: n.state, handle: handle, append: plan.append, writable: plan.writable}, plan.fuseFlags, 0
+	return &File{state: n.state, handle: handle, ino: n.ino, append: plan.append, writable: plan.writable}, plan.fuseFlags, 0
 }
 
 // Create creates a file and opens it in one step.
@@ -151,7 +159,7 @@ func (n *Node) Create(ctx context.Context, name string, flags uint32, mode uint3
 	}
 	child := n.newChild(ctx, name, attr)
 	n.state.fillEntry(out, attr, child.ino)
-	return child.EmbeddedInode(), &File{state: n.state, handle: handle, append: plan.append, writable: true}, plan.fuseFlags, 0
+	return child.EmbeddedInode(), &File{state: n.state, handle: handle, ino: child.ino, append: plan.append, writable: true}, plan.fuseFlags, 0
 }
 
 // Mkdir creates a directory.
