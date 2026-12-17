@@ -49,7 +49,6 @@ var (
 	_ fs.FileReleaser        = (*File)(nil)
 	_ fs.FileGetattrer       = (*File)(nil)
 	_ fs.FileSetattrer       = (*File)(nil)
-	_ fs.FileLseeker         = (*File)(nil)
 	_ fs.FilePassthroughFder = (*File)(nil)
 )
 
@@ -138,12 +137,6 @@ func (f *File) Setattr(ctx context.Context, in *fuse.SetAttrIn, out *fuse.AttrOu
 		return errno(err)
 	}
 	return f.Getattr(ctx, out)
-}
-
-// Lseek exists only to tell the kernel that this file is seekable, which it is:
-// every read carries its own offset.
-func (f *File) Lseek(_ context.Context, off uint64, _ uint32) (uint64, syscall.Errno) {
-	return off, 0
 }
 
 // PassthroughFd always declines. Handing the host descriptor to the kernel
