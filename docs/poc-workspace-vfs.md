@@ -212,8 +212,11 @@ part of the first-read latency.
 `ReadAt` maps the range to chunk indices with `format.Layout.ChunkRange`, fetches
 those chunks through the cache, verifies each length against the chunk list, and
 copies the covered bytes. A 64 KiB read inside a 1 MiB chunk fetches that one
-chunk. A read past the end returns the bytes that exist; a failed fetch is an
-error, never a short read.
+chunk. A read that reaches the end returns the bytes that exist with `io.EOF`,
+which is what `io.ReaderAt` and `os.File` do; a failed fetch is an error, never a
+short read. If a tree entry and its file object disagree on size, the read fails
+with `ErrCorruptManifest` instead of sizing a range from one and indexing the
+chunks of the other.
 
 The cache is a two-level LRU:
 
@@ -233,8 +236,10 @@ The cache is a two-level LRU:
 ### 4.4 Writes: copy-on-write overlay
 
 Chunks are immutable, so a write to a snapshot file hydrates the whole file into
-the spool and then writes there. New files, `O_TRUNC`, and `mkdir` never hydrate.
-`rename` and `remove` only change the tree.
+the spool and then writes there. New files, `O_TRUNC`, and `mkdir` never hydrate
+the base content. A created or truncated file still gets an empty spool file at
+once, because `Snapshot` chunks every spooled node and an empty file is content
+too. `rename` and `remove` only change the tree.
 
 Overlay operations: `Open` with `O_CREATE`, `O_EXCL`, `O_TRUNC`, `O_APPEND`;
 `Mkdir`; `Remove` (files, symlinks, empty directories); `Rename` (replace

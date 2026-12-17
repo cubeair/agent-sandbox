@@ -16,11 +16,9 @@ package vfs
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -58,6 +56,11 @@ func (f *FS) open(ctx context.Context, p string, flag int, perm os.FileMode) (*H
 	writable := access == os.O_WRONLY || access == os.O_RDWR
 	if writable && f.readOnly {
 		return nil, fmt.Errorf("%w: open %s for writing", ErrReadOnly, rel)
+	}
+	// O_CREATE mutates the tree and materializes a spool file, so it is a write
+	// even when the handle is opened read-only.
+	if flag&os.O_CREATE != 0 && f.readOnly {
+		return nil, fmt.Errorf("%w: create %s", ErrReadOnly, rel)
 	}
 
 	n, err := f.openNode(rel, flag, perm)
@@ -131,29 +134,35 @@ func (f *FS) openNode(rel string, flag int, perm os.FileMode) (*node, error) {
 		spooled:      true,
 		chunksLoaded: true,
 	}
-	created.spoolPath = filepath.Join(f.spool, fmt.Sprintf("f-%d", created.seq))
+	created.spoolPath = f.spoolFile(created.seq)
+	if err := createSpoolFile(created.spoolPath); err != nil {
+		return nil, err
+	}
 	parent.children[name] = created
 	f.emit(Event{Op: OpCreate, Path: rel, Duration: 0})
 	return created, nil
 }
 
 // resetToEmpty discards a file's content without materializing it first. The
-// spool file itself is created on the next write.
+// spool file still has to exist: an empty file is content, and Snapshot reads
+// the spool for every spooled node.
 func (f *FS) resetToEmpty(n *node) error {
 	n.hydrateMu.Lock()
 	defer n.hydrateMu.Unlock()
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.spooled {
-		if err := os.Truncate(n.spoolPath, 0); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("truncate spool file: %w", err)
-		}
-	} else {
+	if !n.spooled {
 		n.spooled = true
-		n.spoolPath = filepath.Join(f.spool, fmt.Sprintf("f-%d", n.seq))
+		n.spoolPath = f.spoolFile(n.seq)
 		n.digest = ""
 		n.chunks = nil
 		n.chunksLoaded = true
+	}
+	if err := createSpoolFile(n.spoolPath); err != nil {
+		return err
+	}
+	if err := os.Truncate(n.spoolPath, 0); err != nil {
+		return fmt.Errorf("truncate spool file: %w", err)
 	}
 	n.size = 0
 	n.mtime = f.now()
@@ -230,10 +239,9 @@ func (h *Handle) readAt(p []byte, off int64) (int, ReadStat, error) {
 			return 0, ReadStat{}, err
 		}
 		n, err := file.ReadAt(p, off)
-		if errors.Is(err, io.EOF) && n > 0 {
-			err = nil
-		}
-		// A local read fetched nothing from the store.
+		// A local read fetched nothing from the store. The spool file reports
+		// io.EOF for a short read, which is the contract every read path here
+		// follows.
 		return n, ReadStat{CacheHit: true}, err
 	}
 	return h.fs.readBaseAt(h.context(), h.node, p, off)

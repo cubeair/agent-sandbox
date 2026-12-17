@@ -18,8 +18,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
-	"path/filepath"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/store"
@@ -53,6 +53,12 @@ func (f *FS) fileChunks(ctx context.Context, n *node) ([]format.Chunk, int64, er
 	if err != nil {
 		return nil, 0, fmt.Errorf("%w: file object %s: %w", ErrCorruptManifest, digest, err)
 	}
+	// The tree size and the file object have to agree. Reads size the chunk range
+	// from the node, so a file object that is shorter than its entry would make
+	// the range point past the chunk list.
+	if object.Size != size {
+		return nil, 0, fmt.Errorf("%w: file object %s is %d bytes, its entry says %d", ErrCorruptManifest, digest, object.Size, size)
+	}
 	n.chunks = object.Chunks
 	n.chunksLoaded = true
 	return object.Chunks, object.Size, nil
@@ -73,12 +79,23 @@ func (f *FS) readBaseAt(ctx context.Context, n *node, p []byte, off int64) (int,
 	if off < 0 {
 		return 0, stat, fmt.Errorf("%w: negative offset %d", format.ErrInvalidRange, off)
 	}
+	// io.ReaderAt reports io.EOF at and past the end of the file. Returning
+	// (0, nil) there makes io.Copy and io.ReadFull spin.
+	if len(p) == 0 {
+		return 0, stat, nil
+	}
+	if off >= size {
+		return 0, stat, io.EOF
+	}
 	first, last, err := f.layout.ChunkRange(size, off, int64(len(p)))
 	if err != nil {
 		return 0, stat, err
 	}
 	if last < first {
 		return 0, stat, nil
+	}
+	if last >= len(chunks) {
+		return 0, stat, fmt.Errorf("%w: %d byte read at %d needs chunk %d, the file object has %d", ErrCorruptManifest, len(p), off, last, len(chunks))
 	}
 	stat.CacheHit = true
 	var copied int
@@ -103,6 +120,9 @@ func (f *FS) readBaseAt(ctx context.Context, n *node, p []byte, off int64) (int,
 			continue
 		}
 		copied += copy(p[chunkStart+from-off:chunkStart+to-off], data[from:to])
+	}
+	if copied < len(p) {
+		return copied, stat, io.EOF
 	}
 	return copied, stat, nil
 }
@@ -146,7 +166,7 @@ func (f *FS) hydrate(ctx context.Context, n *node) error {
 	if err != nil {
 		return err
 	}
-	spoolPath := filepath.Join(f.spool, fmt.Sprintf("f-%d", n.seq))
+	spoolPath := f.spoolFile(n.seq)
 	tmp := spoolPath + ".part"
 	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600)
 	if err != nil {

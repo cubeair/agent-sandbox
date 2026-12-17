@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -296,12 +297,27 @@ func TestReadPastEndAndSeek(t *testing.T) {
 
 	buf := make([]byte, 4)
 	n, err := handle.ReadAt(buf, 8)
-	if err != nil || n != 2 || string(buf[:n]) != "89" {
-		t.Fatalf("ReadAt near end = %d, %v, %q", n, err, buf[:n])
+	if !errors.Is(err, io.EOF) || n != 2 || string(buf[:n]) != "89" {
+		t.Fatalf("ReadAt near end = %d, %v, %q; want a 2 byte read ending in io.EOF", n, err, buf[:n])
 	}
 	n, err = handle.ReadAt(buf, 10)
-	if n != 0 || err != nil {
-		t.Fatalf("ReadAt at end = %d, %v", n, err)
+	if n != 0 || !errors.Is(err, io.EOF) {
+		t.Fatalf("ReadAt at end = %d, %v, want (0, io.EOF)", n, err)
+	}
+	n, err = handle.ReadAt(buf, 40)
+	if n != 0 || !errors.Is(err, io.EOF) {
+		t.Fatalf("ReadAt past end = %d, %v, want (0, io.EOF)", n, err)
+	}
+	// An empty buffer is a zero byte read, not a read at EOF.
+	if n, err := handle.ReadAt(nil, 10); n != 0 || err != nil {
+		t.Fatalf("ReadAt with an empty buffer = %d, %v, want (0, nil)", n, err)
+	}
+	// io.ReadFull drives the same contract through the sequential reader.
+	if _, err := handle.Seek(8, 0); err != nil {
+		t.Fatalf("Seek: %v", err)
+	}
+	if _, err := io.ReadFull(handle, make([]byte, 4)); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("ReadFull past end = %v, want io.ErrUnexpectedEOF", err)
 	}
 	if _, err := handle.Seek(2, 0); err != nil {
 		t.Fatalf("Seek: %v", err)
@@ -371,7 +387,7 @@ func TestConcurrentReadsOfOneFile(t *testing.T) {
 			buf := make([]byte, 300)
 			for off := int64(0); off < int64(len(content)); off += 300 {
 				n, err := handle.ReadAt(buf, off)
-				if err != nil {
+				if err != nil && !errors.Is(err, io.EOF) {
 					errs[i] = err
 					return
 				}
@@ -534,5 +550,123 @@ func TestCacheSurvivesRestart(t *testing.T) {
 	}
 	if len(events) == 0 || !events[0].CacheHit || events[0].BytesFetched != 0 {
 		t.Fatalf("restart read did not hit the disk cache: %+v", events)
+	}
+}
+
+func TestRenameOntoDirectoryUsesPOSIXErrors(t *testing.T) {
+	f := newFixture(t)
+	f.write("file.txt", "F")
+	f.write("nonempty/y.txt", "Y")
+	f.mkdir("empty")
+	f.build()
+	fs := f.open(Options{SpoolDir: t.TempDir()})
+	ctx := context.Background()
+
+	// rename(2) reports EISDIR for a non-directory source, whether or not the
+	// destination directory is empty.
+	if err := fs.Rename(ctx, "file.txt", "nonempty"); !errors.Is(err, ErrIsDir) {
+		t.Fatalf("rename a file onto a non-empty directory = %v, want ErrIsDir", err)
+	}
+	if err := fs.Rename(ctx, "file.txt", "empty"); !errors.Is(err, ErrIsDir) {
+		t.Fatalf("rename a file onto an empty directory = %v, want ErrIsDir", err)
+	}
+	if err := fs.Rename(ctx, "nonempty", "file.txt"); !errors.Is(err, ErrNotDir) {
+		t.Fatalf("rename a directory onto a file = %v, want ErrNotDir", err)
+	}
+	if err := fs.Rename(ctx, "empty", "nonempty"); !errors.Is(err, ErrNotEmpty) {
+		t.Fatalf("rename a directory onto a non-empty directory = %v, want ErrNotEmpty", err)
+	}
+	// A rejected rename leaves both sides untouched.
+	if got := readAll(t, fs, "file.txt"); got != "F" {
+		t.Fatalf("file.txt after rejected renames = %q", got)
+	}
+	if got := readAll(t, fs, "nonempty/y.txt"); got != "Y" {
+		t.Fatalf("nonempty/y.txt after rejected renames = %q", got)
+	}
+}
+
+// TestCraftedFileSizeMismatch reads a snapshot whose tree entry is larger than
+// its file object. The read path must report corruption instead of indexing past
+// the chunk list.
+func TestCraftedFileSizeMismatch(t *testing.T) {
+	ctx := context.Background()
+	objects := store.NewMemory()
+	snaps := store.NewMemorySnapshots()
+	layout := format.DefaultLayout()
+
+	content := []byte("abcd")
+	chunkDigest := format.Sum(content)
+	if _, err := objects.Put(ctx, chunkDigest, content); err != nil {
+		t.Fatalf("Put chunk: %v", err)
+	}
+	fileObject := &format.FileObject{
+		Format: format.FileFormat,
+		Size:   int64(len(content)),
+		Chunks: []format.Chunk{{Digest: chunkDigest, Size: int64(len(content))}},
+	}
+	fileData, err := fileObject.Marshal()
+	if err != nil {
+		t.Fatalf("Marshal file object: %v", err)
+	}
+	fileDigest := format.Sum(fileData)
+	if _, err := objects.Put(ctx, fileDigest, fileData); err != nil {
+		t.Fatalf("Put file object: %v", err)
+	}
+	// The tree claims one chunk more than the file object has.
+	entrySize := int64(len(content)) + layout.ChunkSize
+	tree := format.NewTree([]format.Entry{{
+		Name:   "a.txt",
+		Type:   format.TypeFile,
+		Mode:   0o644,
+		Size:   entrySize,
+		Digest: fileDigest,
+	}})
+	treeDigest, err := tree.Digest()
+	if err != nil {
+		t.Fatalf("Tree digest: %v", err)
+	}
+	treeData, err := tree.Marshal()
+	if err != nil {
+		t.Fatalf("Marshal tree: %v", err)
+	}
+	if _, err := objects.Put(ctx, treeDigest, treeData); err != nil {
+		t.Fatalf("Put tree: %v", err)
+	}
+	header := &format.Snapshot{
+		Format:       format.SnapshotFormat,
+		ChunkSize:    layout.ChunkSize,
+		SmallFileMax: layout.SmallFileMax,
+		Compression:  format.CompressionNone,
+		Root:         treeDigest,
+		Stats:        format.Stats{Files: 1, Dirs: 1, Bytes: entrySize},
+	}
+	id, _, err := snaps.SaveSnapshot(ctx, header, store.SnapshotMeta{})
+	if err != nil {
+		t.Fatalf("SaveSnapshot: %v", err)
+	}
+	cache, err := store.OpenCache(store.CacheOptions{Source: objects, MemoryBytes: 1 << 20})
+	if err != nil {
+		t.Fatalf("OpenCache: %v", err)
+	}
+	defer cache.Close()
+	fs, err := Open(ctx, Options{Snapshots: snaps, Objects: cache, Writes: objects, ID: id, SpoolDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer fs.Close()
+
+	handle, err := fs.Open(ctx, "a.txt", os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("Open(a.txt): %v", err)
+	}
+	defer handle.Close()
+	// The first read loads the file object. It also has to reject the mismatch:
+	// sizing the read from the entry is what made the second read panic.
+	if n, err := handle.ReadAt(make([]byte, 1), 0); !errors.Is(err, ErrCorruptManifest) {
+		t.Errorf("first read of a mismatched file object = (%d, %v), want (0, ErrCorruptManifest)", n, err)
+	}
+	// The second read used to index past the chunk list and panic.
+	if n, err := handle.ReadAt(make([]byte, 1), layout.ChunkSize); n != 0 || !errors.Is(err, ErrCorruptManifest) {
+		t.Fatalf("read past a mismatched file object = (%d, %v), want (0, ErrCorruptManifest)", n, err)
 	}
 }

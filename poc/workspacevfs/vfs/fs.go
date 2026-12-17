@@ -16,10 +16,13 @@ package vfs
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -74,8 +77,9 @@ type FS struct {
 	layout   format.Layout
 	root     *node
 
-	mu    sync.RWMutex
-	spool string
+	mu          sync.RWMutex
+	spool       string
+	spoolPrefix string
 
 	ownSpool bool
 	readOnly bool
@@ -146,8 +150,41 @@ func Open(ctx context.Context, opts Options) (*FS, error) {
 			return nil, fmt.Errorf("create spool directory %s: %w", spool, err)
 		}
 		fs.spool = spool
+		fs.spoolPrefix = newSpoolPrefix()
 	}
 	return fs, nil
+}
+
+// spoolFile returns the spool path of the node with the given sequence number.
+//
+// The per-volume prefix matters because sequence numbers restart at one in every
+// process: two volumes that share a spool directory would otherwise write
+// different content to the same file name and read each other's bytes back.
+func (f *FS) spoolFile(seq uint64) string {
+	return filepath.Join(f.spool, fmt.Sprintf("%s-f-%d", f.spoolPrefix, seq))
+}
+
+// newSpoolPrefix returns a name prefix that is unique to this volume.
+func newSpoolPrefix() string {
+	var buf [8]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())
+	}
+	return hex.EncodeToString(buf[:])
+}
+
+// createSpoolFile materializes an empty spool file, so a node that is marked
+// spooled always has a file behind it. A created or truncated virtual file has
+// no content to hydrate, and Snapshot reads the spool rather than the chunks.
+func createSpoolFile(path string) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return fmt.Errorf("create spool file: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("create spool file: %w", err)
+	}
+	return nil
 }
 
 // loadTree reads one tree object and every tree object below it. A snapshot
@@ -460,14 +497,16 @@ func (f *FS) rename(from, to string) error {
 	}
 	targetName := basePath(targetRel)
 	if existing, ok := targetParent.children[targetName]; ok {
+		// rename(2) reports EISDIR for any source that is not a directory, no
+		// matter whether the destination directory is empty.
+		if source.kind != KindDir && existing.kind == KindDir {
+			return fmt.Errorf("%w: cannot replace directory %s with a file", ErrIsDir, targetRel)
+		}
 		if source.kind == KindDir && existing.kind != KindDir {
 			return fmt.Errorf("%w: %s is a %s", ErrNotDir, targetRel, kindName(existing.kind))
 		}
 		if existing.kind == KindDir && len(existing.children) > 0 {
 			return fmt.Errorf("%w: %s", ErrNotEmpty, targetRel)
-		}
-		if source.kind != KindDir && existing.kind == KindDir {
-			return fmt.Errorf("%w: cannot replace directory %s with a file", ErrIsDir, targetRel)
 		}
 		delete(targetParent.children, targetName)
 		existing.removed = true
