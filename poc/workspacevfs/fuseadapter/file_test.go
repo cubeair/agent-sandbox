@@ -22,6 +22,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/hanwen/go-fuse/v2/fuse"
 
@@ -280,6 +281,7 @@ func TestWriteOnReadOnlyMountIsRefused(t *testing.T) {
 // lock passes with one handle and loses writes with two.
 func TestAppendIsSerializedAcrossHandles(t *testing.T) {
 	provider := newFakeProvider()
+	provider.writeDelay = 2 * time.Millisecond
 	adapter, err := New(Config{Provider: provider})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -295,7 +297,7 @@ func TestAppendIsSerializedAcrossHandles(t *testing.T) {
 	defer func() { _ = first.Release(context.Background()) }()
 	defer func() { _ = second.Release(context.Background()) }()
 
-	const writes = 100
+	const writes = 2
 	payload := []byte("0123456789abcdef")
 	var wg sync.WaitGroup
 	for _, file := range []*File{first, second} {

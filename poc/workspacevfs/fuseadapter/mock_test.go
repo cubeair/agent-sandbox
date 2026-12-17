@@ -49,6 +49,10 @@ type fakeProvider struct {
 	closes       int
 	syncs        int
 	lastOpenFlag int
+
+	// writeDelay widens the window between reading a size and writing, so a test
+	// can tell a mount-wide append lock from a per-handle one.
+	writeDelay time.Duration
 }
 
 func newFakeProvider() *fakeProvider {
@@ -300,6 +304,9 @@ func (h *fakeHandle) ReadAt(p []byte, off int64) (int, error) {
 }
 
 func (h *fakeHandle) WriteAt(p []byte, off int64) (int, error) {
+	if h.provider.writeDelay > 0 {
+		time.Sleep(h.provider.writeDelay)
+	}
 	h.provider.mu.Lock()
 	defer h.provider.mu.Unlock()
 	end := off + int64(len(p))
