@@ -221,9 +221,7 @@ func (f *FS) Prefetch(ctx context.Context, p string) error {
 	if err != nil {
 		return err
 	}
-	f.mu.RLock()
-	n, err := f.resolveLocked(rel)
-	f.mu.RUnlock()
+	n, err := f.resolve(ctx, rel)
 	if err != nil {
 		return err
 	}
@@ -248,9 +246,7 @@ func (f *FS) PrefetchBlocks(ctx context.Context, p string, blocks []uint32) erro
 	if err != nil {
 		return err
 	}
-	f.mu.RLock()
-	n, err := f.resolveLocked(rel)
-	f.mu.RUnlock()
+	n, err := f.resolve(ctx, rel)
 	if err != nil {
 		return err
 	}
@@ -281,7 +277,7 @@ func (f *FS) SetRetention(p string, grade uint8) error {
 		return err
 	}
 	f.mu.RLock()
-	n, err := f.resolveLocked(rel)
+	n, err := f.resolveLoadedLocked(rel)
 	f.mu.RUnlock()
 	if err != nil {
 		return err

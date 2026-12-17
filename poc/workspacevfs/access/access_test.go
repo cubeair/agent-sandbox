@@ -149,7 +149,7 @@ func observeRead(session *Session, path string, length, fetched int64) {
 	})
 }
 
-func TestOffModeRecordsAndNeverPrefetches(t *testing.T) {
+func TestOffModeRecordsNothingAndNeverPrefetches(t *testing.T) {
 	stateDir := t.TempDir()
 	core := newFakeCore(map[string]int64{"a.txt": 10, "b.txt": 20})
 	session := newSession(t, stateDir, ModeOff, core, nil)
@@ -168,12 +168,9 @@ func TestOffModeRecordsAndNeverPrefetches(t *testing.T) {
 	if metrics.Reads != 2 || metrics.Hits != 1 || metrics.BytesFetched != 10 {
 		t.Fatalf("metrics = %+v", metrics)
 	}
-	journal := session.JournalPath()
-	if journal == "" {
-		t.Fatal("off mode did not configure a journal")
-	}
-	if _, err := os.Stat(journal); err != nil {
-		t.Fatalf("journal missing: %v", err)
+	// Off mode folds nothing, so it must not pay for a journal.
+	if journal := session.JournalPath(); journal != "" {
+		t.Fatalf("off mode configured a journal at %s", journal)
 	}
 }
 
@@ -468,28 +465,14 @@ func TestPlanRespectsBudgetAndCaps(t *testing.T) {
 		files[filepath.Join("dir", string(rune('a'+i))+".txt")] = 1 << 20
 	}
 	core := newFakeCore(files)
-	learn := newSession(t, stateDir, ModeOff, core, func(cfg *Config) { cfg.MinScore = 0.1 })
+	// Dry-run records and folds but never prefetches, so it is how a session
+	// learns a model without touching the cache.
+	learn := newSession(t, stateDir, ModeDryRun, core, func(cfg *Config) { cfg.MinScore = 0.1 })
 	for path := range files {
 		observeRead(learn, path, 10, 10)
 	}
 	if _, err := learn.Close(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
-	}
-
-	// Fold the journal into a model as a snapshot-scoped one.
-	layout, _ := newStateLayout(stateDir, "ws-test")
-	journals, _ := layout.listJournals()
-	if len(journals) != 1 {
-		t.Fatalf("journals = %v", journals)
-	}
-	records, _, err := readJournal(journals[0])
-	if err != nil {
-		t.Fatalf("readJournal: %v", err)
-	}
-	model := &Model{ModelVersion: ModelVersion, Scope: ScopeSnapshot, SnapshotID: "snap-1"}
-	foldSummary(model, summarize(journals[0], records), 1, core.Lookup, foldParams{hotSetCap: 100, decay: 0.7})
-	if err := saveModel(layout.snapshotModelPath("snap-1"), model); err != nil {
-		t.Fatalf("saveModel: %v", err)
 	}
 
 	plan := newSession(t, stateDir, ModeDryRun, core, func(cfg *Config) {

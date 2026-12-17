@@ -55,6 +55,12 @@ func (f *FS) Snapshot(ctx context.Context) (SnapshotResult, error) {
 	if err := ctx.Err(); err != nil {
 		return SnapshotResult{}, err
 	}
+	// Snapshot writes the whole tree, so it needs every directory's entries.
+	// Loading them here keeps the write path free of lazy fetches.
+	if err := f.loadAllDirs(ctx); err != nil {
+		f.emit(Event{Op: OpSnapshot, Duration: time.Since(start), Err: err})
+		return SnapshotResult{}, err
+	}
 	f.mu.RLock()
 	writer := newObjectWriter(f.writes, f.layout)
 	root, stats, err := f.snapshotDirectory(ctx, writer, f.root)

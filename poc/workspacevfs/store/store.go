@@ -87,11 +87,19 @@ func WriteAtomic(target string, data []byte, perm os.FileMode) error {
 	return writeAtomic(target, data, perm, true)
 }
 
+// WriteAtomicNoSync installs data at target without flushing the temporary file
+// first. Callers use it for derived data that a later session can rebuild, such
+// as the access model: losing the last write costs one fold, never correctness.
+func WriteAtomicNoSync(target string, data []byte, perm os.FileMode) error {
+	return writeAtomic(target, data, perm, false)
+}
+
 // writeAtomic installs data at target. sync selects whether the temporary file
 // is flushed before the rename. Content-addressed objects skip the flush: they
 // are written thousands at a time, a build is verified by digest when it is
 // read, and a crash leaves a snapshot that fails to open rather than one that
-// returns wrong bytes. Headers, models, and indexes do flush.
+// returns wrong bytes. Headers and indexes flush; derived models use
+// WriteAtomicNoSync.
 func writeAtomic(target string, data []byte, perm os.FileMode, sync bool) error {
 	dir := filepath.Dir(target)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(target)+".tmp-*")

@@ -90,10 +90,19 @@ type FS struct {
 	retainedMu sync.Mutex
 	retained   map[format.Digest]struct{}
 	closed     atomic.Bool
+
+	// dirLoads counts how many directory objects Open has decoded. It is the
+	// counter the performance work is measured with: a lazy tree loads only the
+	// directories a session visits, and a regression shows up here first.
+	dirLoads atomic.Int64
 }
 
-// Open loads the tree metadata of a snapshot. It reads tree objects only; no
-// file content is touched.
+// DirLoads reports how many tree objects this volume has decoded so far.
+func (f *FS) DirLoads() int64 { return f.dirLoads.Load() }
+
+// Open loads the root directory object of a snapshot. Other directories are
+// fetched when an operation first looks inside them, and no file content is
+// touched.
 func Open(ctx context.Context, opts Options) (*FS, error) {
 	if opts.Snapshots == nil {
 		return nil, errors.New("vfs: snapshots store is required")
@@ -130,13 +139,14 @@ func Open(ctx context.Context, opts Options) (*FS, error) {
 		now:      opts.Now,
 		retained: make(map[format.Digest]struct{}),
 	}
-	root, err := fs.loadTree(ctx, snapshot.Root)
-	if err != nil {
+	// The root is the only directory Open decodes. Every other directory is
+	// fetched the first time something looks inside it, so opening a snapshot
+	// with thousands of directories costs one tree object, not thousands.
+	root := &node{kind: KindDir, treeDigest: snapshot.Root, mode: 0o755, mtime: opts.Now()}
+	fs.root = root
+	if err := fs.loadDir(ctx, root); err != nil {
 		return nil, err
 	}
-	root.mode = 0o755
-	root.mtime = opts.Now()
-	fs.root = root
 	if !opts.ReadOnly {
 		spool := opts.SpoolDir
 		if spool == "" {
@@ -187,11 +197,57 @@ func createSpoolFile(path string) error {
 	return nil
 }
 
-// loadTree reads one tree object and every tree object below it. A snapshot
-// with a hundred thousand directories would make this expensive; a workspace
-// has hundreds, and loading them up front is what lets Stat and ReadDir run
-// without IO.
-func (f *FS) loadTree(ctx context.Context, digest format.Digest) (*node, error) {
+// loadDir fetches one directory's entries if they are not loaded yet. The
+// caller must not hold f.mu: decoding an object can do IO, and holding the
+// volume lock across it would stall every other reader.
+func (f *FS) loadDir(ctx context.Context, dir *node) error {
+	if dir.dirLoaded.Load() {
+		return nil
+	}
+	dir.dirLoadMu.Lock()
+	defer dir.dirLoadMu.Unlock()
+	if dir.dirLoaded.Load() {
+		return nil
+	}
+	f.mu.RLock()
+	treeDigest := dir.treeDigest
+	f.mu.RUnlock()
+	children, err := f.decodeDir(ctx, dir, treeDigest)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if dir.dirLoaded.Load() {
+		return nil
+	}
+	dir.children = children
+	dir.dirLoaded.Store(true)
+	return nil
+}
+
+// loadDirLocked loads one directory for a caller that already holds f.mu for
+// writing. It does not take the per-directory mutex: a concurrent loadDir may
+// hold that mutex while waiting for f.mu, so waiting here would deadlock.
+func (f *FS) loadDirLocked(ctx context.Context, dir *node) error {
+	if dir.dirLoaded.Load() {
+		return nil
+	}
+	children, err := f.decodeDir(ctx, dir, dir.treeDigest)
+	if err != nil {
+		return err
+	}
+	dir.children = children
+	dir.dirLoaded.Store(true)
+	return nil
+}
+
+// decodeDir reads one tree object and builds the child nodes it lists. An empty
+// digest means a directory that was created in the overlay and has no entries.
+func (f *FS) decodeDir(ctx context.Context, dir *node, digest format.Digest) (map[string]*node, error) {
+	if digest == "" {
+		return make(map[string]*node), nil
+	}
 	data, err := f.loadMeta(ctx, digest, "tree")
 	if err != nil {
 		return nil, err
@@ -200,7 +256,8 @@ func (f *FS) loadTree(ctx context.Context, digest format.Digest) (*node, error) 
 	if err != nil {
 		return nil, fmt.Errorf("%w: tree %s: %w", ErrCorruptManifest, digest, err)
 	}
-	dir := &node{kind: KindDir, mode: 0o755, children: make(map[string]*node, len(tree.Entries))}
+	f.dirLoads.Add(1)
+	children := make(map[string]*node, len(tree.Entries))
 	for _, entry := range tree.Entries {
 		child := &node{
 			kind:   kindFromFormat(entry.Type),
@@ -208,26 +265,45 @@ func (f *FS) loadTree(ctx context.Context, digest format.Digest) (*node, error) 
 			mtime:  time.Unix(0, entry.ModTimeNs),
 			target: entry.Target,
 			size:   entry.Size,
-			digest: entry.Digest,
 			name:   entry.Name,
 			parent: dir,
 			seq:    f.seq.Add(1),
 		}
 		if child.kind == KindDir {
-			sub, err := f.loadTree(ctx, entry.Digest)
-			if err != nil {
-				return nil, err
-			}
-			sub.name = entry.Name
-			sub.parent = dir
-			sub.mode = int(entry.Mode)
-			sub.mtime = time.Unix(0, entry.ModTimeNs)
-			dir.children[entry.Name] = sub
-			continue
+			child.treeDigest = entry.Digest
+		} else {
+			child.digest = entry.Digest
 		}
-		dir.children[entry.Name] = child
+		children[entry.Name] = child
 	}
-	return dir, nil
+	return children, nil
+}
+
+// loadAllDirs decodes every directory below the root. Snapshot walks the whole
+// tree, so it pays this cost once instead of on each lookup.
+func (f *FS) loadAllDirs(ctx context.Context) error {
+	return f.loadSubtree(ctx, f.root)
+}
+
+// loadSubtree loads dir and recursively every directory below it.
+func (f *FS) loadSubtree(ctx context.Context, dir *node) error {
+	if err := f.loadDir(ctx, dir); err != nil {
+		return err
+	}
+	f.mu.RLock()
+	subdirs := make([]*node, 0, len(dir.children))
+	for _, child := range dir.children {
+		if child.kind == KindDir {
+			subdirs = append(subdirs, child)
+		}
+	}
+	f.mu.RUnlock()
+	for _, sub := range subdirs {
+		if err := f.loadSubtree(ctx, sub); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // loadMeta reads one metadata object, mapping a missing or corrupt object to a
@@ -271,9 +347,7 @@ func (f *FS) Lookup(p string) (int64, format.Digest, bool) {
 	if err != nil {
 		return 0, "", false
 	}
-	f.mu.RLock()
-	n, err := f.resolveLocked(rel)
-	f.mu.RUnlock()
+	n, err := f.resolve(context.Background(), rel)
 	if err != nil || n.kind != KindFile {
 		return 0, "", false
 	}
@@ -295,14 +369,12 @@ func (f *FS) Stat(ctx context.Context, p string) (Attr, error) {
 	return attr, err
 }
 
-func (f *FS) stat(_ context.Context, p string) (Attr, error) {
+func (f *FS) stat(ctx context.Context, p string) (Attr, error) {
 	rel, err := Normalize(p)
 	if err != nil {
 		return Attr{}, err
 	}
-	f.mu.RLock()
-	n, err := f.resolveLocked(rel)
-	f.mu.RUnlock()
+	n, err := f.resolve(ctx, rel)
 	if err != nil {
 		return Attr{}, err
 	}
@@ -314,31 +386,35 @@ func (f *FS) stat(_ context.Context, p string) (Attr, error) {
 // kernel can read the target and continue resolution itself.
 func (f *FS) Lstat(ctx context.Context, p string) (Attr, error) {
 	start := time.Now()
-	attr, err := f.lstat(p)
+	attr, err := f.lstat(ctx, p)
 	f.emit(Event{Op: OpStat, Path: p, Duration: time.Since(start), Err: err})
 	return attr, err
 }
 
-func (f *FS) lstat(p string) (Attr, error) {
+func (f *FS) lstat(ctx context.Context, p string) (Attr, error) {
 	rel, err := Normalize(p)
 	if err != nil {
 		return Attr{}, err
 	}
-	f.mu.RLock()
-	defer f.mu.RUnlock()
 	if rel == "" {
 		return f.root.attr(), nil
 	}
-	parent, err := f.resolveLocked(parentPath(rel))
+	parent, err := f.resolve(ctx, parentPath(rel))
 	if err != nil {
 		return Attr{}, err
 	}
 	if parent.kind != KindDir {
 		return Attr{}, fmt.Errorf("%w: %s is a %s", ErrNotDir, parentPath(rel), kindName(parent.kind))
 	}
+	if err := f.loadDir(ctx, parent); err != nil {
+		return Attr{}, err
+	}
 	name := basePath(rel)
+	f.mu.RLock()
 	child, ok := parent.children[name]
-	if !ok || child.removed {
+	removed := ok && child.removed
+	f.mu.RUnlock()
+	if !ok || removed {
 		return Attr{}, fmt.Errorf("%w: %s", ErrNotFound, rel)
 	}
 	return child.attr(), nil
@@ -353,21 +429,22 @@ func (f *FS) ReadDir(ctx context.Context, p string) ([]DirEntry, error) {
 	return entries, err
 }
 
-func (f *FS) readDir(_ context.Context, p string) ([]DirEntry, error) {
+func (f *FS) readDir(ctx context.Context, p string) ([]DirEntry, error) {
 	rel, err := Normalize(p)
 	if err != nil {
 		return nil, err
 	}
-	f.mu.RLock()
-	n, err := f.resolveLocked(rel)
+	n, err := f.resolve(ctx, rel)
 	if err != nil {
-		f.mu.RUnlock()
 		return nil, err
 	}
 	if n.kind != KindDir {
-		f.mu.RUnlock()
 		return nil, fmt.Errorf("%w: %s is a %s", ErrNotDir, p, kindName(n.kind))
 	}
+	if err := f.loadDir(ctx, n); err != nil {
+		return nil, err
+	}
+	f.mu.RLock()
 	names := make([]string, 0, len(n.children))
 	children := make([]*node, 0, len(n.children))
 	for name, child := range n.children {
@@ -393,14 +470,14 @@ func (f *FS) readDir(_ context.Context, p string) ([]DirEntry, error) {
 
 // Mkdir creates one directory. The parent must exist; like mkdir(2) this does
 // not create intermediate directories.
-func (f *FS) Mkdir(_ context.Context, p string, mode os.FileMode) error {
+func (f *FS) Mkdir(ctx context.Context, p string, mode os.FileMode) error {
 	start := time.Now()
-	err := f.mkdir(p, mode)
+	err := f.mkdir(ctx, p, mode)
 	f.emit(Event{Op: OpMkdir, Path: p, Duration: time.Since(start), Err: err})
 	return err
 }
 
-func (f *FS) mkdir(p string, mode os.FileMode) error {
+func (f *FS) mkdir(ctx context.Context, p string, mode os.FileMode) error {
 	if f.readOnly {
 		return fmt.Errorf("%w: mkdir %s", ErrReadOnly, p)
 	}
@@ -416,9 +493,12 @@ func (f *FS) mkdir(p string, mode os.FileMode) error {
 	if err := format.ValidateName(name); err != nil {
 		return err
 	}
+	if err := f.ensurePath(ctx, parentRel); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	parent, err := f.resolveLocked(parentRel)
+	parent, err := f.resolveLoadedLocked(parentRel)
 	if err != nil {
 		return err
 	}
@@ -428,7 +508,7 @@ func (f *FS) mkdir(p string, mode os.FileMode) error {
 	if _, ok := parent.children[name]; ok {
 		return fmt.Errorf("%w: %s", ErrExists, rel)
 	}
-	parent.children[name] = &node{
+	created := &node{
 		kind:     KindDir,
 		mode:     int(mode.Perm()),
 		mtime:    f.now(),
@@ -437,18 +517,20 @@ func (f *FS) mkdir(p string, mode os.FileMode) error {
 		children: make(map[string]*node),
 		seq:      f.seq.Add(1),
 	}
+	created.dirLoaded.Store(true)
+	parent.children[name] = created
 	return nil
 }
 
 // Remove deletes a file, symlink, or empty directory.
-func (f *FS) Remove(_ context.Context, p string) error {
+func (f *FS) Remove(ctx context.Context, p string) error {
 	start := time.Now()
-	err := f.remove(p)
+	err := f.remove(ctx, p)
 	f.emit(Event{Op: OpRemove, Path: p, Duration: time.Since(start), Err: err})
 	return err
 }
 
-func (f *FS) remove(p string) error {
+func (f *FS) remove(ctx context.Context, p string) error {
 	if f.readOnly {
 		return fmt.Errorf("%w: remove %s", ErrReadOnly, p)
 	}
@@ -459,9 +541,13 @@ func (f *FS) remove(p string) error {
 	if rel == "" {
 		return fmt.Errorf("%w: cannot remove the root", ErrUnsupported)
 	}
+	parentRel := parentPath(rel)
+	if err := f.ensurePath(ctx, parentRel); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	parent, err := f.resolveLocked(parentPath(rel))
+	parent, err := f.resolveLoadedLocked(parentRel)
 	if err != nil {
 		return err
 	}
@@ -470,8 +556,15 @@ func (f *FS) remove(p string) error {
 	if !ok || child.removed {
 		return fmt.Errorf("%w: %s", ErrNotFound, rel)
 	}
-	if child.kind == KindDir && len(child.children) > 0 {
-		return fmt.Errorf("%w: %s", ErrNotEmpty, rel)
+	if child.kind == KindDir {
+		// An unloaded directory is not an empty one: the check has to look at
+		// the entries the tree object lists.
+		if err := f.loadDirLocked(ctx, child); err != nil {
+			return err
+		}
+		if len(child.children) > 0 {
+			return fmt.Errorf("%w: %s", ErrNotEmpty, rel)
+		}
 	}
 	delete(parent.children, name)
 	child.removed = true
@@ -482,14 +575,14 @@ func (f *FS) remove(p string) error {
 //
 // An open handle keeps working across a rename: it points at the node, not at
 // the path, which is the inode behaviour a POSIX caller expects.
-func (f *FS) Rename(_ context.Context, from, to string) error {
+func (f *FS) Rename(ctx context.Context, from, to string) error {
 	start := time.Now()
-	err := f.rename(from, to)
+	err := f.rename(ctx, from, to)
 	f.emit(Event{Op: OpRename, Path: from, Length: int64(len(to)), Duration: time.Since(start), Err: err})
 	return err
 }
 
-func (f *FS) rename(from, to string) error {
+func (f *FS) rename(ctx context.Context, from, to string) error {
 	if f.readOnly {
 		return fmt.Errorf("%w: rename %s to %s", ErrReadOnly, from, to)
 	}
@@ -513,9 +606,17 @@ func (f *FS) rename(from, to string) error {
 	if isDescendant(sourceRel, targetRel) {
 		return fmt.Errorf("%w: cannot move %s into itself", ErrUnsupported, sourceRel)
 	}
+	sourceParentRel := parentPath(sourceRel)
+	targetParentRel := parentPath(targetRel)
+	if err := f.ensurePath(ctx, sourceParentRel); err != nil {
+		return err
+	}
+	if err := f.ensurePath(ctx, targetParentRel); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	sourceParent, err := f.resolveLocked(parentPath(sourceRel))
+	sourceParent, err := f.resolveLoadedLocked(sourceParentRel)
 	if err != nil {
 		return err
 	}
@@ -523,7 +624,7 @@ func (f *FS) rename(from, to string) error {
 	if !ok || source.removed {
 		return fmt.Errorf("%w: %s", ErrNotFound, sourceRel)
 	}
-	targetParent, err := f.resolveLocked(parentPath(targetRel))
+	targetParent, err := f.resolveLoadedLocked(targetParentRel)
 	if err != nil {
 		return err
 	}
@@ -540,8 +641,13 @@ func (f *FS) rename(from, to string) error {
 		if source.kind == KindDir && existing.kind != KindDir {
 			return fmt.Errorf("%w: %s is a %s", ErrNotDir, targetRel, kindName(existing.kind))
 		}
-		if existing.kind == KindDir && len(existing.children) > 0 {
-			return fmt.Errorf("%w: %s", ErrNotEmpty, targetRel)
+		if existing.kind == KindDir {
+			if err := f.loadDirLocked(ctx, existing); err != nil {
+				return err
+			}
+			if len(existing.children) > 0 {
+				return fmt.Errorf("%w: %s", ErrNotEmpty, targetRel)
+			}
 		}
 		delete(targetParent.children, targetName)
 		existing.removed = true
@@ -575,9 +681,7 @@ func (f *FS) truncate(ctx context.Context, p string, size int64) error {
 	if err != nil {
 		return err
 	}
-	f.mu.RLock()
-	n, err := f.resolveLocked(rel)
-	f.mu.RUnlock()
+	n, err := f.resolve(ctx, rel)
 	if err != nil {
 		return err
 	}
@@ -645,13 +749,85 @@ func (f *FS) emit(ev Event) {
 	}
 }
 
-// resolveLocked resolves a normalized path. The caller holds f.mu.
+// ensurePath loads the directories on a path, including the last component when
+// it is a directory, so a structural operation can resolve it under f.mu without
+// doing IO there.
+func (f *FS) ensurePath(ctx context.Context, p string) error {
+	n, err := f.resolve(ctx, p)
+	if err != nil {
+		return err
+	}
+	if n.kind == KindDir {
+		return f.loadDir(ctx, n)
+	}
+	return nil
+}
+
+// resolve walks a normalized path and loads each directory it needs on the way.
+// It never holds f.mu across a load, so fetching a tree object cannot stall
+// other readers.
 //
 // Symlinks resolve inside the virtual tree. An absolute target or one that
 // climbs above the root is refused instead of followed: the workspace is the
 // boundary, and a link pointing outside it is a fact about the snapshot, not a
 // permission.
-func (f *FS) resolveLocked(p string) (*node, error) {
+func (f *FS) resolve(ctx context.Context, p string) (*node, error) {
+	segments := splitPath(p)
+	current := f.root
+	resolved := make([]string, 0, len(segments))
+	hops := 0
+	for i := 0; i < len(segments); i++ {
+		if current.kind != KindDir {
+			return nil, fmt.Errorf("%w: %s is a %s", ErrNotDir, strings.Join(resolved, "/"), kindName(current.kind))
+		}
+		if err := f.loadDir(ctx, current); err != nil {
+			return nil, err
+		}
+		segment := segments[i]
+		f.mu.RLock()
+		child, ok := current.children[segment]
+		if ok && child.removed {
+			ok = false
+		}
+		f.mu.RUnlock()
+		if !ok {
+			return nil, fmt.Errorf("%w: %s", ErrNotFound, joinPath(strings.Join(resolved, "/"), segment))
+		}
+		if child.kind == KindSymlink {
+			hops++
+			if hops > MaxSymlinkHops {
+				return nil, fmt.Errorf("%w: %s", ErrSymlinkLoop, p)
+			}
+			if path.IsAbs(child.target) {
+				return nil, fmt.Errorf("%w: %s points at %q", ErrPathEscapes, joinPath(strings.Join(resolved, "/"), segment), child.target)
+			}
+			joined := path.Join(strings.Join(resolved, "/"), child.target)
+			if rest := strings.Join(segments[i+1:], "/"); rest != "" {
+				joined = path.Join(joined, rest)
+			}
+			cleaned := path.Clean(joined)
+			if cleaned == "." {
+				cleaned = ""
+			}
+			if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+				return nil, fmt.Errorf("%w: %s resolves to %q", ErrPathEscapes, p, cleaned)
+			}
+			segments = splitPath(cleaned)
+			resolved = resolved[:0]
+			current = f.root
+			i = -1
+			continue
+		}
+		current = child
+		resolved = append(resolved, segment)
+	}
+	return current, nil
+}
+
+// resolveLoadedLocked resolves a normalized path without loading anything. The
+// caller holds f.mu, and every directory on the path must already be loaded;
+// structural operations call ensurePath first for that reason.
+func (f *FS) resolveLoadedLocked(p string) (*node, error) {
 	segments := splitPath(p)
 	current := f.root
 	resolved := make([]string, 0, len(segments))

@@ -36,8 +36,9 @@ type Mode string
 
 // Modes a session can run in.
 const (
-	// ModeOff records and nothing else. It is the default, and its behaviour
-	// is identical to running without this package.
+	// ModeOff records nothing and prefetches nothing. It is the default, and
+	// its behaviour is identical to running without this package: a session
+	// that folds no model has no reason to pay for a journal.
 	ModeOff Mode = "off"
 
 	// ModeDryRun builds a prefetch plan and reports it without fetching.
@@ -175,8 +176,15 @@ func Start(ctx context.Context, cfg Config, core Core) (*Session, error) {
 		read:    make(map[string]struct{}),
 		fetched: make(map[string]int64),
 	}
+	// ModeOff runs no policy and folds nothing, so a journal would be pure
+	// write amplification on the default path. Recording starts with dry-run and
+	// auto.
+	stateDir := cfg.StateDir
+	if cfg.Mode == ModeOff {
+		stateDir = ""
+	}
 	recorder, err := NewRecorder(RecorderConfig{
-		StateDir:    cfg.StateDir,
+		StateDir:    stateDir,
 		WorkspaceID: cfg.WorkspaceID,
 		SnapshotID:  cfg.SnapshotID,
 		SessionID:   cfg.SessionID,
@@ -610,21 +618,32 @@ func (s *Session) fold(_ context.Context) error {
 	}
 	sessionNumber := model.SessionsObserved
 	params := foldParams{hotSetCap: s.cfg.HotSetCap, decay: s.cfg.Decay, maxAffinity: 2048}
+	// This session's usage is already aggregated in memory, so folding it does
+	// not have to parse the journal it just wrote. Only journals left behind by
+	// earlier sessions are read back.
+	own := s.rec.Summary()
+	ownName := ""
+	if journal := s.rec.JournalPath(); journal != "" {
+		ownName = filepath.Base(journal)
+	}
 	foldedAny := false
 	for _, journal := range journals {
 		name := filepath.Base(journal)
 		if _, ok := folded[name]; ok {
 			continue
 		}
-		records, _, err := readJournal(journal)
-		if err != nil {
-			continue
+		summary := own
+		if name != ownName {
+			loaded, err := loadSummary(journal)
+			if err != nil {
+				continue
+			}
+			summary = loaded
 		}
-		if len(records) == 0 {
+		if len(summary.paths) == 0 {
 			continue
 		}
 		sessionNumber++
-		summary := summarize(name, records)
 		foldSummary(model, summary, sessionNumber, s.core.Lookup, params)
 		model.SessionsObserved = sessionNumber
 		model.FoldedJournals = append(model.FoldedJournals, name)
