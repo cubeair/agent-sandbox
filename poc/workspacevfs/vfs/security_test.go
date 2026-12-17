@@ -97,6 +97,35 @@ func TestSymlinkInsideWorkspaceResolves(t *testing.T) {
 	}
 }
 
+func TestLstatDoesNotFollowTheFinalSymlink(t *testing.T) {
+	f := newFixture(t)
+	f.write("dir/file.txt", "target content")
+	f.symlink("link.txt", "dir/file.txt")
+	f.build()
+	fs := f.open(Options{})
+	ctx := context.Background()
+
+	attr, err := fs.Lstat(ctx, "link.txt")
+	if err != nil {
+		t.Fatalf("Lstat: %v", err)
+	}
+	if attr.Kind != KindSymlink || attr.LinkTarget != "dir/file.txt" || attr.Size != int64(len("dir/file.txt")) {
+		t.Fatalf("Lstat attr = %+v", attr)
+	}
+	// Stat still resolves the link.
+	attr, err = fs.Stat(ctx, "link.txt")
+	if err != nil || attr.Kind != KindFile {
+		t.Fatalf("Stat attr = %+v, %v", attr, err)
+	}
+	// Directories and missing paths behave like Stat.
+	if attr, err := fs.Lstat(ctx, "dir"); err != nil || attr.Kind != KindDir {
+		t.Fatalf("Lstat dir = %+v, %v", attr, err)
+	}
+	if _, err := fs.Lstat(ctx, "missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Lstat missing = %v", err)
+	}
+}
+
 func TestSymlinkEscapesAreRejected(t *testing.T) {
 	f := newFixture(t)
 	f.write("keep.txt", "keep")

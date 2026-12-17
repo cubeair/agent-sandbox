@@ -309,6 +309,41 @@ func (f *FS) stat(_ context.Context, p string) (Attr, error) {
 	return n.attr(), nil
 }
 
+// Lstat returns the metadata of p without following a symlink in its final
+// component. Stat resolves every link; a mount needs the unresolved form so the
+// kernel can read the target and continue resolution itself.
+func (f *FS) Lstat(ctx context.Context, p string) (Attr, error) {
+	start := time.Now()
+	attr, err := f.lstat(p)
+	f.emit(Event{Op: OpStat, Path: p, Duration: time.Since(start), Err: err})
+	return attr, err
+}
+
+func (f *FS) lstat(p string) (Attr, error) {
+	rel, err := Normalize(p)
+	if err != nil {
+		return Attr{}, err
+	}
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if rel == "" {
+		return f.root.attr(), nil
+	}
+	parent, err := f.resolveLocked(parentPath(rel))
+	if err != nil {
+		return Attr{}, err
+	}
+	if parent.kind != KindDir {
+		return Attr{}, fmt.Errorf("%w: %s is a %s", ErrNotDir, parentPath(rel), kindName(parent.kind))
+	}
+	name := basePath(rel)
+	child, ok := parent.children[name]
+	if !ok || child.removed {
+		return Attr{}, fmt.Errorf("%w: %s", ErrNotFound, rel)
+	}
+	return child.attr(), nil
+}
+
 // ReadDir lists the entries of a directory, sorted by name. It does not fetch
 // content.
 func (f *FS) ReadDir(ctx context.Context, p string) ([]DirEntry, error) {

@@ -15,14 +15,16 @@ fuseadapter/            platform-independent: ops, node, file, inode, attr, errn
 
 | Platform | State |
 | --- | --- |
-| Linux | FUSE transport implemented. It needs `/dev/fuse` plus mount privileges, so it does not run in an unprivileged container or CI. |
+| Linux | FUSE transport implemented and exercised with a real mount inside a user namespace. It needs `/dev/fuse` plus mount privileges, so it still does not run in an unprivileged container or CI. |
 | macOS | Builds without cgo. Mounting returns `ErrUnsupported` until the transport is chosen (NFS loopback or macFUSE). |
 | Other | Builds; mounting is unsupported. |
 
-**No mount has been exercised in this repository's test environment.** There is
-no `/dev/fuse` and no mount privilege in the sandbox, so every test runs the
-node, file, and ops layers directly against a mock provider. Treat "Linux
-support" as "compiles and passes unit tests", not as "verified on a real mount".
+Unit tests run the node, file, and ops layers against a mock provider and need
+neither `/dev/fuse` nor privileges. The integration test mounts a real snapshot
+and checks it with system calls; it was last run in this repository's sandbox,
+inside `unshare -Urm`, where there is no `fusermount` and the adapter mounts
+`/dev/fuse` directly. It has **not** been run on an ordinary host mount, with
+`fusermount`, or with multiple users, and it says nothing about macOS.
 
 ## Build and test
 
@@ -36,6 +38,17 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./...
 go tool -modfile=../../../dev/tools/go.mod golangci-lint run \
   --config=../../../dev/tools/.golangci.yaml ./...
 ```
+
+The integration test needs a fuse device and a user namespace, and mounts only
+inside that namespace:
+
+```console
+# creates /dev/fuse (needs sudo) and runs the test under unshare -Urm
+./testdata/mount-integration.sh
+```
+
+It is compiled with the `wsvfsfuse` build tag, so plain `go test ./...` and the
+darwin builds never include it.
 
 ## Semantics the adapter pins down
 
@@ -52,6 +65,9 @@ go tool -modfile=../../../dev/tools/go.mod golangci-lint run \
   `mmap` fail with `ENODEV` instead of reading a partially materialized file.
   `ForceDirectIO` applies that to every open. To execute a file, materialize it
   first (`vfs.Restore` or the CLI).
+- **Lookups do not follow symlinks.** The adapter asks core for `Lstat`, so a
+  symlink is reported as a symlink and `readlink` works. The kernel resolves the
+  target itself, exactly as it does on a local filesystem.
 - **`statfs` reports the spool filesystem.** `f_bavail` and `f_bfree` come from
   the filesystem holding `SpoolDir`, because that is what bounds writes. The
   snapshot's logical size is added to `f_blocks` only. Reporting the snapshot as
@@ -84,6 +100,9 @@ core assumes a single writer.
   spool. This is core's current behavior, amplified by the mount.
 - No snapshot switching: `Reload` returns `ErrUnsupported`. Swapping a snapshot
   has to invalidate every cached attribute and entry.
+- Mounting inside a user namespace needs a fuse device that the mapped root can
+  open (`mknod /dev/fuse c 10 229`, mode 666). Without `CAP_SYS_ADMIN` in that
+  namespace, or without the device, mounting fails and says why.
 - Lookups are case-sensitive, like the snapshot format. Folding names for a
   case-insensitive macOS volume belongs to the darwin transport, which is not
   written yet.

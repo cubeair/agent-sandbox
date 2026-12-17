@@ -26,6 +26,10 @@ import (
 // /dev/fuse.
 type Provider interface {
 	Stat(ctx context.Context, path string) (vfs.Attr, error)
+	// Lstat reports a path without following a symlink in its last component.
+	// The kernel resolves links itself after Readlink, so lookups must not
+	// resolve them here.
+	Lstat(ctx context.Context, path string) (vfs.Attr, error)
 	ReadDir(ctx context.Context, path string) ([]vfs.DirEntry, error)
 	Open(ctx context.Context, path string, flag int, perm os.FileMode) (Handle, error)
 	Mkdir(ctx context.Context, path string, mode os.FileMode) error
@@ -72,6 +76,10 @@ func NewCoreProvider(fs *vfs.FS, spoolDir string) *CoreProvider {
 
 func (p *CoreProvider) Stat(ctx context.Context, path string) (vfs.Attr, error) {
 	return p.FS.Stat(ctx, path)
+}
+
+func (p *CoreProvider) Lstat(ctx context.Context, path string) (vfs.Attr, error) {
+	return p.FS.Lstat(ctx, path)
 }
 
 func (p *CoreProvider) ReadDir(ctx context.Context, path string) ([]vfs.DirEntry, error) {

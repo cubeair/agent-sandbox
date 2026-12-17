@@ -71,6 +71,12 @@ type Config struct {
 	MaxReadAhead  int
 	MaxBackground int
 
+	// DirectMount mounts through /dev/fuse directly instead of the setuid
+	// fusermount helper. It needs CAP_SYS_ADMIN, which a user namespace gives to
+	// its mapped root. Minimal images often ship no fusermount at all, so the
+	// Linux transport falls back to a direct mount when the helper is missing.
+	DirectMount bool
+
 	// Debug turns on go-fuse request logging.
 	Debug bool
 }

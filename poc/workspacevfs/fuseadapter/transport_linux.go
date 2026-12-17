@@ -17,7 +17,10 @@
 package fuseadapter
 
 import (
+	"errors"
 	"fmt"
+	"os/exec"
+	"strings"
 
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
@@ -46,6 +49,7 @@ func mountPlatform(cfg Config, root *Node) (Server, error) {
 			EnableLocks:    false,
 			EnableAcl:      false,
 			SingleThreaded: false,
+			DirectMount:    cfg.DirectMount,
 			Debug:          cfg.Debug,
 		},
 		EntryTimeout:    &entryTimeout,
@@ -59,8 +63,28 @@ func mountPlatform(cfg Config, root *Node) (Server, error) {
 		NullPermissions: true,
 	}
 	server, err := fs.Mount(cfg.Mountpoint, root, options)
-	if err != nil {
-		return nil, fmt.Errorf("mount %s: %w", cfg.Mountpoint, err)
+	if err == nil {
+		return server, nil
 	}
-	return server, nil
+	// A minimal image or a user namespace has no fusermount; mounting through
+	// /dev/fuse directly is the only way in. Retry only for that failure, so a
+	// genuine mount error is reported as is.
+	if !cfg.DirectMount && missingFusermount(err) {
+		options.MountOptions.DirectMount = true
+		server, directErr := fs.Mount(cfg.Mountpoint, root, options)
+		if directErr == nil {
+			return server, nil
+		}
+		err = directErr
+	}
+	return nil, fmt.Errorf("mount %s: %w", cfg.Mountpoint, err)
+}
+
+// missingFusermount reports whether a failed mount failed because the setuid
+// helper is not installed.
+func missingFusermount(err error) bool {
+	if errors.Is(err, exec.ErrNotFound) {
+		return true
+	}
+	return strings.Contains(err.Error(), "fusermount")
 }

@@ -83,6 +83,10 @@ func (p *fakeProvider) Stat(_ context.Context, path string) (vfs.Attr, error) {
 	return p.attr(e), nil
 }
 
+func (p *fakeProvider) Lstat(ctx context.Context, path string) (vfs.Attr, error) {
+	return p.Stat(ctx, path)
+}
+
 func (p *fakeProvider) ReadDir(_ context.Context, path string) ([]vfs.DirEntry, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

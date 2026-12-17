@@ -43,9 +43,9 @@ func validName(name string) syscall.Errno {
 	return 0
 }
 
-// stat reports one path.
+// stat reports one path without following a symlink in its last component.
 func (o *ops) stat(ctx context.Context, path string) (vfs.Attr, syscall.Errno) {
-	attr, err := o.state.provider.Stat(ctx, path)
+	attr, err := o.state.provider.Lstat(ctx, path)
 	if err != nil {
 		return vfs.Attr{}, errno(err)
 	}
