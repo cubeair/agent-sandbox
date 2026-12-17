@@ -1,0 +1,538 @@
+// Copyright 2026 The Kubernetes Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package vfs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
+	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/store"
+)
+
+// fixture is a snapshot built from a temporary directory, plus the in-memory
+// objects and snapshot headers it needs.
+type fixture struct {
+	t       *testing.T
+	src     string
+	objects *store.Memory
+	snaps   *store.MemorySnapshots
+	layout  format.Layout
+	id      format.Digest
+}
+
+// newFixture returns a fixture with a small chunk size, so boundary cases fit in
+// a few dozen bytes of test data.
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	return &fixture{
+		t:       t,
+		src:     t.TempDir(),
+		objects: store.NewMemory(),
+		snaps:   store.NewMemorySnapshots(),
+		layout:  format.Layout{ChunkSize: 64, SmallFileMax: 16},
+	}
+}
+
+// build snapshots the fixture's source directory.
+func (f *fixture) build() format.Digest {
+	f.t.Helper()
+	result, err := Build(context.Background(), f.snaps, f.objects, f.src, BuildOptions{Layout: f.layout})
+	if err != nil {
+		f.t.Fatalf("Build: %v", err)
+	}
+	f.id = result.ID
+	return result.ID
+}
+
+// openCache returns a cache over the fixture's objects.
+func (f *fixture) openCache() *store.Cache {
+	f.t.Helper()
+	cache, err := store.OpenCache(store.CacheOptions{Source: f.objects, MemoryBytes: 1 << 20, VerifyDiskRead: true})
+	if err != nil {
+		f.t.Fatalf("OpenCache: %v", err)
+	}
+	f.t.Cleanup(func() { cache.Close() })
+	return cache
+}
+
+// open returns an FS over the fixture's snapshot.
+func (f *fixture) open(opts Options) *FS {
+	f.t.Helper()
+	if opts.Snapshots == nil {
+		opts.Snapshots = f.snaps
+	}
+	if opts.Objects == nil {
+		opts.Objects = f.openCache()
+	}
+	if opts.Writes == nil {
+		opts.Writes = f.objects
+	}
+	if opts.ID == "" {
+		opts.ID = f.id
+	}
+	if opts.Now == nil {
+		opts.Now = func() time.Time { return time.Unix(1700000000, 0).UTC() }
+	}
+	fs, err := Open(context.Background(), opts)
+	if err != nil {
+		f.t.Fatalf("Open: %v", err)
+	}
+	f.t.Cleanup(func() { fs.Close() })
+	return fs
+}
+
+// write puts a file under the fixture's source directory.
+func (f *fixture) write(rel, content string) {
+	f.t.Helper()
+	writeTreeFile(f.t, f.src, rel, content)
+}
+
+// mkdir creates a directory under the fixture's source directory.
+func (f *fixture) mkdir(rel string) {
+	f.t.Helper()
+	if err := os.MkdirAll(filepath.Join(f.src, filepath.FromSlash(rel)), 0o755); err != nil {
+		f.t.Fatalf("MkdirAll(%s): %v", rel, err)
+	}
+}
+
+// symlink creates a symlink under the fixture's source directory.
+func (f *fixture) symlink(rel, target string) {
+	f.t.Helper()
+	path := filepath.Join(f.src, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		f.t.Fatalf("MkdirAll for symlink: %v", err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		f.t.Fatalf("Symlink(%s, %s): %v", rel, target, err)
+	}
+}
+
+// writeTreeFile writes one file, creating parent directories.
+func writeTreeFile(t *testing.T, root, rel, content string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll for %s: %v", rel, err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("WriteFile(%s): %v", rel, err)
+	}
+}
+
+// readAll reads a whole file through the FS.
+func readAll(t *testing.T, fs *FS, path string) string {
+	t.Helper()
+	handle, err := fs.Open(context.Background(), path, os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("Open(%s): %v", path, err)
+	}
+	defer handle.Close()
+	attr, err := handle.Stat()
+	if err != nil {
+		t.Fatalf("Stat(%s): %v", path, err)
+	}
+	buf := make([]byte, attr.Size)
+	n, err := handle.ReadAt(buf, 0)
+	if err != nil {
+		t.Fatalf("ReadAt(%s): %v", path, err)
+	}
+	return string(buf[:n])
+}
+
+func TestBuildIsDeterministicAndSharesObjects(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", "hello")
+	f.write("dir/b.txt", "world")
+	f.mkdir("empty")
+	f.symlink("link", "a.txt")
+
+	first, err := Build(context.Background(), f.snaps, f.objects, f.src, BuildOptions{Layout: f.layout, IgnoreMTime: true})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	second, err := Build(context.Background(), f.snaps, f.objects, f.src, BuildOptions{Layout: f.layout, IgnoreMTime: true})
+	if err != nil {
+		t.Fatalf("Build again: %v", err)
+	}
+	if first.ID != second.ID {
+		t.Fatalf("same tree built to %s and %s", first.ID, second.ID)
+	}
+	if second.NewObjects != 0 {
+		t.Fatalf("rebuilding wrote %d new objects, want 0", second.NewObjects)
+	}
+	if second.ReusedObjects == 0 {
+		t.Fatalf("rebuilding reused no objects")
+	}
+	if first.Stats.Files != 2 || first.Stats.Dirs != 3 || first.Stats.Symlinks != 1 {
+		t.Fatalf("stats = %+v", first.Stats)
+	}
+
+	// A different chunk layout is a different snapshot: the header records it.
+	other, err := Build(context.Background(), f.snaps, f.objects, f.src, BuildOptions{
+		Layout:      format.Layout{ChunkSize: 32, SmallFileMax: 8},
+		IgnoreMTime: true,
+	})
+	if err != nil {
+		t.Fatalf("Build with another layout: %v", err)
+	}
+	if other.ID == first.ID {
+		t.Fatal("snapshots with different chunk layouts share an ID")
+	}
+}
+
+func TestStatAndListDoNotFetchContent(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", strings.Repeat("x", 200))
+	f.write("dir/b.txt", "b")
+	f.build()
+	fs := f.open(Options{})
+
+	// Opening loads tree objects; from here on nothing should reach the store.
+	before := f.objects.Gets()
+	if _, err := fs.Stat(context.Background(), "a.txt"); err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	entries, err := fs.ReadDir(context.Background(), "")
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 2 || entries[0].Name != "a.txt" || entries[1].Name != "dir" {
+		t.Fatalf("ReadDir = %+v", entries)
+	}
+	if _, err := fs.ReadDir(context.Background(), "dir"); err != nil {
+		t.Fatalf("ReadDir(dir): %v", err)
+	}
+	if got := f.objects.Gets(); got != before {
+		t.Fatalf("metadata operations caused %d store reads", got-before)
+	}
+}
+
+func TestReadAtFetchesOnlyCoveringChunks(t *testing.T) {
+	f := newFixture(t)
+	content := distinctContent(320) // 5 chunks of 64, no two chunks equal
+	f.write("big.txt", content)
+	f.build()
+	var events []Event
+	fs := f.open(Options{Observer: observerFunc(func(ev Event) {
+		if ev.Op == OpReadAt {
+			events = append(events, ev)
+		}
+	})})
+	before := f.objects.Gets()
+
+	handle, err := fs.Open(context.Background(), "big.txt", os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer handle.Close()
+	buf := make([]byte, 8)
+	if _, err := handle.ReadAt(buf, 190); err != nil { // spans chunks 2 and 3
+		t.Fatalf("ReadAt: %v", err)
+	}
+	if got := string(buf); got != content[190:198] {
+		t.Fatalf("read %q, want %q", got, content[190:198])
+	}
+	// One file object to learn the chunk list, plus the two chunks the range
+	// covers.
+	if got := f.objects.Gets() - before; got != 3 {
+		t.Fatalf("read caused %d store reads, want 3", got)
+	}
+	if len(events) != 1 {
+		t.Fatalf("observed %d read events", len(events))
+	}
+	if got := events[0].BytesFetched; got != 128 {
+		t.Fatalf("BytesFetched = %d, want 128", got)
+	}
+	if len(events[0].Blocks) != 2 || events[0].Blocks[0] != 2 || events[0].Blocks[1] != 3 {
+		t.Fatalf("blocks = %v", events[0].Blocks)
+	}
+	if events[0].CacheHit {
+		t.Fatal("first read reported a cache hit")
+	}
+
+	// A second read of the same range is a cache hit and fetches nothing.
+	before = f.objects.Gets()
+	if _, err := handle.ReadAt(buf, 190); err != nil {
+		t.Fatalf("ReadAt again: %v", err)
+	}
+	if got := f.objects.Gets() - before; got != 0 {
+		t.Fatalf("cached read fetched %d chunks", got)
+	}
+	if !events[1].CacheHit || events[1].BytesFetched != 0 {
+		t.Fatalf("cached read event = %+v", events[1])
+	}
+}
+
+func TestReadPastEndAndSeek(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", "0123456789")
+	f.build()
+	fs := f.open(Options{})
+	handle, err := fs.Open(context.Background(), "a.txt", os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer handle.Close()
+
+	buf := make([]byte, 4)
+	n, err := handle.ReadAt(buf, 8)
+	if err != nil || n != 2 || string(buf[:n]) != "89" {
+		t.Fatalf("ReadAt near end = %d, %v, %q", n, err, buf[:n])
+	}
+	n, err = handle.ReadAt(buf, 10)
+	if n != 0 || err != nil {
+		t.Fatalf("ReadAt at end = %d, %v", n, err)
+	}
+	if _, err := handle.Seek(2, 0); err != nil {
+		t.Fatalf("Seek: %v", err)
+	}
+	n, err = handle.Read(buf[:3])
+	if err != nil || string(buf[:n]) != "234" {
+		t.Fatalf("Read after Seek = %q, %v", buf[:n], err)
+	}
+	off, err := handle.Seek(0, 2)
+	if err != nil || off != 10 {
+		t.Fatalf("Seek end = %d, %v", off, err)
+	}
+	if _, err := handle.Seek(-20, 2); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("Seek before start = %v", err)
+	}
+}
+
+func TestOpenIsLazy(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", strings.Repeat("z", 100))
+	f.build()
+	fs := f.open(Options{})
+	before := f.objects.Gets()
+	handle, err := fs.Open(context.Background(), "a.txt", os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer handle.Close()
+	// The file object is read to learn the chunk list; no chunk content.
+	handle2, err := fs.Open(context.Background(), "a.txt", os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("Open again: %v", err)
+	}
+	defer handle2.Close()
+	if got := f.objects.Gets(); got != before {
+		t.Fatalf("opening a file read %d metadata objects", got-before)
+	}
+	if _, err := handle.Read(make([]byte, 1)); err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if got := f.objects.Gets(); got != before+2 {
+		// One file object plus one chunk.
+		t.Fatalf("first read caused %d store reads, want 2", got-before)
+	}
+}
+
+func TestConcurrentReadsOfOneFile(t *testing.T) {
+	f := newFixture(t)
+	content := strings.Repeat("abcdefgh", 512) // 4 KiB
+	f.write("big.txt", content)
+	f.build()
+	fs := f.open(Options{})
+
+	const readers = 8
+	var wg sync.WaitGroup
+	errs := make([]error, readers)
+	wg.Add(readers)
+	for i := range readers {
+		go func(i int) {
+			defer wg.Done()
+			handle, err := fs.Open(context.Background(), "big.txt", os.O_RDONLY, 0)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			defer handle.Close()
+			buf := make([]byte, 300)
+			for off := int64(0); off < int64(len(content)); off += 300 {
+				n, err := handle.ReadAt(buf, off)
+				if err != nil {
+					errs[i] = err
+					return
+				}
+				if got, want := string(buf[:n]), content[off:off+int64(n)]; got != want {
+					errs[i] = fmt.Errorf("reader %d at %d read %q, want %q", i, off, got, want)
+					return
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("reader %d: %v", i, err)
+		}
+	}
+}
+
+func TestMissingAndCorruptChunks(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", strings.Repeat("a", 100))
+	f.build()
+	fs := f.open(Options{})
+
+	// Find the only chunk and remove it from the store.
+	handle, err := fs.Open(context.Background(), "a.txt", os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	chunks, _, err := fs.fileChunks(context.Background(), handle.node)
+	if err != nil {
+		t.Fatalf("fileChunks: %v", err)
+	}
+	handle.Close()
+	if len(chunks) != 2 {
+		t.Fatalf("chunk count = %d", len(chunks))
+	}
+	f.objects.Delete(chunks[0].Digest)
+
+	// Drop the cache so the removal is visible, then read again.
+	broken := f.open(Options{Objects: f.openCache()})
+	if _, err := broken.Stat(context.Background(), "a.txt"); err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	brokenHandle, err := broken.Open(context.Background(), "a.txt", os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer brokenHandle.Close()
+	_, err = brokenHandle.ReadAt(make([]byte, 100), 0)
+	if !errors.Is(err, ErrChunkMissing) {
+		t.Fatalf("read with a missing chunk = %v", err)
+	}
+
+	// A source that returns wrong bytes must surface as corruption.
+	source := &wrongSource{inner: f.objects, digest: chunks[1].Digest}
+	cache, err := store.OpenCache(store.CacheOptions{Source: source, MemoryBytes: 1 << 20})
+	if err != nil {
+		t.Fatalf("OpenCache: %v", err)
+	}
+	defer cache.Close()
+	corruptFS := f.open(Options{Objects: cache})
+	corruptHandle, err := corruptFS.Open(context.Background(), "a.txt", os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer corruptHandle.Close()
+	if _, err := corruptHandle.ReadAt(make([]byte, 100), 90); !errors.Is(err, ErrChunkCorrupt) {
+		t.Fatalf("read with a corrupt chunk = %v", err)
+	}
+}
+
+// wrongSource returns wrong bytes for one digest.
+type wrongSource struct {
+	inner  store.Source
+	digest format.Digest
+}
+
+func (s *wrongSource) Get(ctx context.Context, d format.Digest) ([]byte, error) {
+	if d == s.digest {
+		return []byte("not the chunk you are looking for"), nil
+	}
+	return s.inner.Get(ctx, d)
+}
+
+// distinctContent returns n bytes that differ from each other, so two chunks of
+// a file never deduplicate into one object.
+func distinctContent(n int) string {
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = byte('a' + i%26)
+		if i%64 == 0 {
+			out[i] = byte('0' + i/64%10)
+		}
+	}
+	return string(out)
+}
+
+// observerFunc adapts a function to Observer.
+type observerFunc func(Event)
+
+func (f observerFunc) Observe(ev Event) { f(ev) }
+
+func TestCacheSurvivesRestart(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", distinctContent(200))
+	f.build()
+	cacheDir := t.TempDir()
+	ctx := context.Background()
+
+	openWithDiskCache := func() (*store.Cache, *FS) {
+		cache, err := store.OpenCache(store.CacheOptions{
+			Source:         f.objects,
+			MemoryBytes:    1 << 20,
+			DiskDir:        cacheDir,
+			DiskBytes:      1 << 20,
+			VerifyDiskRead: true,
+		})
+		if err != nil {
+			t.Fatalf("OpenCache: %v", err)
+		}
+		fs, err := Open(ctx, Options{
+			Snapshots: f.snaps,
+			Objects:   cache,
+			Writes:    f.objects,
+			ID:        f.id,
+			ReadOnly:  true,
+			SpoolDir:  t.TempDir(),
+		})
+		if err != nil {
+			t.Fatalf("Open: %v", err)
+		}
+		return cache, fs
+	}
+
+	first, firstFS := openWithDiskCache()
+	if got := readAll(t, firstFS, "a.txt"); got != distinctContent(200) {
+		t.Fatalf("first read = %q", got)
+	}
+	firstFS.Close()
+	if err := first.Close(); err != nil {
+		t.Fatalf("Close cache: %v", err)
+	}
+
+	before := f.objects.Gets()
+	second, secondFS := openWithDiskCache()
+	defer second.Close()
+	defer secondFS.Close()
+	var events []Event
+	secondFS.observer = observerFunc(func(ev Event) {
+		if ev.Op == OpReadAt || ev.Op == OpRead {
+			events = append(events, ev)
+		}
+	})
+	if got := readAll(t, secondFS, "a.txt"); got != distinctContent(200) {
+		t.Fatalf("second read = %q", got)
+	}
+	if got := f.objects.Gets(); got != before {
+		t.Fatalf("the restart read %d objects from the source", got-before)
+	}
+	if len(events) == 0 || !events[0].CacheHit || events[0].BytesFetched != 0 {
+		t.Fatalf("restart read did not hit the disk cache: %+v", events)
+	}
+}
