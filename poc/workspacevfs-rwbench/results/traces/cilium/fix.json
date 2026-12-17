@@ -1,0 +1,18 @@
+{
+  "repo": "cilium",
+  "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+  "class": "fix",
+  "seed": 20261217,
+  "path": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/traces/cilium/fix.jsonl",
+  "ops": 15,
+  "files": 4,
+  "bytes": 180976,
+  "writes": 3,
+  "rules": [
+    "pick the first three .go files in path order under the fix directory",
+    "read each whole file in 64 KiB chunks, append a comment, read it back",
+    "then run the repository build and test packages against the workspace"
+  ],
+  "root": "pkg/option",
+  "thinkTotalUs": 461147
+}

@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Copyright 2026 The Kubernetes Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Reproduces the real-world benchmark end to end. Everything the run writes
+# lives under $DATA (default /workspace/wsvfs-rw); the deliverables (traces,
+# CSV, report) live under this module's results/ directory.
+#
+# Environment overrides:
+#   REPS=3 CLASSES=locate,fix,bulk VARIANTS=A,B,C MODES=proc,mount
+#   REPOS=agent-sandbox,cilium
+#   DATA=/workspace/wsvfs-rw RESULTS=<repo>/poc/workspacevfs-rwbench/results
+#   SKIP_PREPARE=1 SKIP_VERIFY=1 SKIP_AUDIT=1
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(cd "$here/../.." && pwd)
+
+export GOCACHE=${GOCACHE:-/workspace/.cache/go-build}
+export GOMODCACHE=${GOMODCACHE:-/workspace/.cache/gomod}
+export GOFLAGS=${GOFLAGS:--mod=mod}
+mkdir -p "$GOCACHE" "$GOMODCACHE"
+
+DATA=${DATA:-/workspace/wsvfs-rw}
+RESULTS=${RESULTS:-$here/results}
+BIN=${WSVFS_RWBENCH_BIN:-$DATA/bin/rwbench}
+REPOS=${REPOS:-agent-sandbox,cilium}
+CLASSES=${CLASSES:-locate,fix,bulk}
+VARIANTS=${VARIANTS:-A,B,C}
+MODES=${MODES:-proc,mount}
+REPS=${REPS:-3}
+AUDIT_REPO=${AUDIT_REPO:-cilium}
+AUDIT_CLASS=${AUDIT_CLASS:-bulk}
+AUDIT_CONCURRENCY=${AUDIT_CONCURRENCY:-1,2,4}
+RUN_ID=${RUN_ID:-run-$(date -u +%Y%m%dT%H%M%S)}
+
+mkdir -p "$DATA/bin" "$RESULTS"
+
+echo "== build =="
+(cd "$here" && go build -o "$BIN" .)
+
+if [ ! -e /dev/fuse ]; then
+  echo "== /dev/fuse is missing; creating it (needs sudo) =="
+  sudo mknod /dev/fuse c 10 229
+  sudo chmod 666 /dev/fuse
+fi
+
+if [ -z "${SKIP_PREPARE:-}" ]; then
+  echo "== prepare =="
+  "$BIN" prepare --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" --snapshot-reps 3
+fi
+
+if [ -z "${SKIP_VERIFY:-}" ]; then
+  echo "== verify =="
+  "$BIN" verify --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" --repos "$REPOS"
+fi
+
+echo "== run ($RUN_ID) =="
+"$BIN" run --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" --run-id "$RUN_ID" \
+  --repos "$REPOS" --classes "$CLASSES" --variants "$VARIANTS" --modes "$MODES" --reps "$REPS"
+
+if [ -z "${SKIP_BOUNDED:-}" ]; then
+  echo "== bounded cache: cilium bulk with a 64 MiB quota ($RUN_ID-bounded64) =="
+  "$BIN" run --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" --run-id "$RUN_ID-bounded64" \
+    --repos cilium --classes bulk --variants A,B,C --modes proc --reps "${REPS}" \
+    --cache-bytes $((64<<20)) --memory-bytes $((64<<20))
+fi
+
+if [ -z "${SKIP_AUDIT:-}" ]; then
+  echo "== audit =="
+  "$BIN" audit --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" \
+    --repo "$AUDIT_REPO" --class "$AUDIT_CLASS" --concurrency "$AUDIT_CONCURRENCY"
+  "$BIN" fold --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" \
+    --repo "$AUDIT_REPO" --class "$AUDIT_CLASS"
+fi
+
+echo "== report =="
+"$BIN" report --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" --run-id "$RUN_ID"
+if [ -z "${SKIP_BOUNDED:-}" ]; then
+  "$BIN" report --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" \
+    --run-id "$RUN_ID-bounded64" --out "$RESULTS/report-bounded64.md" --summary "$RESULTS/summary-bounded64.csv"
+fi
+
+echo "== done =="
+echo "raw:    $RESULTS/raw.csv"
+echo "report: $RESULTS/report.md"

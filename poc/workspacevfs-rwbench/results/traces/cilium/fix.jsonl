@@ -1,0 +1,15 @@
+{"seq":1,"tsUs":44353,"op":"list","path":"pkg/option"}
+{"seq":2,"tsUs":51593,"op":"stat","path":"pkg/option/config.go"}
+{"seq":3,"tsUs":93500,"op":"readat","path":"pkg/option/config.go","length":65536,"note":"open"}
+{"seq":4,"tsUs":116023,"op":"readat","path":"pkg/option/config.go","offset":65536,"length":65536,"note":"open"}
+{"seq":5,"tsUs":143059,"op":"readat","path":"pkg/option/config.go","offset":131072,"length":17306,"note":"open"}
+{"seq":6,"tsUs":170605,"op":"writeat","path":"pkg/option/config.go","offset":148378,"length":72,"data":"\n// wsvfs-bench fix 20261217: no-op edit that exercises the write path.\n","note":"edit"}
+{"seq":7,"tsUs":217851,"op":"readat","path":"pkg/option/config.go","offset":148346,"length":104,"note":"verify-edit"}
+{"seq":8,"tsUs":258666,"op":"stat","path":"pkg/option/config_test.go"}
+{"seq":9,"tsUs":303253,"op":"readat","path":"pkg/option/config_test.go","length":31549,"note":"open"}
+{"seq":10,"tsUs":331656,"op":"writeat","path":"pkg/option/config_test.go","offset":31549,"length":72,"data":"\n// wsvfs-bench fix 20261217: no-op edit that exercises the write path.\n","note":"edit"}
+{"seq":11,"tsUs":364904,"op":"readat","path":"pkg/option/config_test.go","offset":31517,"length":104,"note":"verify-edit"}
+{"seq":12,"tsUs":401153,"op":"stat","path":"pkg/option/constants.go"}
+{"seq":13,"tsUs":409276,"op":"readat","path":"pkg/option/constants.go","length":737,"note":"open"}
+{"seq":14,"tsUs":446930,"op":"writeat","path":"pkg/option/constants.go","offset":737,"length":72,"data":"\n// wsvfs-bench fix 20261217: no-op edit that exercises the write path.\n","note":"edit"}
+{"seq":15,"tsUs":461147,"op":"readat","path":"pkg/option/constants.go","offset":705,"length":104,"note":"verify-edit"}

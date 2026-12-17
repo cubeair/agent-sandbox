@@ -1,0 +1,20 @@
+{
+  "repo": "agent-sandbox",
+  "commit": "92f7e358dcd597397163041082b44fe58c90bcb2",
+  "class": "locate",
+  "seed": 20261217,
+  "path": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/traces/agent-sandbox/locate.jsonl",
+  "ops": 559,
+  "files": 519,
+  "bytes": 6107099,
+  "writes": 0,
+  "rules": [
+    "grep phase reads every candidate .go file in 64 KiB chunks",
+    "candidate set excludes vendor/, third_party/, node_modules/, testdata/",
+    "candidate set is capped at 2500 files in path order",
+    "then stat and read a 4 KiB window around the first match in the 8 files with the most matches"
+  ],
+  "symbol": "SandboxClaim",
+  "matches": 83,
+  "thinkTotalUs": 15018000
+}

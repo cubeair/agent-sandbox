@@ -1,0 +1,17 @@
+{
+  "repo": "cilium",
+  "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+  "class": "bulk",
+  "seed": 20261217,
+  "path": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/traces/cilium/bulk.jsonl",
+  "ops": 47832,
+  "files": 25154,
+  "bytes": 212684737,
+  "writes": 0,
+  "rules": [
+    "list every directory under the bulk root",
+    "read every regular file under the bulk root in 64 KiB chunks",
+    "then read a 4 KiB sparse window from 200 files outside the bulk root"
+  ],
+  "thinkTotalUs": 1316518948
+}

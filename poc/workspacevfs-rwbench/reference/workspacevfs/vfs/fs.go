@@ -1,0 +1,697 @@
+// Copyright 2026 The Kubernetes Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package vfs
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
+	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/store"
+)
+
+// Options configures a virtual file system over one snapshot.
+type Options struct {
+	// Snapshots loads snapshot headers. Required.
+	Snapshots store.SnapshotStore
+
+	// Objects serves tree, file, and chunk objects through its cache. Required.
+	Objects *store.Cache
+
+	// Writes is where Snapshot puts new objects. It is optional: a read-only
+	// volume never needs it, and Snapshot reports a clear error without it.
+	Writes store.Store
+
+	// ID selects the snapshot to open. Required.
+	ID format.Digest
+
+	// SpoolDir receives files that are created or written. When empty the FS
+	// creates a temporary directory and removes it on Close. A caller that
+	// wants to inspect written data passes a directory it owns.
+	SpoolDir string
+
+	// ReadOnly rejects every mutating operation.
+	ReadOnly bool
+
+	// Observer receives one event per operation. It must not block.
+	Observer Observer
+
+	// Now supplies timestamps. Tests set it to make snapshots deterministic.
+	Now func() time.Time
+}
+
+// FS is a snapshot served as a writable virtual file tree.
+//
+// Stat, ReadDir, and Open read metadata only. Content is fetched chunk by
+// chunk when a read asks for it. Writes copy the file into the spool first and
+// leave every other file virtual.
+type FS struct {
+	snaps    store.SnapshotStore
+	objects  *store.Cache
+	writes   store.Store
+	snapshot *format.Snapshot
+	id       format.Digest
+	layout   format.Layout
+	root     *node
+
+	mu          sync.RWMutex
+	spool       string
+	spoolPrefix string
+
+	ownSpool bool
+	readOnly bool
+	observer Observer
+	now      func() time.Time
+	seq      atomic.Uint64
+
+	retainedMu sync.Mutex
+	retained   map[format.Digest]struct{}
+	closed     atomic.Bool
+}
+
+// Open loads the tree metadata of a snapshot. It reads tree objects only; no
+// file content is touched.
+func Open(ctx context.Context, opts Options) (*FS, error) {
+	if opts.Snapshots == nil {
+		return nil, errors.New("vfs: snapshots store is required")
+	}
+	if opts.Objects == nil {
+		return nil, errors.New("vfs: object cache is required")
+	}
+	if opts.ID == "" {
+		return nil, errors.New("vfs: snapshot ID is required")
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	snapshot, err := opts.Snapshots.LoadSnapshot(ctx, opts.ID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, fmt.Errorf("%w: snapshot %s", ErrNotFound, opts.ID)
+		}
+		return nil, fmt.Errorf("%w: %w", ErrCorruptManifest, err)
+	}
+	layout := snapshot.Layout()
+	if err := layout.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrCorruptManifest, err)
+	}
+	fs := &FS{
+		snaps:    opts.Snapshots,
+		objects:  opts.Objects,
+		writes:   opts.Writes,
+		snapshot: snapshot,
+		id:       opts.ID,
+		layout:   layout,
+		readOnly: opts.ReadOnly,
+		observer: opts.Observer,
+		now:      opts.Now,
+		retained: make(map[format.Digest]struct{}),
+	}
+	root, err := fs.loadTree(ctx, snapshot.Root)
+	if err != nil {
+		return nil, err
+	}
+	root.mode = 0o755
+	root.mtime = opts.Now()
+	fs.root = root
+	if !opts.ReadOnly {
+		spool := opts.SpoolDir
+		if spool == "" {
+			dir, err := os.MkdirTemp("", "wsvfs-spool-*")
+			if err != nil {
+				return nil, fmt.Errorf("create spool directory: %w", err)
+			}
+			spool = dir
+			fs.ownSpool = true
+		} else if err := os.MkdirAll(spool, 0o755); err != nil {
+			return nil, fmt.Errorf("create spool directory %s: %w", spool, err)
+		}
+		fs.spool = spool
+		fs.spoolPrefix = newSpoolPrefix()
+	}
+	return fs, nil
+}
+
+// spoolFile returns the spool path of the node with the given sequence number.
+//
+// The per-volume prefix matters because sequence numbers restart at one in every
+// process: two volumes that share a spool directory would otherwise write
+// different content to the same file name and read each other's bytes back.
+func (f *FS) spoolFile(seq uint64) string {
+	return filepath.Join(f.spool, fmt.Sprintf("%s-f-%d", f.spoolPrefix, seq))
+}
+
+// newSpoolPrefix returns a name prefix that is unique to this volume.
+func newSpoolPrefix() string {
+	var buf [8]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())
+	}
+	return hex.EncodeToString(buf[:])
+}
+
+// createSpoolFile materializes an empty spool file, so a node that is marked
+// spooled always has a file behind it. A created or truncated virtual file has
+// no content to hydrate, and Snapshot reads the spool rather than the chunks.
+func createSpoolFile(path string) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return fmt.Errorf("create spool file: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("create spool file: %w", err)
+	}
+	return nil
+}
+
+// loadTree reads one tree object and every tree object below it. A snapshot
+// with a hundred thousand directories would make this expensive; a workspace
+// has hundreds, and loading them up front is what lets Stat and ReadDir run
+// without IO.
+func (f *FS) loadTree(ctx context.Context, digest format.Digest) (*node, error) {
+	data, err := f.loadMeta(ctx, digest, "tree")
+	if err != nil {
+		return nil, err
+	}
+	tree, err := format.DecodeTree(data)
+	if err != nil {
+		return nil, fmt.Errorf("%w: tree %s: %w", ErrCorruptManifest, digest, err)
+	}
+	dir := &node{kind: KindDir, mode: 0o755, children: make(map[string]*node, len(tree.Entries))}
+	for _, entry := range tree.Entries {
+		child := &node{
+			kind:   kindFromFormat(entry.Type),
+			mode:   int(entry.Mode),
+			mtime:  time.Unix(0, entry.ModTimeNs),
+			target: entry.Target,
+			size:   entry.Size,
+			digest: entry.Digest,
+			name:   entry.Name,
+			parent: dir,
+			seq:    f.seq.Add(1),
+		}
+		if child.kind == KindDir {
+			sub, err := f.loadTree(ctx, entry.Digest)
+			if err != nil {
+				return nil, err
+			}
+			sub.name = entry.Name
+			sub.parent = dir
+			sub.mode = int(entry.Mode)
+			sub.mtime = time.Unix(0, entry.ModTimeNs)
+			dir.children[entry.Name] = sub
+			continue
+		}
+		dir.children[entry.Name] = child
+	}
+	return dir, nil
+}
+
+// loadMeta reads one metadata object, mapping a missing or corrupt object to a
+// manifest error: a snapshot whose metadata is incomplete is not usable and
+// must not degrade into a partially visible tree.
+func (f *FS) loadMeta(ctx context.Context, digest format.Digest, what string) ([]byte, error) {
+	data, _, err := f.objects.Get(ctx, digest)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s %s: %w", ErrCorruptManifest, what, digest, err)
+	}
+	return data, nil
+}
+
+// kindFromFormat maps a format entry type to a Kind. Decoding validated the
+// type already, so an unknown value cannot reach this point.
+func kindFromFormat(kind string) Kind {
+	switch kind {
+	case format.TypeDir:
+		return KindDir
+	case format.TypeSymlink:
+		return KindSymlink
+	default:
+		return KindFile
+	}
+}
+
+// SnapshotID returns the ID of the snapshot this FS serves.
+func (f *FS) SnapshotID() string { return string(f.id) }
+
+// TotalBytes returns the logical size of every regular file in the snapshot.
+func (f *FS) TotalBytes() int64 { return f.snapshot.Stats.Bytes }
+
+// Layout returns the chunking rules of the snapshot.
+func (f *FS) Layout() format.Layout { return f.layout }
+
+// Lookup returns the size and content digest of a file without touching its
+// content. The access policy uses it to check that a cached prediction still
+// describes the file in this snapshot.
+func (f *FS) Lookup(p string) (int64, format.Digest, bool) {
+	rel, err := Normalize(p)
+	if err != nil {
+		return 0, "", false
+	}
+	f.mu.RLock()
+	n, err := f.resolveLocked(rel)
+	f.mu.RUnlock()
+	if err != nil || n.kind != KindFile {
+		return 0, "", false
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.spooled {
+		// A file that exists only in the overlay has no stable digest until the
+		// snapshot is written; callers treat an empty digest as "unknown".
+		return n.size, "", true
+	}
+	return n.size, n.digest, true
+}
+
+// Stat returns the metadata of p.
+func (f *FS) Stat(ctx context.Context, p string) (Attr, error) {
+	start := time.Now()
+	attr, err := f.stat(ctx, p)
+	f.emit(Event{Op: OpStat, Path: p, Duration: time.Since(start), Err: err})
+	return attr, err
+}
+
+func (f *FS) stat(_ context.Context, p string) (Attr, error) {
+	rel, err := Normalize(p)
+	if err != nil {
+		return Attr{}, err
+	}
+	f.mu.RLock()
+	n, err := f.resolveLocked(rel)
+	f.mu.RUnlock()
+	if err != nil {
+		return Attr{}, err
+	}
+	return n.attr(), nil
+}
+
+// Lstat returns the metadata of p without following a symlink in its final
+// component. Stat resolves every link; a mount needs the unresolved form so the
+// kernel can read the target and continue resolution itself.
+func (f *FS) Lstat(ctx context.Context, p string) (Attr, error) {
+	start := time.Now()
+	attr, err := f.lstat(p)
+	f.emit(Event{Op: OpStat, Path: p, Duration: time.Since(start), Err: err})
+	return attr, err
+}
+
+func (f *FS) lstat(p string) (Attr, error) {
+	rel, err := Normalize(p)
+	if err != nil {
+		return Attr{}, err
+	}
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if rel == "" {
+		return f.root.attr(), nil
+	}
+	parent, err := f.resolveLocked(parentPath(rel))
+	if err != nil {
+		return Attr{}, err
+	}
+	if parent.kind != KindDir {
+		return Attr{}, fmt.Errorf("%w: %s is a %s", ErrNotDir, parentPath(rel), kindName(parent.kind))
+	}
+	name := basePath(rel)
+	child, ok := parent.children[name]
+	if !ok || child.removed {
+		return Attr{}, fmt.Errorf("%w: %s", ErrNotFound, rel)
+	}
+	return child.attr(), nil
+}
+
+// ReadDir lists the entries of a directory, sorted by name. It does not fetch
+// content.
+func (f *FS) ReadDir(ctx context.Context, p string) ([]DirEntry, error) {
+	start := time.Now()
+	entries, err := f.readDir(ctx, p)
+	f.emit(Event{Op: OpList, Path: p, Duration: time.Since(start), Err: err})
+	return entries, err
+}
+
+func (f *FS) readDir(_ context.Context, p string) ([]DirEntry, error) {
+	rel, err := Normalize(p)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.RLock()
+	n, err := f.resolveLocked(rel)
+	if err != nil {
+		f.mu.RUnlock()
+		return nil, err
+	}
+	if n.kind != KindDir {
+		f.mu.RUnlock()
+		return nil, fmt.Errorf("%w: %s is a %s", ErrNotDir, p, kindName(n.kind))
+	}
+	names := make([]string, 0, len(n.children))
+	children := make([]*node, 0, len(n.children))
+	for name, child := range n.children {
+		if child.removed {
+			continue
+		}
+		names = append(names, name)
+		children = append(children, child)
+	}
+	f.mu.RUnlock()
+
+	slices.Sort(names)
+	byName := make(map[string]*node, len(children))
+	for _, child := range children {
+		byName[child.name] = child
+	}
+	out := make([]DirEntry, 0, len(names))
+	for _, name := range names {
+		out = append(out, DirEntry{Name: name, Attr: byName[name].attr()})
+	}
+	return out, nil
+}
+
+// Mkdir creates one directory. The parent must exist; like mkdir(2) this does
+// not create intermediate directories.
+func (f *FS) Mkdir(_ context.Context, p string, mode os.FileMode) error {
+	start := time.Now()
+	err := f.mkdir(p, mode)
+	f.emit(Event{Op: OpMkdir, Path: p, Duration: time.Since(start), Err: err})
+	return err
+}
+
+func (f *FS) mkdir(p string, mode os.FileMode) error {
+	if f.readOnly {
+		return fmt.Errorf("%w: mkdir %s", ErrReadOnly, p)
+	}
+	rel, err := Normalize(p)
+	if err != nil {
+		return err
+	}
+	if rel == "" {
+		return fmt.Errorf("%w: cannot create the root", ErrExists)
+	}
+	parentRel := parentPath(rel)
+	name := basePath(rel)
+	if err := format.ValidateName(name); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	parent, err := f.resolveLocked(parentRel)
+	if err != nil {
+		return err
+	}
+	if parent.kind != KindDir {
+		return fmt.Errorf("%w: %s is a %s", ErrNotDir, parentRel, kindName(parent.kind))
+	}
+	if _, ok := parent.children[name]; ok {
+		return fmt.Errorf("%w: %s", ErrExists, rel)
+	}
+	parent.children[name] = &node{
+		kind:     KindDir,
+		mode:     int(mode.Perm()),
+		mtime:    f.now(),
+		name:     name,
+		parent:   parent,
+		children: make(map[string]*node),
+		seq:      f.seq.Add(1),
+	}
+	return nil
+}
+
+// Remove deletes a file, symlink, or empty directory.
+func (f *FS) Remove(_ context.Context, p string) error {
+	start := time.Now()
+	err := f.remove(p)
+	f.emit(Event{Op: OpRemove, Path: p, Duration: time.Since(start), Err: err})
+	return err
+}
+
+func (f *FS) remove(p string) error {
+	if f.readOnly {
+		return fmt.Errorf("%w: remove %s", ErrReadOnly, p)
+	}
+	rel, err := Normalize(p)
+	if err != nil {
+		return err
+	}
+	if rel == "" {
+		return fmt.Errorf("%w: cannot remove the root", ErrUnsupported)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	parent, err := f.resolveLocked(parentPath(rel))
+	if err != nil {
+		return err
+	}
+	name := basePath(rel)
+	child, ok := parent.children[name]
+	if !ok || child.removed {
+		return fmt.Errorf("%w: %s", ErrNotFound, rel)
+	}
+	if child.kind == KindDir && len(child.children) > 0 {
+		return fmt.Errorf("%w: %s", ErrNotEmpty, rel)
+	}
+	delete(parent.children, name)
+	child.removed = true
+	return nil
+}
+
+// Rename moves one entry, replacing the destination when it exists.
+//
+// An open handle keeps working across a rename: it points at the node, not at
+// the path, which is the inode behaviour a POSIX caller expects.
+func (f *FS) Rename(_ context.Context, from, to string) error {
+	start := time.Now()
+	err := f.rename(from, to)
+	f.emit(Event{Op: OpRename, Path: from, Length: int64(len(to)), Duration: time.Since(start), Err: err})
+	return err
+}
+
+func (f *FS) rename(from, to string) error {
+	if f.readOnly {
+		return fmt.Errorf("%w: rename %s to %s", ErrReadOnly, from, to)
+	}
+	sourceRel, err := Normalize(from)
+	if err != nil {
+		return err
+	}
+	targetRel, err := Normalize(to)
+	if err != nil {
+		return err
+	}
+	if sourceRel == "" || targetRel == "" {
+		return fmt.Errorf("%w: cannot rename the root", ErrUnsupported)
+	}
+	if sourceRel == targetRel {
+		return nil
+	}
+	if err := format.ValidateName(basePath(targetRel)); err != nil {
+		return err
+	}
+	if isDescendant(sourceRel, targetRel) {
+		return fmt.Errorf("%w: cannot move %s into itself", ErrUnsupported, sourceRel)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	sourceParent, err := f.resolveLocked(parentPath(sourceRel))
+	if err != nil {
+		return err
+	}
+	source, ok := sourceParent.children[basePath(sourceRel)]
+	if !ok || source.removed {
+		return fmt.Errorf("%w: %s", ErrNotFound, sourceRel)
+	}
+	targetParent, err := f.resolveLocked(parentPath(targetRel))
+	if err != nil {
+		return err
+	}
+	if targetParent.kind != KindDir {
+		return fmt.Errorf("%w: %s is a %s", ErrNotDir, parentPath(targetRel), kindName(targetParent.kind))
+	}
+	targetName := basePath(targetRel)
+	if existing, ok := targetParent.children[targetName]; ok {
+		// rename(2) reports EISDIR for any source that is not a directory, no
+		// matter whether the destination directory is empty.
+		if source.kind != KindDir && existing.kind == KindDir {
+			return fmt.Errorf("%w: cannot replace directory %s with a file", ErrIsDir, targetRel)
+		}
+		if source.kind == KindDir && existing.kind != KindDir {
+			return fmt.Errorf("%w: %s is a %s", ErrNotDir, targetRel, kindName(existing.kind))
+		}
+		if existing.kind == KindDir && len(existing.children) > 0 {
+			return fmt.Errorf("%w: %s", ErrNotEmpty, targetRel)
+		}
+		delete(targetParent.children, targetName)
+		existing.removed = true
+	}
+	delete(sourceParent.children, source.name)
+	source.name = targetName
+	source.parent = targetParent
+	targetParent.children[targetName] = source
+	return nil
+}
+
+// isDescendant reports whether child is inside dir.
+func isDescendant(dir, child string) bool {
+	return strings.HasPrefix(child, dir+"/")
+}
+
+// Truncate changes the size of a file. Growing a file fills the new range with
+// zero bytes, which is what truncate(2) does.
+func (f *FS) Truncate(ctx context.Context, p string, size int64) error {
+	start := time.Now()
+	err := f.truncate(ctx, p, size)
+	f.emit(Event{Op: OpTruncate, Path: p, Length: size, Duration: time.Since(start), Err: err})
+	return err
+}
+
+func (f *FS) truncate(ctx context.Context, p string, size int64) error {
+	if f.readOnly {
+		return fmt.Errorf("%w: truncate %s", ErrReadOnly, p)
+	}
+	rel, err := Normalize(p)
+	if err != nil {
+		return err
+	}
+	f.mu.RLock()
+	n, err := f.resolveLocked(rel)
+	f.mu.RUnlock()
+	if err != nil {
+		return err
+	}
+	if err := f.truncateNode(ctx, n, size); err != nil {
+		return err
+	}
+	return nil
+}
+
+// truncateNode changes the size of a file node. It addresses the node rather
+// than a path so an open handle keeps working after a rename.
+func (f *FS) truncateNode(ctx context.Context, n *node, size int64) error {
+	if f.readOnly {
+		return ErrReadOnly
+	}
+	if size < 0 {
+		return fmt.Errorf("%w: negative size %d", ErrUnsupported, size)
+	}
+	if n.kind == KindDir {
+		return ErrIsDir
+	}
+	if n.kind == KindSymlink {
+		return fmt.Errorf("%w: truncating a symlink", ErrUnsupported)
+	}
+	if err := f.hydrate(ctx, n); err != nil {
+		return err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	file, err := os.OpenFile(n.spoolPath, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return fmt.Errorf("open spool file: %w", err)
+	}
+	defer file.Close()
+	if err := file.Truncate(size); err != nil {
+		return fmt.Errorf("truncate: %w", err)
+	}
+	n.size = size
+	n.mtime = f.now()
+	return nil
+}
+
+// CacheStats returns the cache counters. The benchmark reports them as is.
+func (f *FS) CacheStats() store.CacheStats { return f.objects.Stats() }
+
+// Close releases the spool directory this FS created. Files the caller wrote
+// survive only if the caller supplied the spool directory; a temporary spool is
+// removed, and a snapshot must be taken before Close.
+func (f *FS) Close() error {
+	if f.closed.Swap(true) {
+		return nil
+	}
+	if f.ownSpool && f.spool != "" {
+		if err := os.RemoveAll(f.spool); err != nil {
+			return fmt.Errorf("remove spool directory: %w", err)
+		}
+	}
+	return nil
+}
+
+// emit sends an event to the observer, if any.
+func (f *FS) emit(ev Event) {
+	if f.observer != nil {
+		f.observer.Observe(ev)
+	}
+}
+
+// resolveLocked resolves a normalized path. The caller holds f.mu.
+//
+// Symlinks resolve inside the virtual tree. An absolute target or one that
+// climbs above the root is refused instead of followed: the workspace is the
+// boundary, and a link pointing outside it is a fact about the snapshot, not a
+// permission.
+func (f *FS) resolveLocked(p string) (*node, error) {
+	segments := splitPath(p)
+	current := f.root
+	resolved := make([]string, 0, len(segments))
+	hops := 0
+	for i := 0; i < len(segments); i++ {
+		if current.kind != KindDir {
+			return nil, fmt.Errorf("%w: %s is a %s", ErrNotDir, strings.Join(resolved, "/"), kindName(current.kind))
+		}
+		segment := segments[i]
+		child, ok := current.children[segment]
+		if !ok || child.removed {
+			return nil, fmt.Errorf("%w: %s", ErrNotFound, joinPath(strings.Join(resolved, "/"), segment))
+		}
+		if child.kind == KindSymlink {
+			hops++
+			if hops > MaxSymlinkHops {
+				return nil, fmt.Errorf("%w: %s", ErrSymlinkLoop, p)
+			}
+			if path.IsAbs(child.target) {
+				return nil, fmt.Errorf("%w: %s points at %q", ErrPathEscapes, joinPath(strings.Join(resolved, "/"), segment), child.target)
+			}
+			joined := path.Join(strings.Join(resolved, "/"), child.target)
+			if rest := strings.Join(segments[i+1:], "/"); rest != "" {
+				joined = path.Join(joined, rest)
+			}
+			cleaned := path.Clean(joined)
+			if cleaned == "." {
+				cleaned = ""
+			}
+			if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+				return nil, fmt.Errorf("%w: %s resolves to %q", ErrPathEscapes, p, cleaned)
+			}
+			segments = splitPath(cleaned)
+			resolved = resolved[:0]
+			current = f.root
+			i = -1
+			continue
+		}
+		current = child
+		resolved = append(resolved, segment)
+	}
+	return current, nil
+}

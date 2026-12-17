@@ -1,0 +1,3972 @@
+{
+  "meta": {
+    "startedAt": "2026-12-17T08:36:55.963438156Z",
+    "scale": 1,
+    "repeats": 3,
+    "workload": {
+      "spec": {
+        "name": "W2",
+        "files": 200,
+        "targetBytes": 4194304,
+        "dirs": 4,
+        "largeFiles": 1,
+        "largeFileBytes": 50331648,
+        "seed": 20261217
+      },
+      "root": "/workspace/bench-final2/wsvfs-bench-1707431157/w2/src",
+      "files": [
+        {
+          "path": "assets/large-00.bin",
+          "size": 50331648
+        },
+        {
+          "path": "docs/module01/file-00001.txt",
+          "size": 9072
+        },
+        {
+          "path": "docs/module01/file-00101.txt",
+          "size": 31439
+        },
+        {
+          "path": "docs/module05/file-00005.txt",
+          "size": 22658
+        },
+        {
+          "path": "docs/module05/file-00105.txt",
+          "size": 11567
+        },
+        {
+          "path": "docs/module09/file-00009.txt",
+          "size": 19219
+        },
+        {
+          "path": "docs/module09/file-00109.txt",
+          "size": 6085
+        },
+        {
+          "path": "docs/module13/file-00013.txt",
+          "size": 8910
+        },
+        {
+          "path": "docs/module13/file-00113.txt",
+          "size": 6098
+        },
+        {
+          "path": "docs/module17/file-00017.txt",
+          "size": 27282
+        },
+        {
+          "path": "docs/module17/file-00117.txt",
+          "size": 32860
+        },
+        {
+          "path": "docs/module21/file-00021.txt",
+          "size": 31712
+        },
+        {
+          "path": "docs/module21/file-00121.txt",
+          "size": 10133
+        },
+        {
+          "path": "docs/module25/file-00025.txt",
+          "size": 25402
+        },
+        {
+          "path": "docs/module25/file-00125.txt",
+          "size": 11922
+        },
+        {
+          "path": "docs/module29/file-00029.txt",
+          "size": 11335
+        },
+        {
+          "path": "docs/module29/file-00129.txt",
+          "size": 28390
+        },
+        {
+          "path": "docs/module33/file-00033.txt",
+          "size": 23053
+        },
+        {
+          "path": "docs/module33/file-00133.txt",
+          "size": 26038
+        },
+        {
+          "path": "docs/module37/file-00037.txt",
+          "size": 17937
+        },
+        {
+          "path": "docs/module37/file-00137.txt",
+          "size": 2236
+        },
+        {
+          "path": "docs/module41/file-00041.txt",
+          "size": 20030
+        },
+        {
+          "path": "docs/module41/file-00141.txt",
+          "size": 20646
+        },
+        {
+          "path": "docs/module45/file-00045.txt",
+          "size": 9938
+        },
+        {
+          "path": "docs/module45/file-00145.txt",
+          "size": 25374
+        },
+        {
+          "path": "docs/module49/file-00049.txt",
+          "size": 32270
+        },
+        {
+          "path": "docs/module49/file-00149.txt",
+          "size": 11066
+        },
+        {
+          "path": "docs/module53/file-00053.txt",
+          "size": 13946
+        },
+        {
+          "path": "docs/module53/file-00153.txt",
+          "size": 36600
+        },
+        {
+          "path": "docs/module57/file-00057.txt",
+          "size": 5251
+        },
+        {
+          "path": "docs/module57/file-00157.txt",
+          "size": 24632
+        },
+        {
+          "path": "docs/module61/file-00061.txt",
+          "size": 29167
+        },
+        {
+          "path": "docs/module61/file-00161.txt",
+          "size": 11333
+        },
+        {
+          "path": "docs/module65/file-00065.txt",
+          "size": 12323
+        },
+        {
+          "path": "docs/module65/file-00165.txt",
+          "size": 32426
+        },
+        {
+          "path": "docs/module69/file-00069.txt",
+          "size": 13026
+        },
+        {
+          "path": "docs/module69/file-00169.txt",
+          "size": 25175
+        },
+        {
+          "path": "docs/module73/file-00073.txt",
+          "size": 15022
+        },
+        {
+          "path": "docs/module73/file-00173.txt",
+          "size": 5727
+        },
+        {
+          "path": "docs/module77/file-00077.txt",
+          "size": 35484
+        },
+        {
+          "path": "docs/module77/file-00177.txt",
+          "size": 27727
+        },
+        {
+          "path": "docs/module81/file-00081.txt",
+          "size": 29720
+        },
+        {
+          "path": "docs/module81/file-00181.txt",
+          "size": 11782
+        },
+        {
+          "path": "docs/module85/file-00085.txt",
+          "size": 16809
+        },
+        {
+          "path": "docs/module85/file-00185.txt",
+          "size": 2715
+        },
+        {
+          "path": "docs/module89/file-00089.txt",
+          "size": 1944
+        },
+        {
+          "path": "docs/module89/file-00189.txt",
+          "size": 4932
+        },
+        {
+          "path": "docs/module93/file-00093.txt",
+          "size": 2282
+        },
+        {
+          "path": "docs/module93/file-00193.txt",
+          "size": 35436
+        },
+        {
+          "path": "docs/module97/file-00097.txt",
+          "size": 11354
+        },
+        {
+          "path": "docs/module97/file-00197.txt",
+          "size": 27725
+        },
+        {
+          "path": "lib/module03/file-00003.txt",
+          "size": 11995
+        },
+        {
+          "path": "lib/module03/file-00103.txt",
+          "size": 5210
+        },
+        {
+          "path": "lib/module07/file-00007.txt",
+          "size": 13631
+        },
+        {
+          "path": "lib/module07/file-00107.txt",
+          "size": 40727
+        },
+        {
+          "path": "lib/module11/file-00011.txt",
+          "size": 14489
+        },
+        {
+          "path": "lib/module11/file-00111.txt",
+          "size": 8148
+        },
+        {
+          "path": "lib/module15/file-00015.txt",
+          "size": 38011
+        },
+        {
+          "path": "lib/module15/file-00115.txt",
+          "size": 1447
+        },
+        {
+          "path": "lib/module19/file-00019.txt",
+          "size": 39509
+        },
+        {
+          "path": "lib/module19/file-00119.txt",
+          "size": 1582
+        },
+        {
+          "path": "lib/module23/file-00023.txt",
+          "size": 38797
+        },
+        {
+          "path": "lib/module23/file-00123.txt",
+          "size": 13755
+        },
+        {
+          "path": "lib/module27/file-00027.txt",
+          "size": 28423
+        },
+        {
+          "path": "lib/module27/file-00127.txt",
+          "size": 33445
+        },
+        {
+          "path": "lib/module31/file-00031.txt",
+          "size": 38508
+        },
+        {
+          "path": "lib/module31/file-00131.txt",
+          "size": 27392
+        },
+        {
+          "path": "lib/module35/file-00035.txt",
+          "size": 14530
+        },
+        {
+          "path": "lib/module35/file-00135.txt",
+          "size": 4559
+        },
+        {
+          "path": "lib/module39/file-00039.txt",
+          "size": 26670
+        },
+        {
+          "path": "lib/module39/file-00139.txt",
+          "size": 19963
+        },
+        {
+          "path": "lib/module43/file-00043.txt",
+          "size": 25616
+        },
+        {
+          "path": "lib/module43/file-00143.txt",
+          "size": 5263
+        },
+        {
+          "path": "lib/module47/file-00047.txt",
+          "size": 4133
+        },
+        {
+          "path": "lib/module47/file-00147.txt",
+          "size": 24379
+        },
+        {
+          "path": "lib/module51/file-00051.txt",
+          "size": 7808
+        },
+        {
+          "path": "lib/module51/file-00151.txt",
+          "size": 6032
+        },
+        {
+          "path": "lib/module55/file-00055.txt",
+          "size": 17622
+        },
+        {
+          "path": "lib/module55/file-00155.txt",
+          "size": 3524
+        },
+        {
+          "path": "lib/module59/file-00059.txt",
+          "size": 9848
+        },
+        {
+          "path": "lib/module59/file-00159.txt",
+          "size": 32822
+        },
+        {
+          "path": "lib/module63/file-00063.txt",
+          "size": 39862
+        },
+        {
+          "path": "lib/module63/file-00163.txt",
+          "size": 30630
+        },
+        {
+          "path": "lib/module67/file-00067.txt",
+          "size": 1673
+        },
+        {
+          "path": "lib/module67/file-00167.txt",
+          "size": 35619
+        },
+        {
+          "path": "lib/module71/file-00071.txt",
+          "size": 17930
+        },
+        {
+          "path": "lib/module71/file-00171.txt",
+          "size": 7524
+        },
+        {
+          "path": "lib/module75/file-00075.txt",
+          "size": 14847
+        },
+        {
+          "path": "lib/module75/file-00175.txt",
+          "size": 12055
+        },
+        {
+          "path": "lib/module79/file-00079.txt",
+          "size": 26669
+        },
+        {
+          "path": "lib/module79/file-00179.txt",
+          "size": 10440
+        },
+        {
+          "path": "lib/module83/file-00083.txt",
+          "size": 29261
+        },
+        {
+          "path": "lib/module83/file-00183.txt",
+          "size": 16024
+        },
+        {
+          "path": "lib/module87/file-00087.txt",
+          "size": 11441
+        },
+        {
+          "path": "lib/module87/file-00187.txt",
+          "size": 35598
+        },
+        {
+          "path": "lib/module91/file-00091.txt",
+          "size": 33365
+        },
+        {
+          "path": "lib/module91/file-00191.txt",
+          "size": 40426
+        },
+        {
+          "path": "lib/module95/file-00095.txt",
+          "size": 32446
+        },
+        {
+          "path": "lib/module95/file-00195.txt",
+          "size": 28889
+        },
+        {
+          "path": "lib/module99/file-00099.txt",
+          "size": 27422
+        },
+        {
+          "path": "lib/module99/file-00199.txt",
+          "size": 40609
+        },
+        {
+          "path": "src/module00/file-00000.txt",
+          "size": 19785
+        },
+        {
+          "path": "src/module00/file-00100.txt",
+          "size": 6895
+        },
+        {
+          "path": "src/module04/file-00004.txt",
+          "size": 6524
+        },
+        {
+          "path": "src/module04/file-00104.txt",
+          "size": 4475
+        },
+        {
+          "path": "src/module08/file-00008.txt",
+          "size": 22755
+        },
+        {
+          "path": "src/module08/file-00108.txt",
+          "size": 5008
+        },
+        {
+          "path": "src/module12/file-00012.txt",
+          "size": 36139
+        },
+        {
+          "path": "src/module12/file-00112.txt",
+          "size": 9035
+        },
+        {
+          "path": "src/module16/file-00016.txt",
+          "size": 32046
+        },
+        {
+          "path": "src/module16/file-00116.txt",
+          "size": 19142
+        },
+        {
+          "path": "src/module20/file-00020.txt",
+          "size": 6632
+        },
+        {
+          "path": "src/module20/file-00120.txt",
+          "size": 3627
+        },
+        {
+          "path": "src/module24/file-00024.txt",
+          "size": 29373
+        },
+        {
+          "path": "src/module24/file-00124.txt",
+          "size": 30528
+        },
+        {
+          "path": "src/module28/file-00028.txt",
+          "size": 7068
+        },
+        {
+          "path": "src/module28/file-00128.txt",
+          "size": 32517
+        },
+        {
+          "path": "src/module32/file-00032.txt",
+          "size": 18789
+        },
+        {
+          "path": "src/module32/file-00132.txt",
+          "size": 13176
+        },
+        {
+          "path": "src/module36/file-00036.txt",
+          "size": 29384
+        },
+        {
+          "path": "src/module36/file-00136.txt",
+          "size": 32981
+        },
+        {
+          "path": "src/module40/file-00040.txt",
+          "size": 37903
+        },
+        {
+          "path": "src/module40/file-00140.txt",
+          "size": 8109
+        },
+        {
+          "path": "src/module44/file-00044.txt",
+          "size": 35576
+        },
+        {
+          "path": "src/module44/file-00144.txt",
+          "size": 17817
+        },
+        {
+          "path": "src/module48/file-00048.txt",
+          "size": 4439
+        },
+        {
+          "path": "src/module48/file-00148.txt",
+          "size": 11813
+        },
+        {
+          "path": "src/module52/file-00052.txt",
+          "size": 1209
+        },
+        {
+          "path": "src/module52/file-00152.txt",
+          "size": 17050
+        },
+        {
+          "path": "src/module56/file-00056.txt",
+          "size": 37098
+        },
+        {
+          "path": "src/module56/file-00156.txt",
+          "size": 39647
+        },
+        {
+          "path": "src/module60/file-00060.txt",
+          "size": 15867
+        },
+        {
+          "path": "src/module60/file-00160.txt",
+          "size": 34413
+        },
+        {
+          "path": "src/module64/file-00064.txt",
+          "size": 32294
+        },
+        {
+          "path": "src/module64/file-00164.txt",
+          "size": 21227
+        },
+        {
+          "path": "src/module68/file-00068.txt",
+          "size": 2856
+        },
+        {
+          "path": "src/module68/file-00168.txt",
+          "size": 7522
+        },
+        {
+          "path": "src/module72/file-00072.txt",
+          "size": 35514
+        },
+        {
+          "path": "src/module72/file-00172.txt",
+          "size": 6142
+        },
+        {
+          "path": "src/module76/file-00076.txt",
+          "size": 10999
+        },
+        {
+          "path": "src/module76/file-00176.txt",
+          "size": 31236
+        },
+        {
+          "path": "src/module80/file-00080.txt",
+          "size": 2321
+        },
+        {
+          "path": "src/module80/file-00180.txt",
+          "size": 23516
+        },
+        {
+          "path": "src/module84/file-00084.txt",
+          "size": 19583
+        },
+        {
+          "path": "src/module84/file-00184.txt",
+          "size": 17421
+        },
+        {
+          "path": "src/module88/file-00088.txt",
+          "size": 6481
+        },
+        {
+          "path": "src/module88/file-00188.txt",
+          "size": 18085
+        },
+        {
+          "path": "src/module92/file-00092.txt",
+          "size": 12232
+        },
+        {
+          "path": "src/module92/file-00192.txt",
+          "size": 13107
+        },
+        {
+          "path": "src/module96/file-00096.txt",
+          "size": 37469
+        },
+        {
+          "path": "src/module96/file-00196.txt",
+          "size": 21035
+        },
+        {
+          "path": "tests/module02/file-00002.txt",
+          "size": 40259
+        },
+        {
+          "path": "tests/module02/file-00102.txt",
+          "size": 13425
+        },
+        {
+          "path": "tests/module06/file-00006.txt",
+          "size": 20182
+        },
+        {
+          "path": "tests/module06/file-00106.txt",
+          "size": 16938
+        },
+        {
+          "path": "tests/module10/file-00010.txt",
+          "size": 30808
+        },
+        {
+          "path": "tests/module10/file-00110.txt",
+          "size": 26833
+        },
+        {
+          "path": "tests/module14/file-00014.txt",
+          "size": 15281
+        },
+        {
+          "path": "tests/module14/file-00114.txt",
+          "size": 10671
+        },
+        {
+          "path": "tests/module18/file-00018.txt",
+          "size": 5931
+        },
+        {
+          "path": "tests/module18/file-00118.txt",
+          "size": 9122
+        },
+        {
+          "path": "tests/module22/file-00022.txt",
+          "size": 8922
+        },
+        {
+          "path": "tests/module22/file-00122.txt",
+          "size": 26602
+        },
+        {
+          "path": "tests/module26/file-00026.txt",
+          "size": 15856
+        },
+        {
+          "path": "tests/module26/file-00126.txt",
+          "size": 17133
+        },
+        {
+          "path": "tests/module30/file-00030.txt",
+          "size": 19719
+        },
+        {
+          "path": "tests/module30/file-00130.txt",
+          "size": 6940
+        },
+        {
+          "path": "tests/module34/file-00034.txt",
+          "size": 9763
+        },
+        {
+          "path": "tests/module34/file-00134.txt",
+          "size": 35388
+        },
+        {
+          "path": "tests/module38/file-00038.txt",
+          "size": 16939
+        },
+        {
+          "path": "tests/module38/file-00138.txt",
+          "size": 8814
+        },
+        {
+          "path": "tests/module42/file-00042.txt",
+          "size": 34230
+        },
+        {
+          "path": "tests/module42/file-00142.txt",
+          "size": 30511
+        },
+        {
+          "path": "tests/module46/file-00046.txt",
+          "size": 19284
+        },
+        {
+          "path": "tests/module46/file-00146.txt",
+          "size": 36375
+        },
+        {
+          "path": "tests/module50/file-00050.txt",
+          "size": 34703
+        },
+        {
+          "path": "tests/module50/file-00150.txt",
+          "size": 13950
+        },
+        {
+          "path": "tests/module54/file-00054.txt",
+          "size": 31724
+        },
+        {
+          "path": "tests/module54/file-00154.txt",
+          "size": 9780
+        },
+        {
+          "path": "tests/module58/file-00058.txt",
+          "size": 30588
+        },
+        {
+          "path": "tests/module58/file-00158.txt",
+          "size": 31572
+        },
+        {
+          "path": "tests/module62/file-00062.txt",
+          "size": 5385
+        },
+        {
+          "path": "tests/module62/file-00162.txt",
+          "size": 32159
+        },
+        {
+          "path": "tests/module66/file-00066.txt",
+          "size": 15228
+        },
+        {
+          "path": "tests/module66/file-00166.txt",
+          "size": 24021
+        },
+        {
+          "path": "tests/module70/file-00070.txt",
+          "size": 18731
+        },
+        {
+          "path": "tests/module70/file-00170.txt",
+          "size": 25254
+        },
+        {
+          "path": "tests/module74/file-00074.txt",
+          "size": 37538
+        },
+        {
+          "path": "tests/module74/file-00174.txt",
+          "size": 33923
+        },
+        {
+          "path": "tests/module78/file-00078.txt",
+          "size": 27018
+        },
+        {
+          "path": "tests/module78/file-00178.txt",
+          "size": 21126
+        },
+        {
+          "path": "tests/module82/file-00082.txt",
+          "size": 27744
+        },
+        {
+          "path": "tests/module82/file-00182.txt",
+          "size": 32157
+        },
+        {
+          "path": "tests/module86/file-00086.txt",
+          "size": 31006
+        },
+        {
+          "path": "tests/module86/file-00186.txt",
+          "size": 40836
+        },
+        {
+          "path": "tests/module90/file-00090.txt",
+          "size": 30850
+        },
+        {
+          "path": "tests/module90/file-00190.txt",
+          "size": 28608
+        },
+        {
+          "path": "tests/module94/file-00094.txt",
+          "size": 13485
+        },
+        {
+          "path": "tests/module94/file-00194.txt",
+          "size": 40144
+        },
+        {
+          "path": "tests/module98/file-00098.txt",
+          "size": 22244
+        },
+        {
+          "path": "tests/module98/file-00198.txt",
+          "size": 37079
+        }
+      ],
+      "bytes": 54416065,
+      "dirs": 105
+    },
+    "build": {
+      "ID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+      "Stats": {
+        "files": 201,
+        "dirs": 106,
+        "symlinks": 0,
+        "bytes": 54416065,
+        "chunks": 248,
+        "chunkBytes": 54416065
+      },
+      "NewObjects": 555,
+      "NewBytes": 54500274,
+      "ReusedObjects": 0,
+      "ReusedBytes": 0,
+      "MetaBytes": 84209,
+      "Duration": 490256180
+    },
+    "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+    "traces": [
+      {
+        "kind": "T1",
+        "session": 1,
+        "path": "/workspace/bench-final2/wsvfs-bench-1707431157/w2/traces/T1/t1-s1.jsonl",
+        "ops": 14,
+        "files": 8,
+        "bytes": 32768
+      },
+      {
+        "kind": "T2",
+        "session": 1,
+        "path": "/workspace/bench-final2/wsvfs-bench-1707431157/w2/traces/T2/t2-s1.jsonl",
+        "ops": 1069,
+        "files": 302,
+        "bytes": 54416065
+      },
+      {
+        "kind": "T3",
+        "session": 1,
+        "path": "/workspace/bench-final2/wsvfs-bench-1707431157/w2/traces/T3/t3-s1.jsonl",
+        "ops": 203,
+        "files": 200,
+        "bytes": 1522937
+      },
+      {
+        "kind": "T3",
+        "session": 2,
+        "path": "/workspace/bench-final2/wsvfs-bench-1707431157/w2/traces/T3/t3-s2.jsonl",
+        "ops": 203,
+        "files": 201,
+        "bytes": 1522937,
+        "overlap": 0.995
+      },
+      {
+        "kind": "T3",
+        "session": 3,
+        "path": "/workspace/bench-final2/wsvfs-bench-1707431157/w2/traces/T3/t3-s3.jsonl",
+        "ops": 203,
+        "files": 200,
+        "bytes": 1522937,
+        "overlap": 0.995
+      },
+      {
+        "kind": "T3",
+        "session": 4,
+        "path": "/workspace/bench-final2/wsvfs-bench-1707431157/w2/traces/T3/t3-s4.jsonl",
+        "ops": 203,
+        "files": 200,
+        "bytes": 1524497,
+        "overlap": 0.995
+      },
+      {
+        "kind": "T3",
+        "session": 5,
+        "path": "/workspace/bench-final2/wsvfs-bench-1707431157/w2/traces/T3/t3-s5.jsonl",
+        "ops": 203,
+        "files": 200,
+        "bytes": 1528893,
+        "overlap": 0.995
+      }
+    ],
+    "environment": {
+      "cacheBytes": "536870912",
+      "cpus": "5",
+      "goVersion": "go1.27.4",
+      "goarch": "amd64",
+      "gomaxprocs": "4",
+      "goos": "linux",
+      "memoryBytes": "268435456"
+    },
+    "commands": [
+      "/workspace/bin/sandbox-workspace-vfs bench --work /workspace/bench-final2 --workload all --trace all --repeats 3"
+    ],
+    "notes": [
+      "A restores the whole snapshot before its first read, so its first-read latency includes the restore.",
+      "Disk peak samples the cache and spool every 100 ms; for A it is the size of the restored tree.",
+      "T3 sessions 1-3 of C are learning sessions and are excluded from the summary.",
+      "C on T1 and T2 starts from one unmeasured warm-up session with a separate cache, so the model effect is not mixed with cache reuse.",
+      "Cache quotas and budgets are per variant and repetition; the store and the source tree are shared."
+    ]
+  },
+  "rows": [
+    {
+      "variant": "A",
+      "trace": "T1",
+      "session": 1,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 444551,
+        "min": 403804,
+        "max": 460102,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 445,
+        "min": 404,
+        "max": 460,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "A",
+      "trace": "T2",
+      "session": 1,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 448463,
+        "min": 426167,
+        "max": 455315,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 499,
+        "min": 468,
+        "max": 502,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "A",
+      "trace": "T3",
+      "session": 1,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 446109,
+        "min": 444011,
+        "max": 472583,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 462,
+        "min": 461,
+        "max": 490,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "A",
+      "trace": "T3",
+      "session": 2,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 429908,
+        "min": 402021,
+        "max": 455188,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 445,
+        "min": 417,
+        "max": 471,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "A",
+      "trace": "T3",
+      "session": 3,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 398051,
+        "min": 381939,
+        "max": 425196,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 411,
+        "min": 399,
+        "max": 441,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "A",
+      "trace": "T3",
+      "session": 4,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 440366,
+        "min": 428390,
+        "max": 461122,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 456,
+        "min": 442,
+        "max": 478,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "A",
+      "trace": "T3",
+      "session": 5,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 478116,
+        "min": 421461,
+        "max": 483920,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 493,
+        "min": 446,
+        "max": 500,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 54416065,
+        "min": 54416065,
+        "max": 54416065,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "B",
+      "trace": "T1",
+      "session": 1,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 6153,
+        "min": 5544,
+        "max": 7570,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 120,
+        "min": 117,
+        "max": 129,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 1222545,
+        "min": 1222545,
+        "max": 1222545,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 1222545,
+        "min": 1222545,
+        "max": 1222545,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "B",
+      "trace": "T2",
+      "session": 1,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 5818,
+        "min": 5665,
+        "max": 9066,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 661,
+        "min": 655,
+        "max": 702,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 54500274,
+        "min": 54500274,
+        "max": 54500274,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 54500274,
+        "min": 54500274,
+        "max": 54500274,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0.743801652892562,
+        "min": 0.743801652892562,
+        "max": 0.743801652892562,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "B",
+      "trace": "T3",
+      "session": 1,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 5478,
+        "min": 5227,
+        "max": 6135,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 477,
+        "min": 431,
+        "max": 494,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 6226849,
+        "min": 6226849,
+        "max": 6226849,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 6226849,
+        "min": 6226849,
+        "max": 6226849,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0.009852216748768473,
+        "min": 0.009852216748768473,
+        "max": 0.009852216748768473,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "B",
+      "trace": "T3",
+      "session": 2,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 2021,
+        "min": 1833,
+        "max": 3516,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 167,
+        "min": 167,
+        "max": 178,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 38929,
+        "min": 38929,
+        "max": 38929,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 6265778,
+        "min": 6265778,
+        "max": 6265778,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0.9950738916256158,
+        "min": 0.9950738916256158,
+        "max": 0.9950738916256158,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "B",
+      "trace": "T3",
+      "session": 3,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 2005,
+        "min": 1969,
+        "max": 2156,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 165,
+        "min": 154,
+        "max": 169,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 1048576,
+        "min": 1048576,
+        "max": 1048576,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 7314354,
+        "min": 7314354,
+        "max": 7314354,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0.9950738916256158,
+        "min": 0.9950738916256158,
+        "max": 0.9950738916256158,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "B",
+      "trace": "T3",
+      "session": 4,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 1987,
+        "min": 1954,
+        "max": 3095,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 161,
+        "min": 153,
+        "max": 176,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 1048576,
+        "min": 1048576,
+        "max": 1048576,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 8362930,
+        "min": 8362930,
+        "max": 8362930,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0.9950738916256158,
+        "min": 0.9950738916256158,
+        "max": 0.9950738916256158,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "B",
+      "trace": "T3",
+      "session": 5,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 2164,
+        "min": 2011,
+        "max": 3314,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 169,
+        "min": 163,
+        "max": 183,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 1048576,
+        "min": 1048576,
+        "max": 1048576,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 9411506,
+        "min": 9411506,
+        "max": 9411506,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0.9950738916256158,
+        "min": 0.9950738916256158,
+        "max": 0.9950738916256158,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "C",
+      "trace": "T1",
+      "session": 1,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 7014,
+        "min": 5806,
+        "max": 20031,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 123,
+        "min": 113,
+        "max": 135,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 1222545,
+        "min": 1222545,
+        "max": 1222545,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 1222545,
+        "min": 1222545,
+        "max": 1222545,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0.875,
+        "min": 0.875,
+        "max": 0.875,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 115140,
+        "min": 115140,
+        "max": 115140,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "C",
+      "trace": "T2",
+      "session": 1,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 7923,
+        "min": 7320,
+        "max": 8716,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 643,
+        "min": 586,
+        "max": 737,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 54500274,
+        "min": 54500274,
+        "max": 54500274,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 54500274,
+        "min": 54500274,
+        "max": 54500274,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0.8109504132231405,
+        "min": 0.8099173553719008,
+        "max": 0.8109504132231405,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 1235009,
+        "min": 1204379,
+        "max": 1236536,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "C",
+      "trace": "T3",
+      "session": 4,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 5112,
+        "min": 3343,
+        "max": 5511,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 179,
+        "min": 157,
+        "max": 204,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 1048576,
+        "min": 1048576,
+        "max": 1048576,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 8362930,
+        "min": 8362930,
+        "max": 8362930,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0.9950738916256158,
+        "min": 0.9950738916256158,
+        "max": 0.9950738916256158,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 1204200,
+        "min": 1204200,
+        "max": 1218730,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 3
+      },
+      "readErrors": 0
+    },
+    {
+      "variant": "C",
+      "trace": "T3",
+      "session": 5,
+      "reps": 3,
+      "firstReadUs": {
+        "median": 3625,
+        "min": 3140,
+        "max": 5781,
+        "n": 3
+      },
+      "sessionMs": {
+        "median": 154,
+        "min": 154,
+        "max": 157,
+        "n": 3
+      },
+      "bytesFetched": {
+        "median": 1048576,
+        "min": 1048576,
+        "max": 1048576,
+        "n": 3
+      },
+      "diskPeakBytes": {
+        "median": 9411506,
+        "min": 9411506,
+        "max": 9411506,
+        "n": 3
+      },
+      "hitRatio": {
+        "median": 0.9950738916256158,
+        "min": 0.9950738916256158,
+        "max": 0.9950738916256158,
+        "n": 3
+      },
+      "prefetchBytes": {
+        "median": 1216432,
+        "min": 1204200,
+        "max": 1227716,
+        "n": 3
+      },
+      "prefetchWasted": {
+        "median": 2236,
+        "min": 2236,
+        "max": 2236,
+        "n": 3
+      },
+      "readErrors": 0
+    }
+  ],
+  "sessions": [
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T1",
+      "session": 1,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-A-r1-s1",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 8,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 32768,
+        "bytesFetched": 54416065,
+        "firstReadUs": 460102,
+        "sessionMs": 460,
+        "activeMs": 460,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 457,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 14
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T2",
+      "session": 1,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-A-r1-s1",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 968,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 54416065,
+        "bytesFetched": 54416065,
+        "firstReadUs": 455315,
+        "sessionMs": 499,
+        "activeMs": 499,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 435,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 1069
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 1,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-A-r1-s1",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1522937,
+        "bytesFetched": 54416065,
+        "firstReadUs": 472583,
+        "sessionMs": 490,
+        "activeMs": 490,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 466,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 2,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-A-r1-s2",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1522937,
+        "bytesFetched": 54416065,
+        "firstReadUs": 455188,
+        "sessionMs": 471,
+        "activeMs": 471,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 450,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 3,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-A-r1-s3",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1522937,
+        "bytesFetched": 54416065,
+        "firstReadUs": 381939,
+        "sessionMs": 399,
+        "activeMs": 399,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 376,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 4,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-A-r1-s4",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1524497,
+        "bytesFetched": 54416065,
+        "firstReadUs": 461122,
+        "sessionMs": 478,
+        "activeMs": 478,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 458,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 5,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-A-r1-s5",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1528893,
+        "bytesFetched": 54416065,
+        "firstReadUs": 421461,
+        "sessionMs": 446,
+        "activeMs": 446,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 418,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T1",
+      "session": 1,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-B-r1-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 22,
+        "reads": 8,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 32768,
+        "bytesFetched": 1222545,
+        "firstReadUs": 5544,
+        "sessionMs": 117,
+        "activeMs": 15,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 1222545
+      },
+      "diskPeakBytes": 1222545,
+      "cacheBytes": 1222545,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 14
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T2",
+      "session": 1,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-B-r1-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 1270,
+        "reads": 968,
+        "hits": 720,
+        "hitRatio": 0.743801652892562,
+        "bytesRequested": 54416065,
+        "bytesFetched": 54500274,
+        "firstReadUs": 5818,
+        "sessionMs": 661,
+        "activeMs": 519,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 54500274
+      },
+      "diskPeakBytes": 54500274,
+      "cacheBytes": 54500274,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 1069
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 1,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-B-r1-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 403,
+        "reads": 203,
+        "hits": 2,
+        "hitRatio": 0.009852216748768473,
+        "bytesRequested": 1522937,
+        "bytesFetched": 6226849,
+        "firstReadUs": 6135,
+        "sessionMs": 477,
+        "activeMs": 322,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 6226849
+      },
+      "diskPeakBytes": 6226849,
+      "cacheBytes": 6226849,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 2,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-B-r1-s2",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 404,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1522937,
+        "bytesFetched": 38929,
+        "firstReadUs": 3516,
+        "sessionMs": 178,
+        "activeMs": 59,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 6265778
+      },
+      "diskPeakBytes": 6265778,
+      "cacheBytes": 6265778,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 3,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-B-r1-s3",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1522937,
+        "bytesFetched": 1048576,
+        "firstReadUs": 2156,
+        "sessionMs": 154,
+        "activeMs": 62,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 7314354
+      },
+      "diskPeakBytes": 7314354,
+      "cacheBytes": 7314354,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 4,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-B-r1-s4",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1524497,
+        "bytesFetched": 1048576,
+        "firstReadUs": 1987,
+        "sessionMs": 161,
+        "activeMs": 62,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 8362930
+      },
+      "diskPeakBytes": 8362930,
+      "cacheBytes": 8362930,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 5,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-B-r1-s5",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1528893,
+        "bytesFetched": 1048576,
+        "firstReadUs": 2011,
+        "sessionMs": 163,
+        "activeMs": 59,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 9411506
+      },
+      "diskPeakBytes": 9411506,
+      "cacheBytes": 9411506,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "C",
+      "workload": "W2",
+      "traceKind": "T1",
+      "session": 1,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-C-r1-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "auto",
+        "ops": 22,
+        "reads": 8,
+        "hits": 7,
+        "hitRatio": 0.875,
+        "bytesRequested": 32768,
+        "bytesFetched": 1222545,
+        "firstReadUs": 20031,
+        "sessionMs": 135,
+        "activeMs": 20,
+        "recordsDropped": 0,
+        "modelSessions": 3,
+        "modelCorrupt": false,
+        "planFiles": 7,
+        "planBytes": 115140,
+        "prefetchFiles": 7,
+        "prefetchBytes": 115140,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 1222545
+      },
+      "diskPeakBytes": 1222545,
+      "cacheBytes": 1222545,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 14
+    },
+    {
+      "variant": "C",
+      "workload": "W2",
+      "traceKind": "T2",
+      "session": 1,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-C-r1-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "auto",
+        "ops": 1270,
+        "reads": 968,
+        "hits": 785,
+        "hitRatio": 0.8109504132231405,
+        "bytesRequested": 54416065,
+        "bytesFetched": 54500274,
+        "firstReadUs": 8716,
+        "sessionMs": 737,
+        "activeMs": 515,
+        "recordsDropped": 0,
+        "modelSessions": 3,
+        "modelCorrupt": false,
+        "planFiles": 200,
+        "planBytes": 4084417,
+        "prefetchFiles": 65,
+        "prefetchBytes": 1235009,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 135,
+        "diskPeakBytes": 54500274
+      },
+      "diskPeakBytes": 54500274,
+      "cacheBytes": 54500274,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 1069
+    },
+    {
+      "variant": "C",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 4,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-C-r1-s4",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "auto",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1524497,
+        "bytesFetched": 1048576,
+        "firstReadUs": 5112,
+        "sessionMs": 204,
+        "activeMs": 69,
+        "recordsDropped": 0,
+        "modelSessions": 4,
+        "modelCorrupt": false,
+        "planFiles": 199,
+        "planBytes": 4057135,
+        "prefetchFiles": 64,
+        "prefetchBytes": 1204200,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 135,
+        "diskPeakBytes": 8362930
+      },
+      "diskPeakBytes": 8362930,
+      "cacheBytes": 8362930,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "C",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 5,
+      "rep": 1,
+      "metrics": {
+        "sessionID": "W2-C-r1-s5",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "auto",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1528893,
+        "bytesFetched": 1048576,
+        "firstReadUs": 3140,
+        "sessionMs": 154,
+        "activeMs": 48,
+        "recordsDropped": 0,
+        "modelSessions": 5,
+        "modelCorrupt": false,
+        "planFiles": 200,
+        "planBytes": 4084417,
+        "prefetchFiles": 64,
+        "prefetchBytes": 1204200,
+        "prefetchWasted": 2236,
+        "prefetchFailed": 0,
+        "prefetchDropped": 136,
+        "diskPeakBytes": 9411506
+      },
+      "diskPeakBytes": 9411506,
+      "cacheBytes": 9411506,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "C",
+      "workload": "W2",
+      "traceKind": "T1",
+      "session": 1,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-C-r2-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "auto",
+        "ops": 22,
+        "reads": 8,
+        "hits": 7,
+        "hitRatio": 0.875,
+        "bytesRequested": 32768,
+        "bytesFetched": 1222545,
+        "firstReadUs": 7014,
+        "sessionMs": 113,
+        "activeMs": 8,
+        "recordsDropped": 0,
+        "modelSessions": 3,
+        "modelCorrupt": false,
+        "planFiles": 7,
+        "planBytes": 115140,
+        "prefetchFiles": 7,
+        "prefetchBytes": 115140,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 1222545
+      },
+      "diskPeakBytes": 1222545,
+      "cacheBytes": 1222545,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 14
+    },
+    {
+      "variant": "C",
+      "workload": "W2",
+      "traceKind": "T2",
+      "session": 1,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-C-r2-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "auto",
+        "ops": 1270,
+        "reads": 968,
+        "hits": 785,
+        "hitRatio": 0.8109504132231405,
+        "bytesRequested": 54416065,
+        "bytesFetched": 54500274,
+        "firstReadUs": 7320,
+        "sessionMs": 586,
+        "activeMs": 431,
+        "recordsDropped": 0,
+        "modelSessions": 3,
+        "modelCorrupt": false,
+        "planFiles": 200,
+        "planBytes": 4084417,
+        "prefetchFiles": 65,
+        "prefetchBytes": 1236536,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 135,
+        "diskPeakBytes": 54500274
+      },
+      "diskPeakBytes": 54500274,
+      "cacheBytes": 54500274,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 1069
+    },
+    {
+      "variant": "C",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 4,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-C-r2-s4",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "auto",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1524497,
+        "bytesFetched": 1048576,
+        "firstReadUs": 5511,
+        "sessionMs": 179,
+        "activeMs": 64,
+        "recordsDropped": 0,
+        "modelSessions": 4,
+        "modelCorrupt": false,
+        "planFiles": 199,
+        "planBytes": 4057135,
+        "prefetchFiles": 65,
+        "prefetchBytes": 1218730,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 134,
+        "diskPeakBytes": 8362930
+      },
+      "diskPeakBytes": 8362930,
+      "cacheBytes": 8362930,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "C",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 5,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-C-r2-s5",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "auto",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1528893,
+        "bytesFetched": 1048576,
+        "firstReadUs": 3625,
+        "sessionMs": 154,
+        "activeMs": 48,
+        "recordsDropped": 0,
+        "modelSessions": 5,
+        "modelCorrupt": false,
+        "planFiles": 200,
+        "planBytes": 4084417,
+        "prefetchFiles": 65,
+        "prefetchBytes": 1216432,
+        "prefetchWasted": 2236,
+        "prefetchFailed": 0,
+        "prefetchDropped": 135,
+        "diskPeakBytes": 9411506
+      },
+      "diskPeakBytes": 9411506,
+      "cacheBytes": 9411506,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T1",
+      "session": 1,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-B-r2-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 22,
+        "reads": 8,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 32768,
+        "bytesFetched": 1222545,
+        "firstReadUs": 7570,
+        "sessionMs": 120,
+        "activeMs": 18,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 1222545
+      },
+      "diskPeakBytes": 1222545,
+      "cacheBytes": 1222545,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 14
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T2",
+      "session": 1,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-B-r2-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 1270,
+        "reads": 968,
+        "hits": 720,
+        "hitRatio": 0.743801652892562,
+        "bytesRequested": 54416065,
+        "bytesFetched": 54500274,
+        "firstReadUs": 5665,
+        "sessionMs": 655,
+        "activeMs": 506,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 54500274
+      },
+      "diskPeakBytes": 54500274,
+      "cacheBytes": 54500274,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 1069
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 1,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-B-r2-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 403,
+        "reads": 203,
+        "hits": 2,
+        "hitRatio": 0.009852216748768473,
+        "bytesRequested": 1522937,
+        "bytesFetched": 6226849,
+        "firstReadUs": 5227,
+        "sessionMs": 431,
+        "activeMs": 295,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 6226849
+      },
+      "diskPeakBytes": 6226849,
+      "cacheBytes": 6226849,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 2,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-B-r2-s2",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 404,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1522937,
+        "bytesFetched": 38929,
+        "firstReadUs": 1833,
+        "sessionMs": 167,
+        "activeMs": 63,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 6265778
+      },
+      "diskPeakBytes": 6265778,
+      "cacheBytes": 6265778,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 3,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-B-r2-s3",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1522937,
+        "bytesFetched": 1048576,
+        "firstReadUs": 2005,
+        "sessionMs": 169,
+        "activeMs": 57,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 7314354
+      },
+      "diskPeakBytes": 7314354,
+      "cacheBytes": 7314354,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 4,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-B-r2-s4",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1524497,
+        "bytesFetched": 1048576,
+        "firstReadUs": 1954,
+        "sessionMs": 176,
+        "activeMs": 65,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 8362930
+      },
+      "diskPeakBytes": 8362930,
+      "cacheBytes": 8362930,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 5,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-B-r2-s5",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1528893,
+        "bytesFetched": 1048576,
+        "firstReadUs": 2164,
+        "sessionMs": 169,
+        "activeMs": 66,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 9411506
+      },
+      "diskPeakBytes": 9411506,
+      "cacheBytes": 9411506,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T1",
+      "session": 1,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-A-r2-s1",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 8,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 32768,
+        "bytesFetched": 54416065,
+        "firstReadUs": 444551,
+        "sessionMs": 445,
+        "activeMs": 445,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 441,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 14
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T2",
+      "session": 1,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-A-r2-s1",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 968,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 54416065,
+        "bytesFetched": 54416065,
+        "firstReadUs": 448463,
+        "sessionMs": 502,
+        "activeMs": 502,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 432,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 1069
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 1,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-A-r2-s1",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1522937,
+        "bytesFetched": 54416065,
+        "firstReadUs": 444011,
+        "sessionMs": 461,
+        "activeMs": 461,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 440,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 2,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-A-r2-s2",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1522937,
+        "bytesFetched": 54416065,
+        "firstReadUs": 429908,
+        "sessionMs": 445,
+        "activeMs": 445,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 425,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 3,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-A-r2-s3",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1522937,
+        "bytesFetched": 54416065,
+        "firstReadUs": 425196,
+        "sessionMs": 441,
+        "activeMs": 441,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 421,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 4,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-A-r2-s4",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1524497,
+        "bytesFetched": 54416065,
+        "firstReadUs": 440366,
+        "sessionMs": 456,
+        "activeMs": 456,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 437,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 5,
+      "rep": 2,
+      "metrics": {
+        "sessionID": "W2-A-r2-s5",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1528893,
+        "bytesFetched": 54416065,
+        "firstReadUs": 483920,
+        "sessionMs": 500,
+        "activeMs": 500,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 481,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T1",
+      "session": 1,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-A-r3-s1",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 8,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 32768,
+        "bytesFetched": 54416065,
+        "firstReadUs": 403804,
+        "sessionMs": 404,
+        "activeMs": 404,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 400,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 14
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T2",
+      "session": 1,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-A-r3-s1",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 968,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 54416065,
+        "bytesFetched": 54416065,
+        "firstReadUs": 426167,
+        "sessionMs": 468,
+        "activeMs": 468,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 408,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 1069
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 1,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-A-r3-s1",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1522937,
+        "bytesFetched": 54416065,
+        "firstReadUs": 446109,
+        "sessionMs": 462,
+        "activeMs": 462,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 443,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 2,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-A-r3-s2",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1522937,
+        "bytesFetched": 54416065,
+        "firstReadUs": 402021,
+        "sessionMs": 417,
+        "activeMs": 417,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 397,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 3,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-A-r3-s3",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1522937,
+        "bytesFetched": 54416065,
+        "firstReadUs": 398051,
+        "sessionMs": 411,
+        "activeMs": 411,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 395,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 4,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-A-r3-s4",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1524497,
+        "bytesFetched": 54416065,
+        "firstReadUs": 428390,
+        "sessionMs": 442,
+        "activeMs": 442,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 425,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "A",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 5,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-A-r3-s5",
+        "workspaceID": "",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "full",
+        "ops": 0,
+        "reads": 203,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 1528893,
+        "bytesFetched": 54416065,
+        "firstReadUs": 478116,
+        "sessionMs": 493,
+        "activeMs": 493,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 0
+      },
+      "diskPeakBytes": 54416065,
+      "cacheBytes": 0,
+      "spoolBytes": 54416065,
+      "restoreMs": 473,
+      "readErrors": 0,
+      "restoreBytes": 54416065,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T1",
+      "session": 1,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-B-r3-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 22,
+        "reads": 8,
+        "hits": 0,
+        "hitRatio": 0,
+        "bytesRequested": 32768,
+        "bytesFetched": 1222545,
+        "firstReadUs": 6153,
+        "sessionMs": 129,
+        "activeMs": 27,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 1222545
+      },
+      "diskPeakBytes": 1222545,
+      "cacheBytes": 1222545,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 14
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T2",
+      "session": 1,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-B-r3-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 1270,
+        "reads": 968,
+        "hits": 720,
+        "hitRatio": 0.743801652892562,
+        "bytesRequested": 54416065,
+        "bytesFetched": 54500274,
+        "firstReadUs": 9066,
+        "sessionMs": 702,
+        "activeMs": 565,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 54500274
+      },
+      "diskPeakBytes": 54500274,
+      "cacheBytes": 54500274,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 1069
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 1,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-B-r3-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 403,
+        "reads": 203,
+        "hits": 2,
+        "hitRatio": 0.009852216748768473,
+        "bytesRequested": 1522937,
+        "bytesFetched": 6226849,
+        "firstReadUs": 5478,
+        "sessionMs": 494,
+        "activeMs": 310,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 6226849
+      },
+      "diskPeakBytes": 6226849,
+      "cacheBytes": 6226849,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 2,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-B-r3-s2",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 404,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1522937,
+        "bytesFetched": 38929,
+        "firstReadUs": 2021,
+        "sessionMs": 167,
+        "activeMs": 58,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 6265778
+      },
+      "diskPeakBytes": 6265778,
+      "cacheBytes": 6265778,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 3,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-B-r3-s3",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1522937,
+        "bytesFetched": 1048576,
+        "firstReadUs": 1969,
+        "sessionMs": 165,
+        "activeMs": 72,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 7314354
+      },
+      "diskPeakBytes": 7314354,
+      "cacheBytes": 7314354,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 4,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-B-r3-s4",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1524497,
+        "bytesFetched": 1048576,
+        "firstReadUs": 3095,
+        "sessionMs": 153,
+        "activeMs": 58,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 8362930
+      },
+      "diskPeakBytes": 8362930,
+      "cacheBytes": 8362930,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "B",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 5,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-B-r3-s5",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "off",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1528893,
+        "bytesFetched": 1048576,
+        "firstReadUs": 3314,
+        "sessionMs": 183,
+        "activeMs": 61,
+        "recordsDropped": 0,
+        "modelSessions": 0,
+        "modelCorrupt": false,
+        "planFiles": 0,
+        "planBytes": 0,
+        "prefetchFiles": 0,
+        "prefetchBytes": 0,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 9411506
+      },
+      "diskPeakBytes": 9411506,
+      "cacheBytes": 9411506,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "C",
+      "workload": "W2",
+      "traceKind": "T1",
+      "session": 1,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-C-r3-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "auto",
+        "ops": 22,
+        "reads": 8,
+        "hits": 7,
+        "hitRatio": 0.875,
+        "bytesRequested": 32768,
+        "bytesFetched": 1222545,
+        "firstReadUs": 5806,
+        "sessionMs": 123,
+        "activeMs": 7,
+        "recordsDropped": 0,
+        "modelSessions": 3,
+        "modelCorrupt": false,
+        "planFiles": 7,
+        "planBytes": 115140,
+        "prefetchFiles": 7,
+        "prefetchBytes": 115140,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 0,
+        "diskPeakBytes": 1222545
+      },
+      "diskPeakBytes": 1222545,
+      "cacheBytes": 1222545,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 14
+    },
+    {
+      "variant": "C",
+      "workload": "W2",
+      "traceKind": "T2",
+      "session": 1,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-C-r3-s1",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "auto",
+        "ops": 1270,
+        "reads": 968,
+        "hits": 784,
+        "hitRatio": 0.8099173553719008,
+        "bytesRequested": 54416065,
+        "bytesFetched": 54500274,
+        "firstReadUs": 7923,
+        "sessionMs": 643,
+        "activeMs": 499,
+        "recordsDropped": 0,
+        "modelSessions": 3,
+        "modelCorrupt": false,
+        "planFiles": 200,
+        "planBytes": 4084417,
+        "prefetchFiles": 64,
+        "prefetchBytes": 1204379,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 136,
+        "diskPeakBytes": 54500274
+      },
+      "diskPeakBytes": 54500274,
+      "cacheBytes": 54500274,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 1069
+    },
+    {
+      "variant": "C",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 4,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-C-r3-s4",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "auto",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1524497,
+        "bytesFetched": 1048576,
+        "firstReadUs": 3343,
+        "sessionMs": 157,
+        "activeMs": 53,
+        "recordsDropped": 0,
+        "modelSessions": 4,
+        "modelCorrupt": false,
+        "planFiles": 199,
+        "planBytes": 4057135,
+        "prefetchFiles": 64,
+        "prefetchBytes": 1204200,
+        "prefetchWasted": 0,
+        "prefetchFailed": 0,
+        "prefetchDropped": 135,
+        "diskPeakBytes": 8362930
+      },
+      "diskPeakBytes": 8362930,
+      "cacheBytes": 8362930,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    },
+    {
+      "variant": "C",
+      "workload": "W2",
+      "traceKind": "T3",
+      "session": 5,
+      "rep": 3,
+      "metrics": {
+        "sessionID": "W2-C-r3-s5",
+        "workspaceID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "snapshotID": "6ebee7ff7e15c55cf715239d9dedd27c47bfcd015a74f854181b8dd793799b20",
+        "mode": "auto",
+        "ops": 403,
+        "reads": 203,
+        "hits": 202,
+        "hitRatio": 0.9950738916256158,
+        "bytesRequested": 1528893,
+        "bytesFetched": 1048576,
+        "firstReadUs": 5781,
+        "sessionMs": 157,
+        "activeMs": 54,
+        "recordsDropped": 0,
+        "modelSessions": 5,
+        "modelCorrupt": false,
+        "planFiles": 200,
+        "planBytes": 4084417,
+        "prefetchFiles": 65,
+        "prefetchBytes": 1227716,
+        "prefetchWasted": 2236,
+        "prefetchFailed": 0,
+        "prefetchDropped": 135,
+        "diskPeakBytes": 9411506
+      },
+      "diskPeakBytes": 9411506,
+      "cacheBytes": 9411506,
+      "spoolBytes": 0,
+      "restoreMs": 0,
+      "readErrors": 0,
+      "restoreBytes": 0,
+      "traceOps": 203
+    }
+  ]
+}
