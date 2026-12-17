@@ -251,3 +251,70 @@ func TestFileConcurrentReads(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWriteOnReadOnlyMountIsRefused(t *testing.T) {
+	provider := newFakeProvider()
+	adapter, err := New(Config{Provider: provider, ReadOnly: true})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	handle, err := provider.Open(context.Background(), "a.txt", os.O_RDWR, 0)
+	if err != nil {
+		t.Fatalf("mock open: %v", err)
+	}
+	file := &File{state: adapter.state, handle: handle, writable: true}
+	if _, e := file.Write(context.Background(), []byte("x"), 0); e != syscall.EROFS {
+		t.Fatalf("write on a read-only mount = %v, want EROFS", e)
+	}
+	in := &fuse.SetAttrIn{}
+	in.Valid = fuse.FATTR_SIZE
+	in.Size = 1
+	var out fuse.AttrOut
+	if e := file.Setattr(context.Background(), in, &out); e != syscall.EROFS {
+		t.Fatalf("truncate on a read-only mount = %v, want EROFS", e)
+	}
+}
+
+// TestAppendIsSerializedAcrossHandles checks that two O_APPEND handles of one
+// mount cannot both read the same size and overwrite each other. A per-handle
+// lock passes with one handle and loses writes with two.
+func TestAppendIsSerializedAcrossHandles(t *testing.T) {
+	provider := newFakeProvider()
+	adapter, err := New(Config{Provider: provider})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	openAppend := func() *File {
+		handle, plan, e := (&ops{state: adapter.state}).open(context.Background(), "a.txt", uint32(os.O_RDWR|os.O_APPEND), 0)
+		if e != 0 {
+			t.Fatalf("open: %v", e)
+		}
+		return &File{state: adapter.state, handle: handle, append: plan.append, writable: true}
+	}
+	first, second := openAppend(), openAppend()
+	defer func() { _ = first.Release(context.Background()) }()
+	defer func() { _ = second.Release(context.Background()) }()
+
+	const writes = 100
+	payload := []byte("0123456789abcdef")
+	var wg sync.WaitGroup
+	for _, file := range []*File{first, second} {
+		wg.Add(1)
+		go func(f *File) {
+			defer wg.Done()
+			for range writes {
+				if _, e := f.Write(context.Background(), payload, 0); e != 0 {
+					t.Errorf("append write = %v", e)
+					return
+				}
+			}
+		}(file)
+	}
+	wg.Wait()
+
+	entry, _ := provider.entry("a.txt")
+	want := len("hello world") + 2*writes*len(payload)
+	if len(entry.data) != want {
+		t.Fatalf("append result is %d bytes, want %d (lost writes)", len(entry.data), want)
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"context"
 	"io"
 	"os"
+	pathpkg "path"
 	"slices"
 	"strings"
 	"sync"
@@ -76,6 +77,16 @@ func (p *fakeProvider) attr(e *fakeEntry) vfs.Attr {
 func (p *fakeProvider) Stat(_ context.Context, path string) (vfs.Attr, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	e, err := p.resolveLocked(path, 8)
+	if err != nil {
+		return vfs.Attr{}, err
+	}
+	return p.attr(e), nil
+}
+
+func (p *fakeProvider) Lstat(_ context.Context, path string) (vfs.Attr, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	e, ok := p.entries[path]
 	if !ok {
 		return vfs.Attr{}, vfs.ErrNotFound
@@ -83,8 +94,38 @@ func (p *fakeProvider) Stat(_ context.Context, path string) (vfs.Attr, error) {
 	return p.attr(e), nil
 }
 
-func (p *fakeProvider) Lstat(ctx context.Context, path string) (vfs.Attr, error) {
-	return p.Stat(ctx, path)
+// resolveLocked follows a symlink the way core's Stat does, so a test cannot
+// pass by having Stat and Lstat behave alike.
+func (p *fakeProvider) resolveLocked(path string, hops int) (*fakeEntry, error) {
+	e, ok := p.entries[path]
+	if !ok {
+		return nil, vfs.ErrNotFound
+	}
+	if e.kind != vfs.KindSymlink {
+		return e, nil
+	}
+	if hops == 0 {
+		return nil, vfs.ErrSymlinkLoop
+	}
+	target := e.link
+	if !strings.HasPrefix(target, "/") {
+		target = slashJoin(slashDir(path), target)
+	}
+	return p.resolveLocked(strings.TrimPrefix(pathpkg.Clean(target), "/"), hops-1)
+}
+
+func slashDir(path string) string {
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		return path[:i]
+	}
+	return ""
+}
+
+func slashJoin(dir, name string) string {
+	if dir == "" {
+		return name
+	}
+	return dir + "/" + name
 }
 
 func (p *fakeProvider) ReadDir(_ context.Context, path string) ([]vfs.DirEntry, error) {

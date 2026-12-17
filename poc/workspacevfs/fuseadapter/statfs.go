@@ -38,7 +38,14 @@ type diskSpace struct {
 // that filesystem. Reporting the snapshot size as free space is the mistake
 // that makes an agent write 20 GB into a 2 GB volume.
 func (s *state) statfs(out *fuse.StatfsOut) syscall.Errno {
-	space, err := diskSpaceOf(s.spoolPath())
+	spool := s.cfg.SpoolDir
+	if spool == "" {
+		// Without a spool there is no writable filesystem to report. Falling
+		// back to the mountpoint would call statfs on this same FUSE mount and
+		// re-enter this function until the process runs out of threads.
+		return syscall.ENOSYS
+	}
+	space, err := diskSpaceOf(spool)
 	if err != nil {
 		return errno(err)
 	}
@@ -59,12 +66,4 @@ func (s *state) statfs(out *fuse.StatfsOut) syscall.Errno {
 	out.Ffree = space.Ffree
 	out.NameLen = 255
 	return 0
-}
-
-// spoolPath is the filesystem whose free space the mount can consume.
-func (s *state) spoolPath() string {
-	if s.cfg.SpoolDir != "" {
-		return s.cfg.SpoolDir
-	}
-	return s.cfg.Mountpoint
 }

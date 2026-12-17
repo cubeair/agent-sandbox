@@ -69,7 +69,8 @@ type CoreProvider struct {
 }
 
 // NewCoreProvider wraps fs. spoolDir must match the SpoolDir the volume was
-// opened with; an empty value makes statfs report no writable space.
+// opened with; an empty value makes statfs fail with ENOSYS rather than claim
+// free space the mount cannot provide.
 func NewCoreProvider(fs *vfs.FS, spoolDir string) *CoreProvider {
 	return &CoreProvider{FS: fs, SpoolDir: spoolDir}
 }

@@ -249,3 +249,61 @@ func TestNodeUnsupportedOperations(t *testing.T) {
 		t.Fatalf("Access = %v", e)
 	}
 }
+
+func TestLookupKeepsSymlinksUnresolved(t *testing.T) {
+	o, provider := newTestOps(t)
+	ctx := context.Background()
+	attr, e := o.lookup(ctx, "", "link")
+	if e != 0 {
+		t.Fatalf("lookup link = %v", e)
+	}
+	if attr.Kind != vfs.KindSymlink || attr.LinkTarget != "a.txt" {
+		t.Fatalf("lookup link = %+v, want the unresolved symlink", attr)
+	}
+	// The mock resolves links through Stat, so the assertion above fails if the
+	// adapter goes back to Stat for lookups.
+	resolved, err := provider.Stat(ctx, "link")
+	if err != nil || resolved.Kind != vfs.KindFile {
+		t.Fatalf("provider Stat did not resolve the link: %+v, %v", resolved, err)
+	}
+}
+
+func TestReadOnlyMountRejectsMutations(t *testing.T) {
+	provider := newFakeProvider()
+	adapter, err := New(Config{Provider: provider, ReadOnly: true})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	o := &ops{state: adapter.state}
+	ctx := context.Background()
+
+	if _, _, e := o.open(ctx, "a.txt", uint32(os.O_WRONLY), 0); e != syscall.EROFS {
+		t.Fatalf("open for write on a read-only mount = %v, want EROFS", e)
+	}
+	if _, _, _, e := o.create(ctx, "", "new.txt", uint32(os.O_WRONLY|os.O_CREATE), 0o644); e != syscall.EROFS {
+		t.Fatalf("create = %v, want EROFS", e)
+	}
+	if _, e := o.mkdir(ctx, "", "sub", 0o755); e != syscall.EROFS {
+		t.Fatalf("mkdir = %v, want EROFS", e)
+	}
+	if e := o.remove(ctx, "", "a.txt"); e != syscall.EROFS {
+		t.Fatalf("remove = %v, want EROFS", e)
+	}
+	if e := o.rename(ctx, "", "a.txt", "", "b.txt", 0); e != syscall.EROFS {
+		t.Fatalf("rename = %v, want EROFS", e)
+	}
+	if e := o.truncate(ctx, "a.txt", 0); e != syscall.EROFS {
+		t.Fatalf("truncate = %v, want EROFS", e)
+	}
+
+	// Reads still work.
+	handle, _, e := o.open(ctx, "a.txt", uint32(os.O_RDONLY), 0)
+	if e != 0 {
+		t.Fatalf("read-only open = %v", e)
+	}
+	defer handle.Close()
+	buf := make([]byte, 5)
+	if n, err := handle.ReadAt(buf, 0); err != nil || n != 5 || string(buf) != "hello" {
+		t.Fatalf("read through a read-only handle = %q, %v", buf[:n], err)
+	}
+}

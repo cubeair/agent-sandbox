@@ -44,6 +44,14 @@ func validName(name string) syscall.Errno {
 }
 
 // stat reports one path without following a symlink in its last component.
+// mutable reports whether this mount accepts changes.
+func (o *ops) mutable() syscall.Errno {
+	if o.state.cfg.ReadOnly {
+		return syscall.EROFS
+	}
+	return 0
+}
+
 func (o *ops) stat(ctx context.Context, path string) (vfs.Attr, syscall.Errno) {
 	attr, err := o.state.provider.Lstat(ctx, path)
 	if err != nil {
@@ -79,6 +87,11 @@ func (o *ops) open(ctx context.Context, path string, flags uint32, mode uint32) 
 		return nil, openPlan{}, syscall.EISDIR
 	}
 	plan := planOpen(flags, mode, attr, o.state.cfg)
+	if plan.writable {
+		if e := o.mutable(); e != 0 {
+			return nil, openPlan{}, e
+		}
+	}
 	handle, err := o.state.provider.Open(ctx, path, plan.coreFlag, plan.perm)
 	if err != nil {
 		return nil, openPlan{}, errno(err)
@@ -88,6 +101,9 @@ func (o *ops) open(ctx context.Context, path string, flags uint32, mode uint32) 
 
 // create creates a file below dir and opens it.
 func (o *ops) create(ctx context.Context, dir, name string, flags uint32, mode uint32) (Handle, vfs.Attr, openPlan, syscall.Errno) {
+	if e := o.mutable(); e != 0 {
+		return nil, vfs.Attr{}, openPlan{}, e
+	}
 	if e := validName(name); e != 0 {
 		return nil, vfs.Attr{}, openPlan{}, e
 	}
@@ -114,6 +130,9 @@ func (o *ops) create(ctx context.Context, dir, name string, flags uint32, mode u
 
 // mkdir creates a directory.
 func (o *ops) mkdir(ctx context.Context, dir, name string, mode uint32) (vfs.Attr, syscall.Errno) {
+	if e := o.mutable(); e != 0 {
+		return vfs.Attr{}, e
+	}
 	if e := validName(name); e != 0 {
 		return vfs.Attr{}, e
 	}
@@ -130,6 +149,9 @@ func (o *ops) mkdir(ctx context.Context, dir, name string, mode uint32) (vfs.Att
 
 // remove deletes a file, symlink, or empty directory.
 func (o *ops) remove(ctx context.Context, dir, name string) syscall.Errno {
+	if e := o.mutable(); e != 0 {
+		return e
+	}
 	if e := validName(name); e != 0 {
 		return e
 	}
@@ -144,6 +166,9 @@ func (o *ops) remove(ctx context.Context, dir, name string) syscall.Errno {
 // rename moves one entry. Flags are rejected rather than ignored: RENAME_EXCHANGE
 // and RENAME_NOREPLACE have no core equivalent.
 func (o *ops) rename(ctx context.Context, fromDir, name, toDir, newName string, flags uint32) syscall.Errno {
+	if e := o.mutable(); e != 0 {
+		return e
+	}
 	if flags != 0 {
 		return syscall.EINVAL
 	}
@@ -164,6 +189,9 @@ func (o *ops) rename(ctx context.Context, fromDir, name, toDir, newName string, 
 
 // truncate sets the size of a file.
 func (o *ops) truncate(ctx context.Context, path string, size int64) syscall.Errno {
+	if e := o.mutable(); e != 0 {
+		return e
+	}
 	if err := o.state.provider.Truncate(ctx, path, size); err != nil {
 		return errno(err)
 	}

@@ -19,12 +19,14 @@ package fuseadapter
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -43,6 +45,7 @@ import (
 // that namespace.
 func TestMountIntegration(t *testing.T) {
 	if os.Getenv("WSVFS_IN_USERNS") != "1" {
+		fmt.Fprintln(os.Stderr, "TestMountIntegration skipped: it needs /dev/fuse and a user namespace; run testdata/mount-integration.sh")
 		t.Skip("run testdata/mount-integration.sh, which starts this test inside unshare -Urm")
 	}
 
@@ -108,6 +111,7 @@ func TestMountIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		if !unmounted {
 			_ = adapter.Unmount()
+			_ = removeMountpoint(mountpoint)
 		}
 	})
 
@@ -167,6 +171,9 @@ func TestMountIntegration(t *testing.T) {
 	if err != nil && err != io.EOF {
 		t.Fatalf("read at %d: %v", off, err)
 	}
+	if windowN != len(window) {
+		t.Fatalf("window read at %d returned %d bytes, want %d", off, windowN, len(window))
+	}
 	if !bytes.Equal(window[:windowN], big[off:off+int64(windowN)]) {
 		t.Fatalf("read at %d returned wrong bytes", off)
 	}
@@ -187,10 +194,24 @@ func TestMountIntegration(t *testing.T) {
 	}
 	if _, mapErr := unix.Mmap(int(mapping.Fd()), 0, 4096, unix.PROT_READ, unix.MAP_SHARED); mapErr == nil {
 		t.Fatal("mmap of a DIRECT_IO file succeeded")
+	} else if !errors.Is(mapErr, syscall.ENODEV) {
+		t.Fatalf("mmap of a DIRECT_IO file = %v, want ENODEV", mapErr)
 	} else {
 		t.Logf("mmap of a DIRECT_IO file failed as intended: %v", mapErr)
 	}
 	mapping.Close()
+	// fallocate is not implemented; the call has to fail rather than silently do
+	// nothing. It needs a writable descriptor to get past the kernel's own check.
+	fallocateFile, err := os.OpenFile(filepath.Join(mountpoint, "nested", "big.bin"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatalf("open for fallocate: %v", err)
+	}
+	if err := unix.Fallocate(int(fallocateFile.Fd()), 0, 0, 4096); err == nil {
+		t.Fatal("fallocate succeeded")
+	} else {
+		t.Logf("fallocate: %v", err)
+	}
+	fallocateFile.Close()
 
 	// statfs reports the spool filesystem's free space.
 	var mountStat, spoolStat unix.Statfs_t
@@ -208,6 +229,9 @@ func TestMountIntegration(t *testing.T) {
 	}
 	if delta := int64(mountStat.Bavail) - int64(spoolStat.Bavail); delta > 1024 || delta < -1024 {
 		t.Fatalf("statfs bavail = %d, spool has %d", mountStat.Bavail, spoolStat.Bavail)
+	}
+	if delta := int64(mountStat.Bfree) - int64(spoolStat.Bfree); delta > 1024 || delta < -1024 {
+		t.Fatalf("statfs bfree = %d, spool has %d", mountStat.Bfree, spoolStat.Bfree)
 	}
 	if mountStat.Blocks <= spoolStat.Blocks {
 		t.Fatalf("statfs blocks = %d does not include the snapshot's logical size (spool %d)",
@@ -281,6 +305,10 @@ func TestMountIntegration(t *testing.T) {
 					errs <- fmt.Errorf("reader %d at %d: %w", reader, at, err)
 					return
 				}
+				if n != len(buf) {
+					errs <- fmt.Errorf("reader %d read %d bytes at %d, want %d", reader, n, at, len(buf))
+					return
+				}
 				if !bytes.Equal(buf[:n], big[at:at+int64(n)]) {
 					errs <- fmt.Errorf("reader %d read wrong bytes at %d", reader, at)
 					return
@@ -295,22 +323,84 @@ func TestMountIntegration(t *testing.T) {
 	}
 	file.Close()
 
+	// fstat on an unlinked but open file keeps working: the inode no longer
+	// resolves, so the adapter answers from the attributes it last saw.
+	orphan := filepath.Join(mountpoint, "orphan.txt")
+	writeFileSync(t, orphan, []byte("orphan-data"))
+	orphanFile, err := os.OpenFile(orphan, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatalf("open orphan: %v", err)
+	}
+	if err := os.Remove(orphan); err != nil {
+		t.Fatalf("unlink open file: %v", err)
+	}
+	if info, err := orphanFile.Stat(); err != nil || info.Size() != int64(len("orphan-data")) {
+		t.Fatalf("fstat after unlink = %+v, %v", info, err)
+	}
+	if _, err := orphanFile.WriteAt([]byte("Z"), int64(len("orphan-data"))); err != nil {
+		t.Fatalf("write through an unlinked handle: %v", err)
+	}
+	// The write lands even though the path is gone. The kernel may keep reporting
+	// the size it cached before the write, because writable handles use DIRECT_IO
+	// and no getattr is issued; read the bytes back instead of trusting fstat.
+	tail := make([]byte, 1)
+	if n, err := orphanFile.ReadAt(tail, int64(len("orphan-data"))); err != nil || n != 1 || tail[0] != 'Z' {
+		t.Fatalf("read back through an unlinked handle = %q, %v", tail, err)
+	}
+	if info, err := orphanFile.Stat(); err != nil {
+		t.Fatalf("fstat after writing an unlinked handle: %v", err)
+	} else {
+		t.Logf("fstat on an unlinked open file returned size %d (kernel may keep the pre-write size)", info.Size())
+	}
+	orphanFile.Close()
+
+	// A read-only mount refuses mutations in the adapter and in the kernel.
+	readOnlyMount := filepath.Join(work, "mnt-ro")
+	if err := os.Mkdir(readOnlyMount, 0o755); err != nil {
+		t.Fatalf("mkdir read-only mountpoint: %v", err)
+	}
+	roAdapter, err := New(Config{
+		Provider:    NewCoreProvider(volume, spool),
+		Mountpoint:  readOnlyMount,
+		SpoolDir:    spool,
+		DirectMount: true,
+		ReadOnly:    true,
+	})
+	if err != nil {
+		t.Fatalf("new read-only adapter: %v", err)
+	}
+	if err := roAdapter.Mount(ctx); err != nil {
+		t.Fatalf("mount read-only: %v", err)
+	}
+	roLine := mountLineFor(t, readOnlyMount)
+	if !strings.Contains(roLine, "fuse") || !strings.Contains(readRoOption(t, readOnlyMount), "ro") {
+		t.Fatalf("read-only mount line = %q", roLine)
+	}
+	if err := os.WriteFile(filepath.Join(readOnlyMount, "nope.txt"), []byte("x"), 0o644); !errors.Is(err, syscall.EROFS) {
+		t.Fatalf("write on a read-only mount = %v, want EROFS", err)
+	}
+	if err := os.Mkdir(filepath.Join(readOnlyMount, "nope"), 0o755); !errors.Is(err, syscall.EROFS) {
+		t.Fatalf("mkdir on a read-only mount = %v, want EROFS", err)
+	}
+	if content := readAll(t, filepath.Join(readOnlyMount, "small.txt")); !bytes.Equal(content, small) {
+		t.Fatalf("read on a read-only mount returned %q", content)
+	}
+	if err := roAdapter.Unmount(); err != nil {
+		t.Fatalf("unmount read-only: %v", err)
+	}
+	waitUnmounted(t, readOnlyMount)
+	if err := removeMountpoint(readOnlyMount); err != nil {
+		t.Fatalf("remove read-only mountpoint: %v", err)
+	}
+	t.Logf("read-only mount rejected writes and mkdir with EROFS and served reads")
+
 	// Unmount leaves no entry behind.
 	if err := adapter.Unmount(); err != nil {
 		t.Fatalf("unmount: %v", err)
 	}
 	unmounted = true
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if line := mountLineFor(t, mountpoint); line == "" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("still mounted after unmount: %s", mountLineFor(t, mountpoint))
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if err := os.Remove(mountpoint); err != nil {
+	waitUnmounted(t, mountpoint)
+	if err := removeMountpoint(mountpoint); err != nil {
 		t.Fatalf("remove mountpoint after unmount: %v", err)
 	}
 	t.Logf("concurrent reads: 8 goroutines x 50 rounds verified; unmount left no /proc/mounts entry")
@@ -364,6 +454,50 @@ func readDirNames(t *testing.T, dir string) map[string]bool {
 		names[entry.Name()] = true
 	}
 	return names
+}
+
+// removeMountpoint retries because the kernel releases a mount's references
+// asynchronously after unmount.
+func removeMountpoint(path string) error {
+	var err error
+	for range 50 {
+		if err = os.Remove(path); err == nil {
+			return nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return err
+}
+
+// readRoOption returns the option field of the /proc/mounts line for path.
+func readRoOption(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile("/proc/mounts")
+	if err != nil {
+		t.Fatalf("read /proc/mounts: %v", err)
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 4 && fields[1] == path {
+			return fields[3]
+		}
+	}
+	return ""
+}
+
+// waitUnmounted waits until path is gone from /proc/mounts.
+func waitUnmounted(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if mountLineFor(t, path) == "" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still mounted after unmount: %s", mountLineFor(t, path))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // mountLineFor returns the /proc/mounts line for path, or "" when it is not

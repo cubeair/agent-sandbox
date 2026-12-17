@@ -19,6 +19,7 @@ package fuseadapter
 import (
 	"errors"
 	"fmt"
+	iofs "io/fs"
 	"os/exec"
 	"strings"
 
@@ -62,29 +63,46 @@ func mountPlatform(cfg Config, root *Node) (Server, error) {
 		// owner access to their own files.
 		NullPermissions: true,
 	}
-	server, err := fs.Mount(cfg.Mountpoint, root, options)
+	if cfg.ReadOnly {
+		// Belt and braces: the adapter rejects every mutation with EROFS, and
+		// the kernel refuses writes before they reach it.
+		options.MountOptions.Options = append(options.MountOptions.Options, "ro")
+	}
+	server, err := mountFS(cfg.Mountpoint, root, options)
 	if err == nil {
 		return server, nil
 	}
 	// A minimal image or a user namespace has no fusermount; mounting through
-	// /dev/fuse directly is the only way in. Retry only for that failure, so a
-	// genuine mount error is reported as is.
-	if !cfg.DirectMount && missingFusermount(err) {
-		options.MountOptions.DirectMount = true
-		server, directErr := fs.Mount(cfg.Mountpoint, root, options)
-		if directErr == nil {
-			return server, nil
-		}
-		err = directErr
+	// /dev/fuse directly is the only way in. Retry only when the helper is
+	// genuinely absent, never when it ran and refused, so a security decision is
+	// not bypassed and a real mount error is not masked.
+	if cfg.DirectMount || !helperMissing(err) {
+		return nil, fmt.Errorf("mount %s: %w", cfg.Mountpoint, err)
 	}
-	return nil, fmt.Errorf("mount %s: %w", cfg.Mountpoint, err)
+	options.MountOptions.DirectMount = true
+	server, directErr := mountFS(cfg.Mountpoint, root, options)
+	if directErr == nil {
+		return server, nil
+	}
+	return nil, fmt.Errorf("mount %s: %w; the direct mount retry also failed: %v", cfg.Mountpoint, err, directErr)
 }
 
-// missingFusermount reports whether a failed mount failed because the setuid
-// helper is not installed.
-func missingFusermount(err error) bool {
-	if errors.Is(err, exec.ErrNotFound) {
-		return true
+// mountFS is fs.Mount, indirected so tests can exercise the retry path without
+// a fuse device.
+var mountFS = func(mountpoint string, root *Node, options *fs.Options) (Server, error) {
+	return fs.Mount(mountpoint, root, options)
+}
+
+// helperMissing reports whether a failed mount failed because fusermount is not
+// installed.
+//
+// Both halves matter. The error has to name the helper, and it has to be a
+// lookup failure or a missing file. "Permission denied", a non-zero exit, or a
+// policy rejection also name fusermount, and retrying past those would let a
+// caller bypass a deliberate refusal.
+func helperMissing(err error) bool {
+	if !strings.Contains(err.Error(), "fusermount") {
+		return false
 	}
-	return strings.Contains(err.Error(), "fusermount")
+	return errors.Is(err, exec.ErrNotFound) || errors.Is(err, iofs.ErrNotExist)
 }

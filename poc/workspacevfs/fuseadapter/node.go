@@ -86,8 +86,18 @@ func (n *Node) newChild(ctx context.Context, name string, attr vfs.Attr) *Node {
 func (n *Node) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	attr, e := n.operations().stat(ctx, n.path())
 	if e != 0 {
+		// An inode whose path was unlinked no longer resolves, but the kernel can
+		// still ask for its attributes; fstat on the open handle lands here.
+		if e == syscall.ENOENT {
+			if cached, ok := n.state.recall(n.ino); ok {
+				fillAttr(&out.Attr, cached, n.ino, n.state.cfg.UID, n.state.cfg.GID)
+				out.SetTimeout(n.state.cfg.AttrTimeout)
+				return 0
+			}
+		}
 		return e
 	}
+	n.state.remember(n.ino, attr)
 	fillAttr(&out.Attr, attr, n.ino, n.state.cfg.UID, n.state.cfg.GID)
 	out.SetTimeout(n.state.cfg.AttrTimeout)
 	return 0
@@ -189,6 +199,9 @@ func (n *Node) Statfs(_ context.Context, out *fuse.StatfsOut) syscall.Errno {
 // invent metadata the snapshot does not store.
 func (n *Node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	if size, ok := in.GetSize(); ok {
+		if n.state.cfg.ReadOnly {
+			return syscall.EROFS
+		}
 		var e syscall.Errno
 		if file, ok := f.(*File); ok {
 			e = errno(file.handle.Truncate(int64(size)))

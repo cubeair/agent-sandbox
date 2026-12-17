@@ -132,10 +132,35 @@ type state struct {
 	provider Provider
 	inodes   *inodeTable
 	root     *Node
+
+	// appendMu serializes O_APPEND writes for the whole mount. A per-handle lock
+	// would let two handles read the same size and overwrite each other.
+	appendMu sync.Mutex
+
+	// attrs remembers the last attribute of each inode. An inode whose path was
+	// unlinked no longer resolves, but fstat on an open handle must still answer.
+	attrMu sync.Mutex
+	attrs  map[uint64]vfs.Attr
+}
+
+// remember records the attributes of an inode for getattr on an orphaned path.
+func (s *state) remember(ino uint64, attr vfs.Attr) {
+	s.attrMu.Lock()
+	s.attrs[ino] = attr
+	s.attrMu.Unlock()
+}
+
+// recall returns the last attributes seen for an inode.
+func (s *state) recall(ino uint64) (vfs.Attr, bool) {
+	s.attrMu.Lock()
+	defer s.attrMu.Unlock()
+	attr, ok := s.attrs[ino]
+	return attr, ok
 }
 
 // fillEntry writes attributes and cache timeouts into a lookup result.
 func (s *state) fillEntry(out *fuse.EntryOut, attr vfs.Attr, ino uint64) {
+	s.remember(ino, attr)
 	fillAttr(&out.Attr, attr, ino, s.cfg.UID, s.cfg.GID)
 	out.SetEntryTimeout(s.cfg.EntryTimeout)
 	out.SetAttrTimeout(s.cfg.AttrTimeout)
@@ -157,7 +182,7 @@ func New(cfg Config) (*Adapter, error) {
 		return nil, fmt.Errorf("%w: a provider is required", ErrUnsupported)
 	}
 	cfg = cfg.withDefaults()
-	s := &state{cfg: cfg, provider: cfg.Provider, inodes: newInodeTable()}
+	s := &state{cfg: cfg, provider: cfg.Provider, inodes: newInodeTable(), attrs: make(map[uint64]vfs.Attr)}
 	root := &Node{state: s, ino: rootIno}
 	s.root = root
 	return &Adapter{state: s}, nil

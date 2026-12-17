@@ -18,7 +18,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"sync"
 	"syscall"
 
 	"github.com/hanwen/go-fuse/v2/fs"
@@ -38,7 +37,6 @@ type File struct {
 	// processes, which matches core's documented single-writer assumption.
 	append   bool
 	writable bool
-	mu       sync.Mutex
 }
 
 var (
@@ -69,9 +67,14 @@ func (f *File) Read(_ context.Context, dest []byte, off int64) (fuse.ReadResult,
 
 // Write serves one FUSE write. O_APPEND is resolved here, not in core.
 func (f *File) Write(_ context.Context, data []byte, off int64) (uint32, syscall.Errno) {
+	if f.state.cfg.ReadOnly {
+		return 0, syscall.EROFS
+	}
 	if f.append {
-		f.mu.Lock()
-		defer f.mu.Unlock()
+		// One lock per mount, not per handle: every append from every caller of
+		// this mount has to pick its offset after the previous append landed.
+		f.state.appendMu.Lock()
+		defer f.state.appendMu.Unlock()
 		attr, err := f.handle.Stat()
 		if err != nil {
 			return 0, errno(err)
@@ -81,6 +84,9 @@ func (f *File) Write(_ context.Context, data []byte, off int64) (uint32, syscall
 	n, err := f.handle.WriteAt(data, off)
 	if err != nil {
 		return uint32(n), errno(err)
+	}
+	if attr, statErr := f.handle.Stat(); statErr == nil {
+		f.state.remember(f.state.inodes.ino(f.handle.Path()), attr)
 	}
 	return uint32(n), 0
 }
@@ -119,6 +125,7 @@ func (f *File) Getattr(_ context.Context, out *fuse.AttrOut) syscall.Errno {
 		return errno(err)
 	}
 	inode := f.state.inodes.ino(f.handle.Path())
+	f.state.remember(inode, attr)
 	fillAttr(&out.Attr, attr, inode, f.state.cfg.UID, f.state.cfg.GID)
 	out.SetTimeout(f.state.cfg.AttrTimeout)
 	return 0
@@ -126,6 +133,9 @@ func (f *File) Getattr(_ context.Context, out *fuse.AttrOut) syscall.Errno {
 
 // Setattr supports truncation through the handle and rejects everything else.
 func (f *File) Setattr(ctx context.Context, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	if f.state.cfg.ReadOnly {
+		return syscall.EROFS
+	}
 	size, ok := in.GetSize()
 	if !ok {
 		if in.Valid != 0 {

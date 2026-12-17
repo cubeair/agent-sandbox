@@ -58,8 +58,9 @@ darwin builds never include it.
 - **`io.EOF` is not a failure.** A short read that returned bytes succeeds. A
   read at or past the end returns no data and no error to the caller.
 - **`O_APPEND` is resolved here.** Core is never given `O_APPEND`; the adapter
-  writes at the current size under a per-handle lock. That is atomic within the
-  process, not across processes.
+  writes at the current size under one lock for the whole mount. Every client of
+  the mount, including separate processes, goes through the same FUSE daemon, so
+  appends are atomic across all of them. Separate mounts are not coordinated.
 - **`mmap` and `exec` are refused, not emulated.** Writable opens and files at or
   above `DirectIOThreshold` (default 1 MiB) get `FOPEN_DIRECT_IO`, which makes
   `mmap` fail with `ENODEV` instead of reading a partially materialized file.
@@ -68,6 +69,10 @@ darwin builds never include it.
 - **Lookups do not follow symlinks.** The adapter asks core for `Lstat`, so a
   symlink is reported as a symlink and `readlink` works. The kernel resolves the
   target itself, exactly as it does on a local filesystem.
+- **A missing `SpoolDir` makes `statfs` fail.** With no spool there is no
+  writable filesystem to report, so `statfs` returns `ENOSYS`. It never falls
+  back to the mountpoint, which would ask this same mount for its own
+  statistics.
 - **`statfs` reports the spool filesystem.** `f_bavail` and `f_bfree` come from
   the filesystem holding `SpoolDir`, because that is what bounds writes. The
   snapshot's logical size is added to `f_blocks` only. Reporting the snapshot as
@@ -79,8 +84,11 @@ darwin builds never include it.
   no owner, so every entry reports `UID`/`GID` from the config. `chmod`, `chown`,
   and `utimes` return `ENOTSUP`; only `truncate` is honored.
 - **Unsupported operations fail.** `symlink`, `mknod`, `link`, xattrs, ACLs, and
-  locks return `ENOTSUP`; `copy_file_range` and `fallocate` are not registered,
-  so the kernel returns `ENOSYS`. Nothing pretends to succeed.
+  locks return `ENOTSUP`; `copy_file_range` and `fallocate` are not implemented,
+  so the kernel returns `ENOTSUP` too. Nothing pretends to succeed.
+- **Read-only mounts enforce themselves.** `ReadOnly` adds the `ro` option to the
+  kernel mount and makes every mutating operation return `EROFS`, so a caller
+  cannot write even if the kernel option were ignored.
 - **No passthrough.** `PassthroughFd` always declines: handing the host
   descriptor to the kernel would bypass on-demand reads and the access journal.
 
@@ -94,8 +102,12 @@ core assumes a single writer.
 
 ## Known limits
 
-- A file that is unlinked while open can be read and `fstat`ed through its
-  handle, but `getattr` on the orphaned inode returns `ENOENT`.
+- A file that is unlinked while open can still be read, written, and `fstat`ed
+  through its handle: the adapter remembers the attributes of each inode and
+  answers `getattr` from that when the path no longer resolves. Writable handles
+  use `DIRECT_IO`, so a write to an unlinked file may not change the size the
+  kernel reports until the attribute timeout (one second) expires; the bytes are
+  there, and a read through the handle sees them.
 - Write amplification: the first write to a file hydrates the whole file into the
   spool. This is core's current behavior, amplified by the mount.
 - No snapshot switching: `Reload` returns `ErrUnsupported`. Swapping a snapshot
@@ -103,6 +115,10 @@ core assumes a single writer.
 - Mounting inside a user namespace needs a fuse device that the mapped root can
   open (`mknod /dev/fuse c 10 229`, mode 666). Without `CAP_SYS_ADMIN` in that
   namespace, or without the device, mounting fails and says why.
+- The inode table keeps one entry per path that was ever looked up or listed in
+  a mount. It shrinks on unlink and rename but not on release, so a long-lived
+  mount that walks millions of distinct paths keeps that many entries. A
+  generation counter is the fix if this ever matters.
 - Lookups are case-sensitive, like the snapshot format. Folding names for a
   case-insensitive macOS volume belongs to the darwin transport, which is not
   written yet.
