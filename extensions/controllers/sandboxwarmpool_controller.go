@@ -951,20 +951,78 @@ func (r *SandboxWarmPoolReconciler) capacityTarget(
 		return desired, "", "", fmt.Errorf("size the warm pool template: %w", err)
 	}
 	own := make([]types.UID, 0, len(members))
+	ownSet := make(map[types.UID]struct{}, len(members))
 	for i := range members {
 		own = append(own, members[i].UID)
+		ownSet[members[i].UID] = struct{}{}
 	}
 	available, budget, err := r.Capacity.Snapshot(ctx, r.Client, own)
 	if err != nil {
 		return desired, "", "", fmt.Errorf("read the capacity budget for the warm pool: %w", err)
 	}
-	slots := capacity.Slots(available, slot)
+	// New members are created after every Sandbox already waiting, and the
+	// admission ledger keeps that FIFO order. Do not create pool members that
+	// are guaranteed to queue behind older waiters: subtract the waiting
+	// Sandboxes' declared capacity before sizing the pool. The pool's own
+	// members are excluded because their slots are part of this target.
+	waiting, err := r.queuedSandboxCost(ctx, ownSet)
+	if err != nil {
+		return desired, "", "", fmt.Errorf("read queued Sandboxes for the warm pool: %w", err)
+	}
+	effectiveAvailable := available.Subtract(waiting)
+	slots := capacity.Slots(effectiveAvailable, slot)
 	if slots >= int(desired) {
 		return desired, "", "", nil
 	}
+	queueNote := ""
+	if !waiting.IsZero() {
+		queueNote = fmt.Sprintf(" after %s reserved by queued Sandboxes", waiting)
+	}
 	return int32(slots), sandboxv1beta1.SandboxReasonInsufficientCapacity,
-		fmt.Sprintf("%d of %d replicas fit: one sandbox carries %s and %s of the %s budget is unclaimed",
-			slots, desired, slot, available, budget), nil
+		fmt.Sprintf("%d of %d replicas fit: one sandbox carries %s and %s of the %s budget is unclaimed%s",
+			slots, desired, slot, effectiveAvailable, budget, queueNote), nil
+}
+
+// queuedSandboxCost returns the declared capacity of Sandboxes that are waiting
+// for admission and are not pool members. They have no reservation and no
+// backing Pod, so their capacity is not yet included in the ledger or the
+// committed usage, but they stand ahead of any member a pool creates now.
+func (r *SandboxWarmPoolReconciler) queuedSandboxCost(ctx context.Context, own map[types.UID]struct{}) (capacity.Resource, error) {
+	sandboxes := &sandboxv1beta1.SandboxList{}
+	if err := r.List(ctx, sandboxes); err != nil {
+		return capacity.Resource{}, fmt.Errorf("list Sandboxes: %w", err)
+	}
+	total := capacity.Resource{}
+	for i := range sandboxes.Items {
+		sb := &sandboxes.Items[i]
+		if sb.DeletionTimestamp != nil && !sb.DeletionTimestamp.IsZero() {
+			continue
+		}
+		if _, isOwn := own[sb.UID]; isOwn {
+			continue
+		}
+		if sb.Spec.OperatingMode == sandboxv1beta1.SandboxOperatingModeSuspended {
+			continue
+		}
+		if r.Capacity.HasReservation(sb.UID) || sandboxHasBackingPod(sb) {
+			continue
+		}
+		cost, err := capacity.PodRequirements(&sb.Spec.PodTemplate.Spec)
+		if err != nil {
+			// A Sandbox that cannot be admitted does not hold capacity back.
+			continue
+		}
+		total = total.Add(cost)
+	}
+	return total, nil
+}
+
+// sandboxHasBackingPod reports whether the Sandbox status shows a backing Pod.
+// It mirrors controllers.hasBackingPod so pool sizing uses the same definition
+// of "waiting" as the admission queue.
+func sandboxHasBackingPod(sandbox *sandboxv1beta1.Sandbox) bool {
+	condition := meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodScheduled))
+	return condition != nil && condition.Reason != sandboxv1beta1.SandboxReasonPodAbsent
 }
 
 // isSandboxCapacityQueued reports whether a pool member is waiting for the

@@ -4016,6 +4016,60 @@ func TestReconcilePoolCapacityClampsCreates(t *testing.T) {
 	require.Equal(t, int32(3), warmPool.Status.Replicas)
 }
 
+// TestReconcilePoolCapacityAccountsForQueuedSandboxes keeps pool sizing from
+// creating members that would be guaranteed to queue behind older waiting
+// Sandboxes. The 8 CPU/8Gi budget alone carries two 2C/4Gi members; one older
+// 2C/4Gi Sandbox waiting for capacity leaves room for one.
+func TestReconcilePoolCapacityAccountsForQueuedSandboxes(t *testing.T) {
+	const poolNamespace = "default"
+	poolNameHash := sandboxcontrollers.NameHash("test-pool")
+	scheme := newTestScheme()
+	ctx := context.Background()
+	replicas := int32(5)
+
+	template := capacityTestTemplate(poolNamespace, "2", "4Gi")
+	queued := &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "queued-direct",
+			Namespace:         poolNamespace,
+			UID:               "queued-direct-uid",
+			CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Minute)),
+		},
+		Spec: sandboxv1beta1.SandboxSpec{
+			SandboxBlueprint: sandboxv1beta1.SandboxBlueprint{
+				PodTemplate: *template.Spec.PodTemplate.DeepCopy(),
+			},
+		},
+	}
+	r := &SandboxWarmPoolReconciler{
+		Client:                       newFakeClient(scheme, template, capacityTestNode("8", "8Gi"), queued),
+		Scheme:                       scheme,
+		MaxBatchSize:                 sandboxCreateDeleteMaxBatchSize,
+		UnschedulableRecheckInterval: 30 * time.Second,
+		Capacity:                     sandboxcontrollers.NewCapacityGate(1),
+	}
+	warmPool := newTestPool("test-pool", "test-template", replicas)
+
+	requeueAfter, err := r.reconcilePool(ctx, warmPool)
+	require.NoError(t, err)
+	require.Equal(t, 1, countPoolMembers(ctx, t, r, poolNameHash),
+		"queued non-pool capacity must be subtracted before sizing new pool members")
+	require.Equal(t, 30*time.Second, requeueAfter)
+
+	condition := meta.FindStatusCondition(warmPool.Status.Conditions, extensionsv1beta1.SandboxWarmPoolConditionCapacityLimited)
+	require.NotNil(t, condition)
+	require.Equal(t, metav1.ConditionTrue, condition.Status)
+	require.Equal(t, sandboxv1beta1.SandboxReasonInsufficientCapacity, condition.Reason)
+	require.Contains(t, condition.Message, "1 of 5")
+	require.Contains(t, condition.Message, "queued Sandboxes")
+
+	syncPoolExpectations(r, warmPool)
+	_, err = r.reconcilePool(ctx, warmPool)
+	require.NoError(t, err)
+	require.Equal(t, 1, countPoolMembers(ctx, t, r, poolNameHash),
+		"the second pass must not create more members while the queue occupies capacity")
+}
+
 // TestReconcilePoolCapacityClampKeepsHealthyMembers covers the delete guard: the
 // excess check stays keyed on spec.replicas, so a clamp below the current member
 // count never deletes a healthy member.
