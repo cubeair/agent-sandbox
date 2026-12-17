@@ -194,18 +194,18 @@ vfs.Verify(ctx, snapshots, cache, id)           // read and check everything
 `Handle` implements `io.Reader`, `io.ReaderAt`, `io.Writer`, `io.WriterAt`,
 `io.Seeker`, plus `Stat`, `Truncate`, `Sync`, and `Close`.
 
-### 4.2 Open loads metadata, not content
+### 4.2 Open loads one directory, not content
 
-`Open` reads every tree object (a few hundred for the measured workloads) and no
-file content. File objects are loaded on the first read of a file. `Stat` and
-`ReadDir` therefore never fetch content; a test asserts that the store sees zero
-additional reads for metadata operations after open.
+`Open` reads the root tree object and no file content. Every other directory is
+fetched the first time an operation looks inside it: `ReadDir` loads the directory
+it lists, `Stat` and `Open` load only the directories on their path, and
+`Snapshot` loads the whole tree because it writes all of it. A test asserts that
+metadata operations never make the store fetch a file object or a chunk.
 
-This is an explicit choice: an eager metadata index makes `Stat` and `ReadDir`
-predictable and keeps path resolution simple, at the cost of an open that is
-proportional to the number of directories. A lazy tree would trade that for
-per-directory latency and more complex locking. The benchmark reports open as
-part of the first-read latency.
+This is an explicit trade: opening a snapshot with thousands of directories costs
+one object instead of thousands, and the cost moves to the directories a session
+actually visits. `FS.DirLoads()` reports how many tree objects a volume has
+decoded, which is how the lazy tree is measured.
 
 ### 4.3 Range reads fetch only what they cover
 
@@ -286,12 +286,27 @@ Every VFS operation is an event: `stat`, `list`, `open`, `read`, `readat`,
 event carries the path, offset, length, bytes fetched from the store, the chunk
 indices fetched, whether it was served from cache, its duration, and its error.
 
-The journal is JSONL, one record per line, with the schema in
-`access.Record` (`v`, `session_id`, `workspace_id`, `snapshot_id`, `seq`,
-`ts_unix_nano`, `op`, `path`, `offset`, `len`, `bytes_fetched`, `blocks`,
-`cache_hit`, `duration_us`, `err`). Writes are asynchronous: `Observe` copies the
-event into a bounded queue and drops it when full, so recording can never stall a
-read. A dropped record increments `records_dropped`.
+The journal keeps only what a fold consumes: reads (`read`, `readat`) and writes
+(`write`, `create`, `truncate`). `stat`, `list`, and `open` update the session
+counters but are not written down. `mode=off` writes no journal at all; it folds
+nothing, so recording would be pure IO. Recording starts with `dry-run` and
+`auto`.
+
+The journal is compact JSONL. The first line is a header (`v=2`, `kind=header`,
+session, workspace, snapshot, start time). Each following line is the current
+usage of one path (`kind=usage`: `path`, `first`, `reads`, `bytes_fetched`,
+`written`, and the top 64 `blocks`); a later line for the same path replaces the
+earlier one. Every second the recorder appends the paths whose usage changed, so
+a crash loses at most one second of updates and the file stays proportional to
+the number of paths, not to the number of events. Journals written by older
+builds (one line per event, `v=1`, schema in `access.Record`) are still read and
+fold the same way.
+
+Writes are asynchronous: `Observe` copies the event into a bounded queue and
+drops it when full, so recording can never stall a read. A dropped record
+increments `records_dropped`. The writer goroutine also maintains the in-memory
+roll-up that `Close` folds, so folding a session does not re-read the file it
+just wrote.
 
 `io.EOF` is not an error here. A short read that returned bytes carries
 `io.EOF`; `Observe` still counts it for `first_read_us`, `hits`, and the
@@ -654,8 +669,10 @@ workload stay in `<work>`, so a run can be inspected or replayed with
    metadata is 2.3 MiB for 8000 files, 1.4 % of the snapshot, which is fine; a
    workspace with millions of small files would need smaller digests or a packed
    index.
-3. **Open cost.** Metadata is loaded eagerly. At hundreds of directories this is
-   measurable but small; at tens of thousands a lazy tree becomes necessary.
+3. **Open cost.** Metadata is loaded lazily: open costs one tree object, and a
+   session pays for the directories it visits. A bulk scan that lists every
+   directory still decodes every tree object, which is where a packed metadata
+   object (L6) would help.
 4. **Durability.** Object writes are not fsynced. A crash can leave a header
    whose objects are missing; `verify` reports it, and there is no `gc` command
    yet to remove orphans or rebuild a snapshot.

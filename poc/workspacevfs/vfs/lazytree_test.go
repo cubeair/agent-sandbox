@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"sync"
 	"testing"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
@@ -237,6 +238,76 @@ func TestLazyMkdirUnderUnloadedParent(t *testing.T) {
 	}
 	if err := volume.Remove(ctx, "d02/new"); err != nil {
 		t.Fatalf("Remove(d02/new): %v", err)
+	}
+}
+
+// TestConcurrentStructuralWritesAndListings keeps a reader on a directory while
+// another goroutine renames it and a third creates inside it. A rename can move
+// a directory that was never listed onto a path another writer already resolved;
+// the writers must load the parent before touching its children map.
+func TestConcurrentStructuralWritesAndListings(t *testing.T) {
+	f := newFixture(t)
+	const dirs = 6
+	names := make([]string, dirs)
+	for i := range dirs {
+		names[i] = fmt.Sprintf("e%d", i)
+		f.mkdir(names[i])
+	}
+	f.build()
+	volume := f.open(Options{})
+	ctx := context.Background()
+
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		for round := 0; round < 300; round++ {
+			// Listing may fail while the directory is renamed away; the point is
+			// that it must not crash.
+			_, _ = volume.ReadDir(ctx, names[round%dirs])
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for round := 0; round < 300; round++ {
+			from := names[round%dirs]
+			to := names[(round+1)%dirs]
+			_ = volume.Rename(ctx, from, to)
+			_ = volume.Rename(ctx, to, from)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for round := 0; round < 300; round++ {
+			dir := names[round%dirs]
+			path := filepath.Join(dir, "x")
+			_ = volume.Mkdir(ctx, path, 0o755)
+			_ = volume.Remove(ctx, path)
+			file, err := volume.Open(ctx, filepath.Join(dir, "y"), os.O_CREATE|os.O_WRONLY, 0o644)
+			if err == nil {
+				file.Close()
+				_ = volume.Remove(ctx, filepath.Join(dir, "y"))
+			}
+		}
+	}()
+	wg.Wait()
+}
+
+// TestRetentionResolvesUnloadedDirectory checks that retention works on a file
+// whose directory has never been listed. The eager tree loaded everything, so
+// the old implementation hid the dependency on a full tree.
+func TestRetentionResolvesUnloadedDirectory(t *testing.T) {
+	f := lazyFixture(t, 4)
+	volume := f.open(Options{ReadOnly: true})
+
+	if err := volume.SetRetention("d03/a.txt", 1); err != nil {
+		t.Fatalf("SetRetention(d03/a.txt, 1): %v", err)
+	}
+	if err := volume.SetRetention("d03/a.txt", 0); err != nil {
+		t.Fatalf("SetRetention(d03/a.txt, 0): %v", err)
+	}
+	if err := volume.SetRetention("d03/missing.txt", 1); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("SetRetention(missing) = %v, want ErrNotFound", err)
 	}
 }
 

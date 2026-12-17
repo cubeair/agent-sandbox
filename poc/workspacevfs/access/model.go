@@ -413,7 +413,7 @@ func (h *hotHeap) push(c hotCandidate) {
 		h.up(len(h.items) - 1)
 		return
 	}
-	if !h.ranksBelow(c, h.items[0]) {
+	if h.ranksBelow(c, h.items[0]) {
 		return
 	}
 	h.items[0] = c

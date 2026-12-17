@@ -276,9 +276,9 @@ func (f *FS) SetRetention(p string, grade uint8) error {
 	if err != nil {
 		return err
 	}
-	f.mu.RLock()
-	n, err := f.resolveLoadedLocked(rel)
-	f.mu.RUnlock()
+	// The tree is lazy: a path whose directories were never listed still has to
+	// resolve, and retention is not a reason to reject it.
+	n, err := f.resolve(context.Background(), rel)
 	if err != nil {
 		return err
 	}

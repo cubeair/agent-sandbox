@@ -505,6 +505,12 @@ func (f *FS) mkdir(ctx context.Context, p string, mode os.FileMode) error {
 	if parent.kind != KindDir {
 		return fmt.Errorf("%w: %s is a %s", ErrNotDir, parentRel, kindName(parent.kind))
 	}
+	// A concurrent rename can move an unloaded directory onto this path between
+	// ensurePath and the lock. Writing its children map would panic on a nil
+	// map, so load it here.
+	if err := f.loadDirLocked(ctx, parent); err != nil {
+		return err
+	}
 	if _, ok := parent.children[name]; ok {
 		return fmt.Errorf("%w: %s", ErrExists, rel)
 	}
@@ -549,6 +555,10 @@ func (f *FS) remove(ctx context.Context, p string) error {
 	defer f.mu.Unlock()
 	parent, err := f.resolveLoadedLocked(parentRel)
 	if err != nil {
+		return err
+	}
+	// See mkdir: the parent may have been swapped for an unloaded directory.
+	if err := f.loadDirLocked(ctx, parent); err != nil {
 		return err
 	}
 	name := basePath(rel)
@@ -620,6 +630,11 @@ func (f *FS) rename(ctx context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
+	// A rename between ensurePath and the lock can put an unloaded directory on
+	// either parent path; see mkdir.
+	if err := f.loadDirLocked(ctx, sourceParent); err != nil {
+		return err
+	}
 	source, ok := sourceParent.children[basePath(sourceRel)]
 	if !ok || source.removed {
 		return fmt.Errorf("%w: %s", ErrNotFound, sourceRel)
@@ -630,6 +645,9 @@ func (f *FS) rename(ctx context.Context, from, to string) error {
 	}
 	if targetParent.kind != KindDir {
 		return fmt.Errorf("%w: %s is a %s", ErrNotDir, parentPath(targetRel), kindName(targetParent.kind))
+	}
+	if err := f.loadDirLocked(ctx, targetParent); err != nil {
+		return err
 	}
 	targetName := basePath(targetRel)
 	if existing, ok := targetParent.children[targetName]; ok {
