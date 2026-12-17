@@ -178,25 +178,25 @@ var (
 	)
 
 	// AdmissionPolicyDecisionsTotal counts capacity admission decisions by the
-	// configured experimental policy and outcome.
+	// configured non-strict policy and outcome.
 	// Labels: namespace, policy, result ("admitted" | "insufficient_capacity").
 	AdmissionPolicyDecisionsTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "agent_sandbox_admission_policy_decisions_total",
-			Help: "Total capacity admission decisions for non-default admission policies, by policy and result " +
+			Help: "Total capacity admission decisions for non-strict admission policies, by policy and result " +
 				"(admitted, insufficient_capacity).",
 		},
 		[]string{"namespace", "policy", "result"},
 	)
 
 	// AdmissionWaitDuration measures how long an admitted Sandbox waited from
-	// its first insufficient-capacity observation (or creation) until admission,
-	// for non-default admission policies.
+	// its insufficient-capacity observation until admission, for non-strict
+	// admission policies.
 	// Labels: namespace, result.
 	AdmissionWaitDuration = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
 			Name:    "agent_sandbox_admission_wait_seconds",
-			Help:    "Time from capacity wait start to admission in seconds, for non-default admission policies.",
+			Help:    "Time from capacity wait start to admission in seconds, for non-strict admission policies.",
 			Buckets: []float64{0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300},
 		},
 		[]string{"namespace", "result"},
@@ -468,7 +468,7 @@ func RecordCapacityDecision(duration time.Duration, namespace, result string) {
 	CapacityDecisionDuration.WithLabelValues(namespace, result).Observe(duration.Seconds())
 }
 
-// RecordAdmissionPolicyDecision counts a non-default admission policy decision.
+// RecordAdmissionPolicyDecision counts a non-strict admission policy decision.
 func RecordAdmissionPolicyDecision(namespace, policy, result string) {
 	AdmissionPolicyDecisionsTotal.WithLabelValues(namespace, policy, result).Inc()
 }

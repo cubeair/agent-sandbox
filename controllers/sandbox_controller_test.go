@@ -8559,12 +8559,23 @@ func TestRecordSandboxScheduleMetrics(t *testing.T) {
 				Reason: sandboxv1beta1.SandboxReasonPodSchedulingUnknown,
 			}}}
 			r := &SandboxReconciler{}
+			r.trackSandboxCreationMetrics(sandbox)
 			r.recordSandboxScheduleMetrics(t.Context(), sandbox, oldStatus)
 
 			// A steady-state update with PodScheduled already True must not record again.
 			oldTrue := sandbox.Status.DeepCopy()
 			sandbox.Status.Conditions[0].LastTransitionTime = metav1.NewTime(scheduledAt.Add(5 * time.Second))
 			r.recordSandboxScheduleMetrics(t.Context(), sandbox, oldTrue)
+
+			// A resume or Pod rebuild that makes PodScheduled True again must not
+			// record another sample or measure the Sandbox's later lifetime.
+			resume := sandbox.DeepCopy()
+			resume.Status.Conditions[0].LastTransitionTime = metav1.NewTime(scheduledAt.Add(30 * time.Second))
+			resumeOld := &sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
+				Type:   string(sandboxv1beta1.SandboxConditionPodScheduled),
+				Status: metav1.ConditionFalse,
+			}}}
+			r.recordSandboxScheduleMetrics(t.Context(), resume, resumeOld)
 
 			metricsCh := make(chan prometheus.Metric, 1)
 			asmetrics.SandboxScheduleLatency.Collect(metricsCh)
@@ -8587,25 +8598,50 @@ func TestRecordSandboxScheduleMetrics(t *testing.T) {
 func TestRecordSandboxScheduleMetricsInvalidTimestamps(t *testing.T) {
 	asmetrics.SandboxScheduleLatency.Reset()
 	r := &SandboxReconciler{}
-	r.recordSandboxScheduleMetrics(t.Context(), &sandboxv1beta1.Sandbox{
+	noCreation := &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{UID: "invalid-no-creation"},
 		Status: sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
 			Type:               string(sandboxv1beta1.SandboxConditionPodScheduled),
 			Status:             metav1.ConditionTrue,
 			LastTransitionTime: metav1.Now(),
 		}}},
-	}, &sandboxv1beta1.SandboxStatus{})
+	}
+	r.trackSandboxCreationMetrics(noCreation)
+	r.recordSandboxScheduleMetrics(t.Context(), noCreation, &sandboxv1beta1.SandboxStatus{})
 	assert.Zero(t, testutil.CollectAndCount(asmetrics.SandboxScheduleLatency))
 
 	createdAt := metav1.NewTime(time.Now().Add(time.Minute))
-	r.recordSandboxScheduleMetrics(t.Context(), &sandboxv1beta1.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{CreationTimestamp: createdAt},
+	negative := &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{UID: "invalid-negative", CreationTimestamp: createdAt},
 		Status: sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
 			Type:               string(sandboxv1beta1.SandboxConditionPodScheduled),
 			Status:             metav1.ConditionTrue,
 			LastTransitionTime: metav1.NewTime(createdAt.Add(-time.Second)),
 		}}},
-	}, &sandboxv1beta1.SandboxStatus{})
+	}
+	r.trackSandboxCreationMetrics(negative)
+	r.recordSandboxScheduleMetrics(t.Context(), negative, &sandboxv1beta1.SandboxStatus{})
 	assert.Zero(t, testutil.CollectAndCount(asmetrics.SandboxScheduleLatency))
+}
+
+func TestRecordSandboxScheduleMetricsRequiresWatchEligibility(t *testing.T) {
+	asmetrics.SandboxScheduleLatency.Reset()
+	defer asmetrics.SandboxScheduleLatency.Reset()
+	createdAt := metav1.NewTime(time.Now().Add(-time.Hour))
+	sandbox := &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Name: "existing", Namespace: "default", UID: "existing-uid", CreationTimestamp: createdAt},
+		Status: sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
+			Type:               string(sandboxv1beta1.SandboxConditionPodScheduled),
+			Status:             metav1.ConditionTrue,
+			LastTransitionTime: metav1.NewTime(createdAt.Add(time.Second)),
+		}}},
+	}
+	r := &SandboxReconciler{}
+	watch := r.sandboxCreationMetricsPredicate()
+	require.True(t, watch.Create(event.CreateEvent{Object: sandbox, IsInInitialList: true}))
+	r.recordSandboxScheduleMetrics(t.Context(), sandbox, &sandboxv1beta1.SandboxStatus{})
+	assert.Zero(t, testutil.CollectAndCount(asmetrics.SandboxScheduleLatency),
+		"initial inventory must not record a schedule sample")
 }
 
 func TestSandboxCreationMetricsInitialInventory(t *testing.T) {

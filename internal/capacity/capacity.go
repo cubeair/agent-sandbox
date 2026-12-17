@@ -194,6 +194,30 @@ func ExternalUsage(pods []corev1.Pod) Resource {
 	return total
 }
 
+// UnreservedSandboxPodUsage returns the declared capacity of Sandbox Pods that
+// have no ledger reservation. A controller restart seeds reservations for live
+// Sandboxes only, so Pods whose Sandbox is already deleted (or being deleted)
+// still occupy the Node without a reservation; counting them here keeps the
+// budget accurate until the Pod disappears. Terminal Pods hold nothing.
+func UnreservedSandboxPodUsage(pods []corev1.Pod, held func(types.UID) bool) Resource {
+	total := Resource{}
+	for i := range pods {
+		pod := &pods[i]
+		uid, backsSandbox := pod.Labels[sandboxv1beta1.SandboxUIDLabel]
+		if !backsSandbox {
+			continue
+		}
+		if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+			continue
+		}
+		if held != nil && held(types.UID(uid)) {
+			continue
+		}
+		total = total.Add(TemplateCost(&pod.Spec))
+	}
+	return total
+}
+
 // Ledger is the reservation table. It records the capacity each admitted
 // Sandbox declares, keyed by the Sandbox UID, and releases it when the Sandbox
 // is deleted or suspended.

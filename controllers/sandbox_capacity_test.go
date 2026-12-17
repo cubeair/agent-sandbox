@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -356,6 +357,7 @@ func TestAdmitCapacityFairShareBackfillsAroundQueuedHead(t *testing.T) {
 	head.Spec.PodTemplate.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = resource.MustParse("9Gi")
 	small := capacitySandbox("sb-small", "uid-small", now.Add(time.Second))
 	small.Namespace = "tenant-b"
+	setCapacityCondition(small, metav1.ConditionFalse, sandboxv1beta1.SandboxReasonInsufficientCapacity, "waiting for capacity")
 	// Node fits the small Sandbox, but not the earlier large head together with it.
 	c := newFakeClient(capacityNode("6", "8Gi"), head, small)
 	gate := NewCapacityGate(1)
@@ -429,6 +431,95 @@ func TestAdmitCapacityFairSharePoolGuardYieldsToUser(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, admitted)
 	require.True(t, gate.hasReservation(user.UID))
+}
+
+func TestAdmitCapacitySkipsWaitMetricWithoutQueuedCondition(t *testing.T) {
+	asmetrics.AdmissionWaitDuration.Reset()
+	defer asmetrics.AdmissionWaitDuration.Reset()
+
+	sandbox := capacitySandbox("sb-now", "uid-now", time.Now().Add(-time.Hour))
+	c := newFakeClient(capacityNode("6", "8Gi"), sandbox)
+	gate := NewCapacityGate(1)
+	gate.SetAdmissionPolicy(capacity.PolicyFairShare, capacity.PolicyOptions{PoolGuard: true})
+	r := &SandboxReconciler{Client: c, Scheme: Scheme, Tracer: asmetrics.NewNoOp(), Capacity: gate}
+
+	admitted, _, err := r.admitCapacity(t.Context(), sandbox.DeepCopy())
+	require.NoError(t, err)
+	require.True(t, admitted)
+	require.Zero(t, testutil.CollectAndCount(asmetrics.AdmissionWaitDuration),
+		"an immediate admission has no wait start and must not sample its lifetime since creation")
+}
+
+func TestAdmitCapacityPoolGuardAllowsPoolForImpossibleWaiter(t *testing.T) {
+	pool := capacitySandbox("sb-pool", "uid-pool", time.Now())
+	pool.Labels = map[string]string{sandboxv1beta1.SandboxWarmPoolLabel: "pool-1"}
+	pool.Spec.PodTemplate.Spec.Containers[0].Resources.Limits[corev1.ResourceCPU] = resource.MustParse("1")
+	pool.Spec.PodTemplate.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = resource.MustParse("1Gi")
+	impossible := capacitySandbox("sb-user", "uid-user", time.Now().Add(time.Second))
+	impossible.Spec.PodTemplate.Spec.Containers[0].Resources.Limits[corev1.ResourceCPU] = resource.MustParse("8")
+	impossible.Spec.PodTemplate.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = resource.MustParse("8Gi")
+	c := newFakeClient(capacityNode("2", "4Gi"), pool, impossible)
+	gate := NewCapacityGate(1)
+	gate.SetAdmissionPolicy(capacity.PolicyFairShare, capacity.PolicyOptions{PoolGuard: true})
+	r := &SandboxReconciler{Client: c, Scheme: Scheme, Tracer: asmetrics.NewNoOp(), Capacity: gate}
+
+	admitted, _, err := r.admitCapacity(t.Context(), pool.DeepCopy())
+	require.NoError(t, err)
+	require.True(t, admitted, "a user Sandbox larger than the budget can never fit and must not block the pool")
+	require.True(t, gate.hasReservation(pool.UID))
+}
+
+func TestAdmitCapacityChargesUnreservedSandboxPodAfterRestart(t *testing.T) {
+	requester := capacitySandbox("sb-new", "uid-new", time.Now())
+	requester.Spec.PodTemplate.Spec.Containers[0].Resources.Limits[corev1.ResourceCPU] = resource.MustParse("3")
+	requester.Spec.PodTemplate.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = resource.MustParse("3Gi")
+	orphanPod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "orphan-pod",
+			Namespace: "default",
+			Labels:    map[string]string{sandboxv1beta1.SandboxUIDLabel: "uid-deleted"},
+		},
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{
+			Name:  "main",
+			Image: "busybox:1.36",
+			Resources: corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{
+					corev1.ResourceCPU:    resource.MustParse("1"),
+					corev1.ResourceMemory: resource.MustParse("1Gi"),
+				},
+				Limits: corev1.ResourceList{
+					corev1.ResourceCPU:    resource.MustParse("2"),
+					corev1.ResourceMemory: resource.MustParse("2Gi"),
+				},
+			},
+		}}},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning},
+	}
+	c := newFakeClient(capacityNode("4", "4Gi"), requester, orphanPod)
+	gate := NewCapacityGate(1)
+	r := &SandboxReconciler{Client: c, Scheme: Scheme, Tracer: asmetrics.NewNoOp(), Capacity: gate}
+
+	candidate := requester.DeepCopy()
+	admitted, _, err := r.admitCapacity(t.Context(), candidate)
+	require.NoError(t, err)
+	require.False(t, admitted, "a terminating Sandbox Pod without a ledger reservation still occupies its declared capacity")
+	require.Equal(t, sandboxv1beta1.SandboxReasonInsufficientCapacity, capacityCondition(t, candidate).Reason)
+}
+
+func TestWaitingSandboxesCountsSuspendedReservationInOwnerUsage(t *testing.T) {
+	owner := capacitySandbox("sb-owner", "uid-owner", time.Now())
+	owner.Spec.OperatingMode = sandboxv1beta1.SandboxOperatingModeSuspended
+	requester := capacitySandbox("sb-requester", "uid-requester", time.Now())
+	c := newFakeClient(capacityNode("6", "8Gi"), owner)
+	gate := NewCapacityGate(1)
+	gate.ledger.Hold(owner.UID, client.ObjectKeyFromObject(owner), capacity.Resource{MilliCPU: 2000, Memory: 4 << 30})
+	r := &SandboxReconciler{Client: c, Scheme: Scheme, Tracer: asmetrics.NewNoOp(), Capacity: gate}
+
+	waiting, ownerUsage, err := r.waitingSandboxes(t.Context(), requester)
+	require.NoError(t, err)
+	require.Empty(t, waiting)
+	require.Equal(t, capacity.Resource{MilliCPU: 2000, Memory: 4 << 30}, ownerUsage["default"],
+		"a suspended Sandbox still holding its reservation must count against its owner")
 }
 
 // TestComputeReadyConditionReportsInsufficientCapacity keeps a queued Sandbox

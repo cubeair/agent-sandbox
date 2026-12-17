@@ -122,6 +122,39 @@ func TestBatchPolicyFairShareBalancesOwners(t *testing.T) {
 		"fair-share must give the second slot to another active owner instead of tenant-a")
 }
 
+func TestBatchPolicyFairShareTieKeepsQueueOrder(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	older := candidate("z-old", 2000, 2<<30, now)
+	older.Owner = "z-tenant"
+	newer := candidate("a-new", 2000, 2<<30, now.Add(time.Second))
+	newer.Owner = "a-tenant"
+	budget := Resource{MilliCPU: 2000, Memory: 2 << 30}
+
+	result := NewLedger().AdmitBatch(BatchRequest{
+		Waiting: []Candidate{newer, older},
+		Budget:  budget,
+		Now:     now.Add(time.Second),
+	}, PolicyFairShare, PolicyOptions{})
+	require.Equal(t, []string{"z-old"}, admittedNames(result),
+		"equal dominant share must keep queue order instead of owner name order")
+}
+
+func TestBatchPolicyPoolGuardIgnoresImpossibleUser(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	budget := Resource{MilliCPU: 2000, Memory: 2 << 30}
+	pool := candidate("aa-pool", 2000, 2<<30, now)
+	pool.Pool = true
+	impossible := candidate("zz-user", 4000, 4<<30, now)
+
+	result := NewLedger().AdmitBatch(BatchRequest{
+		Waiting: []Candidate{pool, impossible},
+		Budget:  budget,
+		Now:     now,
+	}, PolicyBestEffort, PolicyOptions{PoolGuard: true})
+	require.Equal(t, []string{"aa-pool"}, admittedNames(result),
+		"a user request larger than the whole budget must not block pool admission forever")
+}
+
 func TestBatchPolicyOwnerUsageCountsExistingAllocation(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	owned := func(name, owner string) Candidate {

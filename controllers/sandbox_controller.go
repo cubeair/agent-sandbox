@@ -403,11 +403,13 @@ type SandboxReconciler struct {
 	terminations terminationTracker
 
 	// Only Sandbox watch events admit new UIDs, excluding the initial inventory.
-	// Removing a UID after Ready consumes its eligibility, so subsequent readiness
-	// flaps cannot record again. A restart excludes even previously suspended
-	// Sandboxes, at the cost of missing startups that span controller runs.
+	// Removing a UID after Ready/PodScheduled consumes its eligibility, so
+	// subsequent readiness/scheduling flaps and resumes cannot record again. A
+	// restart excludes even previously suspended Sandboxes, at the cost of
+	// missing startups that span controller runs.
 	creationMetricsMu      sync.Mutex
 	pendingCreationMetrics map[types.UID]struct{}
+	pendingScheduleMetrics map[types.UID]struct{}
 }
 
 //+kubebuilder:rbac:groups=agents.x-k8s.io,resources=sandboxes,verbs=get;list;watch;create;update;patch;delete
@@ -469,7 +471,7 @@ func (r *SandboxReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		r.resumeStartTimes.Delete(req.NamespacedName)
 		r.deferralClock.clear(req.NamespacedName)
 		r.recreateBackoff.clear(req.NamespacedName)
-		r.forgetSandboxCreationMetrics(sandbox.UID)
+		r.forgetSandboxMetrics(sandbox.UID)
 		return r.reconcileTerminatingSandbox(ctx, sandbox, req.NamespacedName)
 	}
 
@@ -1071,7 +1073,7 @@ func (r *SandboxReconciler) updateStatus(ctx context.Context, oldStatus *sandbox
 	if err := r.Status().Patch(ctx, sandbox, patch); err != nil {
 		if k8serrors.IsNotFound(err) {
 			// Sandbox was deleted mid-reconcile
-			r.forgetSandboxCreationMetrics(sandbox.UID)
+			r.forgetSandboxMetrics(sandbox.UID)
 			return nil
 		}
 		if k8serrors.IsConflict(err) {
@@ -1118,35 +1120,41 @@ func (r *SandboxReconciler) sandboxCreationMetricsPredicate() predicate.Funcs {
 			// A delete followed by creation under the same name can be delivered
 			// as an update when the informer misses the intermediate deletion.
 			if e.ObjectOld.GetUID() != e.ObjectNew.GetUID() {
-				r.forgetSandboxCreationMetrics(e.ObjectOld.GetUID())
+				r.forgetSandboxMetrics(e.ObjectOld.GetUID())
 				r.trackSandboxCreationMetrics(e.ObjectNew.(*sandboxv1beta1.Sandbox))
 			}
 			return true
 		},
 		DeleteFunc: func(e event.DeleteEvent) bool {
-			r.forgetSandboxCreationMetrics(e.Object.GetUID())
+			r.forgetSandboxMetrics(e.Object.GetUID())
 			return true
 		},
 	}
 }
 
 func (r *SandboxReconciler) trackSandboxCreationMetrics(sandbox *sandboxv1beta1.Sandbox) {
-	if sandbox.UID == "" || !sandbox.DeletionTimestamp.IsZero() ||
-		meta.IsStatusConditionTrue(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionReady)) {
+	if sandbox.UID == "" || !sandbox.DeletionTimestamp.IsZero() {
 		return
 	}
 	r.creationMetricsMu.Lock()
 	defer r.creationMetricsMu.Unlock()
-	if r.pendingCreationMetrics == nil {
-		r.pendingCreationMetrics = make(map[types.UID]struct{})
+	if !meta.IsStatusConditionTrue(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionReady)) {
+		if r.pendingCreationMetrics == nil {
+			r.pendingCreationMetrics = make(map[types.UID]struct{})
+		}
+		r.pendingCreationMetrics[sandbox.UID] = struct{}{}
 	}
-	r.pendingCreationMetrics[sandbox.UID] = struct{}{}
+	if r.pendingScheduleMetrics == nil {
+		r.pendingScheduleMetrics = make(map[types.UID]struct{})
+	}
+	r.pendingScheduleMetrics[sandbox.UID] = struct{}{}
 }
 
-func (r *SandboxReconciler) forgetSandboxCreationMetrics(uid types.UID) {
+func (r *SandboxReconciler) forgetSandboxMetrics(uid types.UID) {
 	r.creationMetricsMu.Lock()
 	defer r.creationMetricsMu.Unlock()
 	delete(r.pendingCreationMetrics, uid)
+	delete(r.pendingScheduleMetrics, uid)
 }
 
 // recordSandboxCreationMetrics consumes eligibility only after Ready status has
@@ -1192,12 +1200,19 @@ func sandboxLatencyLabels(sandbox *sandboxv1beta1.Sandbox) (launchType, template
 }
 
 // recordSandboxScheduleMetrics records how long a Sandbox took from creation to
-// its first persisted PodScheduled=True condition. It only records the
-// transition after status has been persisted, so retries and steady-state
-// passes do not add samples.
+// its first persisted PodScheduled=True condition. It consumes a per-UID
+// eligibility once, so retries, steady-state passes, and later resume/rebuild
+// transitions cannot record a second sample or measure the original lifetime.
 func (r *SandboxReconciler) recordSandboxScheduleMetrics(ctx context.Context, sandbox *sandboxv1beta1.Sandbox, oldStatus *sandboxv1beta1.SandboxStatus) {
 	scheduled := meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodScheduled))
 	if scheduled == nil || scheduled.Status != metav1.ConditionTrue {
+		return
+	}
+	r.creationMetricsMu.Lock()
+	_, eligible := r.pendingScheduleMetrics[sandbox.UID]
+	delete(r.pendingScheduleMetrics, sandbox.UID)
+	r.creationMetricsMu.Unlock()
+	if !eligible {
 		return
 	}
 	if oldStatus != nil {

@@ -9,8 +9,8 @@ are not listed here.
 
 | Metric | Type | Help | Labels |
 | --- | --- | --- | --- |
-| `agent_sandbox_admission_policy_decisions_total` | Counter | Total capacity admission decisions for non-default admission policies, by policy and result (admitted, insufficient_capacity). | `namespace`, `policy`, `result` |
-| `agent_sandbox_admission_wait_seconds` | Histogram | Time from capacity wait start to admission in seconds, for non-default admission policies. | `namespace`, `result` |
+| `agent_sandbox_admission_policy_decisions_total` | Counter | Total capacity admission decisions for non-strict admission policies, by policy and result (admitted, insufficient_capacity). | `namespace`, `policy`, `result` |
+| `agent_sandbox_admission_wait_seconds` | Histogram | Time from capacity wait start to admission in seconds, for non-strict admission policies. | `namespace`, `result` |
 | `agent_sandbox_build_info` | Gauge | Agent sandbox controller build metadata exposed as labels with a constant value of 1. | `build_date`, `compiler`, `git_commit`, `git_version`, `go_version`, `platform` |
 | `agent_sandbox_capacity_decision_duration_seconds` | Histogram | Duration of one capacity admission decision in seconds, labeled by result (admitted, insufficient_capacity, missing_limits, error). Retries of a queued Sandbox count once per admission attempt. | `namespace`, `result` |
 | `agent_sandbox_capacity_queued` | Gauge | Number of sandboxes per namespace waiting for cluster capacity (CapacityAvailable=False, reason InsufficientCapacity). | `namespace` |

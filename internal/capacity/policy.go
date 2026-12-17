@@ -25,10 +25,10 @@ import (
 
 // Policy selects which waiting Sandboxes may be admitted in one batch.
 //
-// These policies are prototypes for the admission-policy experiments described
-// in work/sandbox-optimize/decisions/scheduling-admission-design.md. The
-// controller still uses Ledger.Admit (strict FIFO) until experiments select a
-// policy.
+// These policies are used by the controller through Ledger.AdmitWithPolicy.
+// The controller defaults to PolicyFairShare and keeps PolicyStrictFIFO as a
+// selectable fallback; the experiments behind the choice are described in
+// work/sandbox-optimize/decisions/scheduling-admission-design.md.
 type Policy string
 
 const (
@@ -160,7 +160,7 @@ func (l *Ledger) AdmitBatch(req BatchRequest, policy Policy, opts PolicyOptions)
 
 func selectAdmissions(waiting []Candidate, usedBefore, budget Resource, ownerUsage map[string]Resource, policy Policy, opts PolicyOptions, now time.Time) []Candidate {
 	eligible := waiting
-	if opts.PoolGuard && hasNonPool(waiting) {
+	if opts.PoolGuard && hasFittingNonPool(waiting, budget) {
 		eligible = make([]Candidate, 0, len(waiting))
 		for _, candidate := range waiting {
 			if !candidate.Pool {
@@ -182,9 +182,12 @@ func selectAdmissions(waiting []Candidate, usedBefore, budget Resource, ownerUsa
 	}
 }
 
-func hasNonPool(waiting []Candidate) bool {
+// hasFittingNonPool reports whether any waiting user Sandbox could ever fit the
+// budget. A user request larger than the whole budget can never be admitted, so
+// it must not block pool refill forever through PoolGuard.
+func hasFittingNonPool(waiting []Candidate, budget Resource) bool {
 	for _, candidate := range waiting {
-		if !candidate.Pool {
+		if !candidate.Pool && candidate.Cost.LessOrEqual(budget) {
 			return true
 		}
 	}
@@ -261,7 +264,6 @@ func selectFairShare(waiting []Candidate, used Resource, budget Resource, ownerU
 	for {
 		var chosen *Candidate
 		bestScore := math.Inf(1)
-		bestOwner := ""
 		for i := range ordered {
 			candidate := &ordered[i]
 			if _, done := taken[candidate.UID]; done {
@@ -270,11 +272,12 @@ func selectFairShare(waiting []Candidate, used Resource, budget Resource, ownerU
 			if !candidateFits(used, candidate.Cost, budget) {
 				continue
 			}
-			owner := candidate.owner()
-			score := dominantShare(usage[owner], budget)
-			if score < bestScore || (score == bestScore && (chosen == nil || owner < bestOwner)) {
+			score := dominantShare(usage[candidate.owner()], budget)
+			// ordered is in queue order, so keeping the first candidate on equal
+			// share preserves queue order instead of letting owner names preempt
+			// earlier waiters.
+			if score < bestScore {
 				bestScore = score
-				bestOwner = owner
 				chosen = candidate
 			}
 		}
@@ -284,7 +287,8 @@ func selectFairShare(waiting []Candidate, used Resource, budget Resource, ownerU
 		taken[chosen.UID] = struct{}{}
 		selected = append(selected, *chosen)
 		used = used.Add(chosen.Cost)
-		usage[bestOwner] = usage[bestOwner].Add(chosen.Cost)
+		owner := chosen.owner()
+		usage[owner] = usage[owner].Add(chosen.Cost)
 	}
 	return selected
 }

@@ -287,6 +287,31 @@ func TestLedgerHoldKeepsFirstCost(t *testing.T) {
 	require.Equal(t, Resource{MilliCPU: 1000, Memory: 1 << 30}, ledger.Total())
 }
 
+func TestUnreservedSandboxPodUsageCountsOrphanPods(t *testing.T) {
+	sandboxPod := func(uid string, phase corev1.PodPhase, cpu, memory string) corev1.Pod {
+		return corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "pod-" + uid,
+				Labels: map[string]string{sandboxv1beta1.SandboxUIDLabel: uid},
+			},
+			Spec: corev1.PodSpec{
+				Containers: []corev1.Container{container("1", cpu, "1Gi", memory)},
+			},
+			Status: corev1.PodStatus{Phase: phase},
+		}
+	}
+	pods := []corev1.Pod{
+		sandboxPod("held", corev1.PodRunning, "2", "2Gi"),
+		sandboxPod("orphan", corev1.PodRunning, "3", "3Gi"),
+		sandboxPod("finished", corev1.PodSucceeded, "4", "4Gi"),
+		{ObjectMeta: metav1.ObjectMeta{Name: "external"}, Spec: corev1.PodSpec{
+			Containers: []corev1.Container{container("1", "5", "1Gi", "5Gi")},
+		}},
+	}
+	usage := UnreservedSandboxPodUsage(pods, func(uid types.UID) bool { return uid == "held" })
+	require.Equal(t, Resource{MilliCPU: 3000, Memory: 3 << 30}, usage)
+}
+
 func TestResourceString(t *testing.T) {
 	require.Equal(t, "4/6Gi", Resource{MilliCPU: 4000, Memory: 6 << 30}.String())
 	require.Equal(t, "250m/128Mi", Resource{MilliCPU: 250, Memory: 128 << 20}.String())
