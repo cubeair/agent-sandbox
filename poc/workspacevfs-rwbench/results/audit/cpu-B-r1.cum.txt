@@ -1,89 +1,89 @@
 File: rwbench
-Build ID: 4e1e4cef40a13c863981b38567425487ec829d86
+Build ID: 687deba9fcc19d9f4ebb1f32679aafce6430ca46
 Type: cpu
-Time: 2026-12-17 19:56:45 CST
-Duration: 29.50s, Total samples = 7.34s (24.88%)
-Showing nodes accounting for 4.99s, 67.98% of 7.34s total
-Dropped 229 nodes (cum <= 0.04s)
-Showing top 80 nodes out of 225
+Time: 2026-12-18 01:56:53 CST
+Duration: 27.84s, Total samples = 7.14s (25.64%)
+Showing nodes accounting for 5.53s, 77.45% of 7.14s total
+Dropped 172 nodes (cum <= 0.04s)
+Showing top 80 nodes out of 175
       flat  flat%   sum%        cum   cum%
-         0     0%     0%      6.03s 82.15%  main.cmdAudit
-         0     0%     0%      6.03s 82.15%  main.main
-         0     0%     0%      6.03s 82.15%  main.runProcSession
-         0     0%     0%      6.03s 82.15%  runtime.main
-         0     0%     0%      5.45s 74.25%  main.(*traceExecutor).run
-         0     0%     0%      5.36s 73.02%  main.(*vfsView).ReadAt
-         0     0%     0%      5.29s 72.07%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get
-         0     0%     0%      5.24s 71.39%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get.func1
-     0.01s  0.14%  0.14%      5.24s 71.39%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).fetch
-         0     0%  0.14%      5.24s 71.39%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*inflight).do
-         0     0%  0.14%      5.22s 71.12%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*Handle).ReadAt
-     0.01s  0.14%  0.27%      5.07s 69.07%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*Handle).readAt
-         0     0%  0.27%      5.05s 68.80%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).readBaseAt
-     4.51s 61.44% 61.72%      4.51s 61.44%  internal/runtime/syscall/linux.Syscall6
-         0     0% 61.72%      3.90s 53.13%  syscall.RawSyscall6
-         0     0% 61.72%      3.24s 44.14%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*l2).put
-     0.02s  0.27% 61.99%      3.10s 42.23%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.writeAtomic
-         0     0% 61.99%      2.77s 37.74%  os.ignoringEINTR (inline)
-         0     0% 61.99%      2.64s 35.97%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).loadMeta
-     0.01s  0.14% 62.13%      2.37s 32.29%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).fileChunks
-         0     0% 62.13%      2.18s 29.70%  syscall.Syscall
-         0     0% 62.13%      1.95s 26.57%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).readSource
-         0     0% 62.13%      1.82s 24.80%  syscall.Syscall6
-         0     0% 62.13%      1.77s 24.11%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Local).Get
-     0.01s  0.14% 62.26%      1.53s 20.84%  os.ReadFile
-         0     0% 62.26%      1.48s 20.16%  os.OpenFile
-         0     0% 62.26%      1.48s 20.16%  os.openFileNolog
-         0     0% 62.26%      1.09s 14.85%  os.open
-         0     0% 62.26%      1.09s 14.85%  os.openFileNolog.func1 (inline)
-         0     0% 62.26%      1.09s 14.85%  syscall.Open (inline)
-         0     0% 62.26%      1.09s 14.85%  syscall.openat
-         0     0% 62.26%      0.87s 11.85%  os.(*file).close
-         0     0% 62.26%      0.85s 11.58%  internal/poll.(*FD).Close
-         0     0% 62.26%      0.84s 11.44%  internal/poll.(*FD).decref
-         0     0% 62.26%      0.84s 11.44%  internal/poll.(*FD).destroy
-         0     0% 62.26%      0.78s 10.63%  os.Open (inline)
-         0     0% 62.26%      0.74s 10.08%  os.(*File).Close (partial-inline)
-         0     0% 62.26%      0.73s  9.95%  os.CreateTemp
-         0     0% 62.26%      0.67s  9.13%  internal/poll.(*SysFile).destroy (inline)
-         0     0% 62.26%      0.67s  9.13%  os.Rename (inline)
-         0     0% 62.26%      0.67s  9.13%  os.rename
-         0     0% 62.26%      0.67s  9.13%  syscall.Close
-     0.01s  0.14% 62.40%      0.59s  8.04%  runtime.schedule
-         0     0% 62.40%      0.58s  7.90%  internal/poll.ignoringEINTRIO (inline)
-         0     0% 62.40%      0.57s  7.77%  main.openPolicyView
-         0     0% 62.40%      0.57s  7.77%  main.openProcView
-         0     0% 62.40%      0.57s  7.77%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).loadTree
-         0     0% 62.40%      0.57s  7.77%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.Open
-         0     0% 62.40%      0.56s  7.63%  os.Remove
-         0     0% 62.40%      0.56s  7.63%  syscall.unlinkat
-         0     0% 62.40%      0.55s  7.49%  runtime.mcall
-         0     0% 62.40%      0.55s  7.49%  runtime.park_m
-     0.03s  0.41% 62.81%      0.53s  7.22%  runtime.findRunnable
-         0     0% 62.81%      0.43s  5.86%  os.rename.func1 (inline)
-         0     0% 62.81%      0.43s  5.86%  runtime.systemstack
-         0     0% 62.81%      0.43s  5.86%  syscall.Rename (inline)
-         0     0% 62.81%      0.43s  5.86%  syscall.Renameat
-         0     0% 62.81%      0.42s  5.72%  internal/runtime/syscall/linux.EpollCtl (inline)
-         0     0% 62.81%      0.42s  5.72%  os.Remove.func1 (inline)
-         0     0% 62.81%      0.42s  5.72%  syscall.Unlink (inline)
-         0     0% 62.81%      0.39s  5.31%  os.newFile
-         0     0% 62.81%      0.39s  5.31%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/format.Sum
-     0.02s  0.27% 63.08%      0.38s  5.18%  runtime.mallocgc
-     0.01s  0.14% 63.22%      0.37s  5.04%  internal/poll.(*FD).Write
-         0     0% 63.22%      0.37s  5.04%  os.(*File).Write
-         0     0% 63.22%      0.37s  5.04%  os.(*File).write (inline)
-         0     0% 63.22%      0.36s  4.90%  crypto/internal/fips140/sha256.(*Digest).Write
-         0     0% 63.22%      0.36s  4.90%  crypto/sha256.Sum256
-         0     0% 63.22%      0.36s  4.90%  os.Chmod
-         0     0% 63.22%      0.36s  4.90%  os.chmod (inline)
-         0     0% 63.22%      0.36s  4.90%  os.chmod.func1 (inline)
-         0     0% 63.22%      0.36s  4.90%  os.readFileContents
-         0     0% 63.22%      0.36s  4.90%  syscall.Chmod (inline)
-         0     0% 63.22%      0.36s  4.90%  syscall.Fchmodat
-         0     0% 63.22%      0.36s  4.90%  syscall.fchmodat
-     0.01s  0.14% 63.35%      0.35s  4.77%  crypto/internal/fips140/sha256.block
-         0     0% 63.35%      0.35s  4.77%  syscall.Write (inline)
-         0     0% 63.35%      0.35s  4.77%  syscall.write
-     0.34s  4.63% 67.98%      0.34s  4.63%  crypto/internal/fips140/sha256.blockSHANI
-         0     0% 67.98%      0.33s  4.50%  syscall.fstatat
+         0     0%     0%      6.47s 90.62%  main.cmdAudit
+         0     0%     0%      6.47s 90.62%  main.main
+         0     0%     0%      6.47s 90.62%  main.runProcSession
+         0     0%     0%      6.47s 90.62%  runtime.main
+         0     0%     0%      6.46s 90.48%  main.(*traceExecutor).run
+         0     0%     0%      6.06s 84.87%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get
+     0.01s  0.14%  0.14%      6.05s 84.73%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*inflight).do
+         0     0%  0.14%      6.01s 84.17%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get.func1
+         0     0%  0.14%      6.01s 84.17%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).fetch
+         0     0%  0.14%      5.80s 81.23%  main.(*vfsView).ReadAt
+         0     0%  0.14%      5.73s 80.25%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*Handle).ReadAt
+         0     0%  0.14%      5.70s 79.83%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).readBaseAt
+         0     0%  0.14%      5.70s 79.83%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*Handle).readAt
+     5.48s 76.75% 76.89%      5.48s 76.75%  internal/runtime/syscall/linux.Syscall6
+         0     0% 76.89%      5.15s 72.13%  syscall.RawSyscall6
+     0.01s  0.14% 77.03%      3.96s 55.46%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*l2).put
+         0     0% 77.03%      3.78s 52.94%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.writeAtomic
+         0     0% 77.03%      3.63s 50.84%  os.ignoringEINTR (inline)
+         0     0% 77.03%      3.14s 43.98%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).loadMeta
+     0.01s  0.14% 77.17%      2.75s 38.52%  syscall.Syscall
+     0.01s  0.14% 77.31%      2.72s 38.10%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).fileChunks
+         0     0% 77.31%      2.50s 35.01%  syscall.Syscall6
+         0     0% 77.31%      2.03s 28.43%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).readSource
+         0     0% 77.31%      1.88s 26.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Local).Get
+         0     0% 77.31%      1.74s 24.37%  os.OpenFile
+         0     0% 77.31%      1.74s 24.37%  os.openFileNolog
+         0     0% 77.31%      1.72s 24.09%  os.ReadFile
+         0     0% 77.31%      1.48s 20.73%  os.open
+         0     0% 77.31%      1.48s 20.73%  os.openFileNolog.func1 (inline)
+         0     0% 77.31%      1.48s 20.73%  syscall.Open (inline)
+         0     0% 77.31%      1.48s 20.73%  syscall.openat
+         0     0% 77.31%      1.03s 14.43%  os.(*file).close
+         0     0% 77.31%      1.02s 14.29%  internal/poll.(*FD).Close
+         0     0% 77.31%         1s 14.01%  internal/poll.(*FD).decref
+         0     0% 77.31%         1s 14.01%  internal/poll.(*FD).destroy
+         0     0% 77.31%      0.97s 13.59%  os.Rename (inline)
+         0     0% 77.31%      0.97s 13.59%  os.rename
+         0     0% 77.31%      0.92s 12.89%  internal/poll.(*SysFile).destroy (inline)
+         0     0% 77.31%      0.92s 12.89%  syscall.Close
+         0     0% 77.31%      0.91s 12.75%  os.Open (inline)
+         0     0% 77.31%      0.89s 12.46%  os.CreateTemp
+         0     0% 77.31%      0.85s 11.90%  os.(*File).Close (partial-inline)
+         0     0% 77.31%      0.83s 11.62%  os.Remove
+         0     0% 77.31%      0.83s 11.62%  syscall.unlinkat
+         0     0% 77.31%      0.68s  9.52%  internal/poll.ignoringEINTRIO (inline)
+         0     0% 77.31%      0.61s  8.54%  os.rename.func1 (inline)
+         0     0% 77.31%      0.61s  8.54%  syscall.Rename (inline)
+         0     0% 77.31%      0.61s  8.54%  syscall.Renameat
+         0     0% 77.31%      0.60s  8.40%  main.(*vfsView).List
+         0     0% 77.31%      0.60s  8.40%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).ReadDir
+         0     0% 77.31%      0.60s  8.40%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).readDir
+         0     0% 77.31%      0.59s  8.26%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).decodeDir
+         0     0% 77.31%      0.59s  8.26%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).loadDir
+         0     0% 77.31%      0.53s  7.42%  os.Remove.func1 (inline)
+         0     0% 77.31%      0.53s  7.42%  syscall.Unlink (inline)
+         0     0% 77.31%      0.43s  6.02%  syscall.fstatat
+         0     0% 77.31%      0.39s  5.46%  internal/poll.(*FD).Read
+         0     0% 77.31%      0.39s  5.46%  os.(*File).Read
+         0     0% 77.31%      0.39s  5.46%  os.(*File).read (inline)
+         0     0% 77.31%      0.39s  5.46%  os.readFileContents
+         0     0% 77.31%      0.38s  5.32%  syscall.Read (inline)
+         0     0% 77.31%      0.38s  5.32%  syscall.read
+         0     0% 77.31%      0.36s  5.04%  os.Lstat
+         0     0% 77.31%      0.36s  5.04%  os.lstatNolog
+         0     0% 77.31%      0.36s  5.04%  os.lstatNolog.func1 (inline)
+         0     0% 77.31%      0.36s  5.04%  syscall.Lstat (inline)
+     0.01s  0.14% 77.45%      0.32s  4.48%  os.(*File).Write
+         0     0% 77.45%      0.31s  4.34%  internal/poll.(*FD).Write
+         0     0% 77.45%      0.31s  4.34%  os.(*File).write (inline)
+         0     0% 77.45%      0.30s  4.20%  os.Remove.func2 (inline)
+         0     0% 77.45%      0.30s  4.20%  syscall.Rmdir (inline)
+         0     0% 77.45%      0.30s  4.20%  syscall.Write (inline)
+         0     0% 77.45%      0.30s  4.20%  syscall.write
+         0     0% 77.45%      0.28s  3.92%  os.Chmod
+         0     0% 77.45%      0.28s  3.92%  os.chmod (inline)
+         0     0% 77.45%      0.28s  3.92%  os.chmod.func1 (inline)
+         0     0% 77.45%      0.28s  3.92%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/format.Sum
+         0     0% 77.45%      0.28s  3.92%  syscall.Chmod (inline)
+         0     0% 77.45%      0.28s  3.92%  syscall.Fchmodat
+         0     0% 77.45%      0.28s  3.92%  syscall.fchmodat

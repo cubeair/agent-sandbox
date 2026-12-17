@@ -17,6 +17,7 @@ package vfs
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
@@ -153,6 +154,19 @@ type node struct {
 	children map[string]*node
 	removed  bool
 	seq      uint64
+
+	// treeDigest identifies the tree object that lists this directory's
+	// entries. A directory decoded from a snapshot starts with no children:
+	// the loader fills them in when something asks for them.
+	treeDigest format.Digest
+
+	// dirLoaded reports whether children is complete. It is atomic so the read
+	// path can test it without taking the volume lock.
+	dirLoaded atomic.Bool
+
+	// dirLoadMu serializes the fetch of one directory, so a burst of lookups
+	// fetches its tree object once.
+	dirLoadMu sync.Mutex
 }
 
 // attr returns a copy of the node's metadata.

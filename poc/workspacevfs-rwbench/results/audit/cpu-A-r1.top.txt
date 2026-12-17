@@ -1,89 +1,89 @@
 File: rwbench
-Build ID: 4e1e4cef40a13c863981b38567425487ec829d86
+Build ID: 687deba9fcc19d9f4ebb1f32679aafce6430ca46
 Type: cpu
-Time: 2026-12-17 19:55:24 CST
-Duration: 38s, Total samples = 7.50s (19.74%)
-Showing nodes accounting for 6.76s, 90.13% of 7.50s total
-Dropped 166 nodes (cum <= 0.04s)
-Showing top 80 nodes out of 173
+Time: 2026-12-18 01:55:44 CST
+Duration: 32.74s, Total samples = 7.21s (22.02%)
+Showing nodes accounting for 6.52s, 90.43% of 7.21s total
+Dropped 181 nodes (cum <= 0.04s)
+Showing top 80 nodes out of 186
       flat  flat%   sum%        cum   cum%
-     5.82s 77.60% 77.60%      5.82s 77.60%  internal/runtime/syscall/linux.Syscall6
-     0.34s  4.53% 82.13%      0.34s  4.53%  crypto/internal/fips140/sha256.blockSHANI
-     0.09s  1.20% 83.33%      0.09s  1.20%  runtime.futex
-     0.08s  1.07% 84.40%      0.08s  1.07%  internal/runtime/atomic.(*Uint32).CompareAndSwap (inline)
-     0.05s  0.67% 85.07%      0.05s  0.67%  memeqbody
-     0.05s  0.67% 85.73%      0.10s  1.33%  runtime.exitsyscall
-     0.04s  0.53% 86.27%      0.04s  0.53%  runtime.spanClass.sizeclass (inline)
-     0.02s  0.27% 86.53%      0.04s  0.53%  encoding/json/jsontext.(*decoderState).consumeObject
-     0.02s  0.27% 86.80%      0.18s  2.40%  runtime.mallocgc
-     0.02s  0.27% 87.07%      0.05s  0.67%  runtime.mapaccess2_faststr
-     0.02s  0.27% 87.33%      0.07s  0.93%  runtime.reentersyscall
-     0.02s  0.27% 87.60%      0.06s   0.8%  runtime.tryDeferToSpanScan
-     0.02s  0.27% 87.87%      0.05s  0.67%  syscall.ByteSliceFromString
-     0.01s  0.13% 88.00%      0.05s  0.67%  encoding/json/jsontext.(*decoderState).consumeValue
-     0.01s  0.13% 88.13%      0.06s   0.8%  encoding/json/v2.makeSliceArshaler.func3
-     0.01s  0.13% 88.27%      0.46s  6.13%  internal/poll.(*FD).Read
-     0.01s  0.13% 88.40%      0.26s  3.47%  os.doInRoot[go.shape.struct {}].func1
-     0.01s  0.13% 88.53%      0.14s  1.87%  os.newFile
-     0.01s  0.13% 88.67%      0.06s   0.8%  os.splitPathInRoot
-     0.01s  0.13% 88.80%      0.04s  0.53%  runtime.concatstrings
-     0.01s  0.13% 88.93%      0.13s  1.73%  runtime.findRunnable
-     0.01s  0.13% 89.07%      0.05s  0.67%  runtime.mallocgcSmallNoscan
-     0.01s  0.13% 89.20%      0.04s  0.53%  runtime.mallocgcSmallScanNoHeader
-     0.01s  0.13% 89.33%      0.06s   0.8%  runtime.scanObject
-     0.01s  0.13% 89.47%      1.94s 25.87%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get
-     0.01s  0.13% 89.60%      1.85s 24.67%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get.func1
-     0.01s  0.13% 89.73%      1.81s 24.13%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).readSource
-     0.01s  0.13% 89.87%      0.06s   0.8%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*l1).get
-     0.01s  0.13% 90.00%      5.80s 77.33%  syscall.RawSyscall6
-     0.01s  0.13% 90.13%      2.62s 34.93%  syscall.Syscall
-         0     0% 90.13%      0.35s  4.67%  crypto/internal/fips140/sha256.(*Digest).Write
-         0     0% 90.13%      0.34s  4.53%  crypto/internal/fips140/sha256.block
-         0     0% 90.13%      0.36s  4.80%  crypto/sha256.Sum256
-         0     0% 90.13%      0.19s  2.53%  encoding/json.(*Decoder).Decode
-         0     0% 90.13%      0.17s  2.27%  encoding/json/v2.Unmarshal
-         0     0% 90.13%      0.09s  1.20%  encoding/json/v2.makeStructArshaler.func3
-         0     0% 90.13%      0.15s  2.00%  encoding/json/v2.unmarshalDecode
-         0     0% 90.13%      0.55s  7.33%  internal/poll.(*FD).Close
-         0     0% 90.13%      0.04s  0.53%  internal/poll.(*FD).Init
-         0     0% 90.13%      0.27s  3.60%  internal/poll.(*FD).Pread
-         0     0% 90.13%      0.26s  3.47%  internal/poll.(*FD).Pread.func1 (inline)
-         0     0% 90.13%      0.19s  2.53%  internal/poll.(*FD).Pwrite
-         0     0% 90.13%      0.08s  1.07%  internal/poll.(*FD).ReadDirent
-         0     0% 90.13%      0.55s  7.33%  internal/poll.(*FD).decref
-         0     0% 90.13%      0.55s  7.33%  internal/poll.(*FD).destroy
-         0     0% 90.13%      0.54s  7.20%  internal/poll.(*SysFile).destroy (inline)
-         0     0% 90.13%      0.04s  0.53%  internal/poll.(*pollDesc).init
-         0     0% 90.13%      0.26s  3.47%  internal/poll.ignoringEINTR2[go.shape.int] (inline)
-         0     0% 90.13%      0.52s  6.93%  internal/poll.ignoringEINTRIO (inline)
-         0     0% 90.13%      0.05s  0.67%  internal/syscall/unix.Fchmodat
-         0     0% 90.13%      0.11s  1.47%  internal/syscall/unix.Mkdirat
-         0     0% 90.13%      1.87s 24.93%  internal/syscall/unix.Openat
-         0     0% 90.13%      0.07s  0.93%  internal/syscall/unix.Readlinkat
-         0     0% 90.13%      0.08s  1.07%  main.(*osView).List
-         0     0% 90.13%      0.44s  5.87%  main.(*osView).ReadAt
-         0     0% 90.13%      0.10s  1.33%  main.(*osView).Stat
-         0     0% 90.13%      0.17s  2.27%  main.(*osView).file
-         0     0% 90.13%      0.62s  8.27%  main.(*traceExecutor).run
-         0     0% 90.13%      7.24s 96.53%  main.cmdAudit
-         0     0% 90.13%      0.13s  1.73%  main.dirSize
-         0     0% 90.13%      7.24s 96.53%  main.main
-         0     0% 90.13%      6.49s 86.53%  main.openProcView
-         0     0% 90.13%      7.24s 96.53%  main.runProcSession
-         0     0% 90.13%      0.56s  7.47%  os.(*File).Close (partial-inline)
-         0     0% 90.13%      0.46s  6.13%  os.(*File).Read
-         0     0% 90.13%      0.27s  3.60%  os.(*File).ReadAt
-         0     0% 90.13%      0.08s  1.07%  os.(*File).ReadDir
-         0     0% 90.13%      0.19s  2.53%  os.(*File).WriteAt
-         0     0% 90.13%      0.27s  3.60%  os.(*File).pread (inline)
-         0     0% 90.13%      0.19s  2.53%  os.(*File).pwrite (inline)
-         0     0% 90.13%      0.46s  6.13%  os.(*File).read (inline)
-         0     0% 90.13%      0.08s  1.07%  os.(*File).readdir
-         0     0% 90.13%      1.07s 14.27%  os.(*Root).Chmod (inline)
-         0     0% 90.13%         1s 13.33%  os.(*Root).Chtimes (inline)
-         0     0% 90.13%      0.96s 12.80%  os.(*Root).MkdirAll
-         0     0% 90.13%      0.86s 11.47%  os.(*Root).OpenFile
-         0     0% 90.13%      0.56s  7.47%  os.(*file).close
-         0     0% 90.13%      0.56s  7.47%  os.Open (inline)
-         0     0% 90.13%      0.72s  9.60%  os.OpenFile
-         0     0% 90.13%      0.14s  1.87%  os.ReadDir
+     5.62s 77.95% 77.95%      5.62s 77.95%  internal/runtime/syscall/linux.Syscall6
+     0.34s  4.72% 82.66%      0.34s  4.72%  crypto/internal/fips140/sha256.blockSHANI
+     0.07s  0.97% 83.63%      0.07s  0.97%  internal/runtime/atomic.(*Uint32).CompareAndSwap (inline)
+     0.06s  0.83% 84.47%      0.06s  0.83%  runtime.futex
+     0.05s  0.69% 85.16%      0.05s  0.69%  runtime.tryDeferToSpanScan
+     0.04s  0.55% 85.71%      0.04s  0.55%  runtime.lock2
+     0.04s  0.55% 86.27%      0.04s  0.55%  runtime.memclrNoHeapPointers
+     0.04s  0.55% 86.82%      0.04s  0.55%  runtime.memmove
+     0.02s  0.28% 87.10%      0.04s  0.55%  encoding/json/jsontext.(*decoderState).ReadValue
+     0.02s  0.28% 87.38%      0.06s  0.83%  runtime.addfinalizer
+     0.02s  0.28% 87.66%      0.11s  1.53%  runtime.exitsyscall
+     0.02s  0.28% 87.93%      0.07s  0.97%  runtime.notesleep
+     0.02s  0.28% 88.21%      0.05s  0.69%  runtime.reentersyscall
+     0.02s  0.28% 88.49%      5.53s 76.70%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.restoreFile
+     0.01s  0.14% 88.63%      0.35s  4.85%  crypto/internal/fips140/sha256.block
+     0.01s  0.14% 88.77%      0.08s  1.11%  encoding/json/v2.makeStructArshaler.func3
+     0.01s  0.14% 88.90%      0.95s 13.18%  os.doInRoot[go.shape.int]
+     0.01s  0.14% 89.04%      2.69s 37.31%  os.doInRoot[go.shape.struct {}]
+     0.01s  0.14% 89.18%      0.29s  4.02%  os.doInRoot[go.shape.struct {}].func1
+     0.01s  0.14% 89.32%      1.52s 21.08%  os.rootOpenDir
+     0.01s  0.14% 89.46%      0.06s  0.83%  os.splitPathInRoot
+     0.01s  0.14% 89.60%      0.04s  0.55%  runtime.(*spanSet).push
+     0.01s  0.14% 89.74%      0.05s  0.69%  runtime.(*sweepLocked).sweep
+     0.01s  0.14% 89.88%      0.06s  0.83%  runtime.growslice
+     0.01s  0.14% 90.01%      0.11s  1.53%  runtime.mallocgcSmallNoscan
+     0.01s  0.14% 90.15%      0.05s  0.69%  runtime.scanObject
+     0.01s  0.14% 90.29%      0.04s  0.55%  runtime.sweepone
+     0.01s  0.14% 90.43%      1.67s 23.16%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Local).Get
+         0     0% 90.43%      0.35s  4.85%  crypto/internal/fips140/sha256.(*Digest).Write
+         0     0% 90.43%      0.35s  4.85%  crypto/sha256.Sum256
+         0     0% 90.43%      0.10s  1.39%  encoding/json.(*Decoder).Decode
+         0     0% 90.43%      0.09s  1.25%  encoding/json/v2.Unmarshal
+         0     0% 90.43%      0.05s  0.69%  encoding/json/v2.makeSliceArshaler.func3
+         0     0% 90.43%      0.09s  1.25%  encoding/json/v2.unmarshalDecode
+         0     0% 90.43%      0.42s  5.83%  internal/poll.(*FD).Close
+         0     0% 90.43%      0.17s  2.36%  internal/poll.(*FD).Pread
+         0     0% 90.43%      0.17s  2.36%  internal/poll.(*FD).Pread.func1 (inline)
+         0     0% 90.43%      0.21s  2.91%  internal/poll.(*FD).Pwrite
+         0     0% 90.43%      0.33s  4.58%  internal/poll.(*FD).Read
+         0     0% 90.43%      0.06s  0.83%  internal/poll.(*FD).ReadDirent
+         0     0% 90.43%      0.42s  5.83%  internal/poll.(*FD).decref
+         0     0% 90.43%      0.42s  5.83%  internal/poll.(*FD).destroy
+         0     0% 90.43%      0.40s  5.55%  internal/poll.(*SysFile).destroy (inline)
+         0     0% 90.43%      0.17s  2.36%  internal/poll.ignoringEINTR2[go.shape.int] (inline)
+         0     0% 90.43%      0.38s  5.27%  internal/poll.ignoringEINTRIO (inline)
+         0     0% 90.43%      0.13s  1.80%  internal/syscall/unix.Mkdirat
+         0     0% 90.43%      1.78s 24.69%  internal/syscall/unix.Openat
+         0     0% 90.43%      0.08s  1.11%  main.(*osView).List
+         0     0% 90.43%      0.42s  5.83%  main.(*osView).ReadAt
+         0     0% 90.43%      0.09s  1.25%  main.(*osView).Stat
+         0     0% 90.43%      0.20s  2.77%  main.(*osView).file
+         0     0% 90.43%      0.60s  8.32%  main.(*traceExecutor).run
+         0     0% 90.43%      6.93s 96.12%  main.cmdAudit
+         0     0% 90.43%      0.12s  1.66%  main.dirSize
+         0     0% 90.43%      0.04s  0.55%  main.dirSize.func1
+         0     0% 90.43%      6.93s 96.12%  main.main
+         0     0% 90.43%      6.21s 86.13%  main.openProcView
+         0     0% 90.43%      6.93s 96.12%  main.runProcSession
+         0     0% 90.43%      0.42s  5.83%  os.(*File).Close (partial-inline)
+         0     0% 90.43%      0.33s  4.58%  os.(*File).Read
+         0     0% 90.43%      0.17s  2.36%  os.(*File).ReadAt
+         0     0% 90.43%      0.06s  0.83%  os.(*File).ReadDir
+         0     0% 90.43%      0.21s  2.91%  os.(*File).WriteAt
+         0     0% 90.43%      0.17s  2.36%  os.(*File).pread (inline)
+         0     0% 90.43%      0.21s  2.91%  os.(*File).pwrite (inline)
+         0     0% 90.43%      0.33s  4.58%  os.(*File).read (inline)
+         0     0% 90.43%      0.06s  0.83%  os.(*File).readdir
+         0     0% 90.43%      0.73s 10.12%  os.(*Root).Chmod (inline)
+         0     0% 90.43%      0.92s 12.76%  os.(*Root).Chtimes (inline)
+         0     0% 90.43%      1.04s 14.42%  os.(*Root).MkdirAll
+         0     0% 90.43%         1s 13.87%  os.(*Root).OpenFile
+         0     0% 90.43%      0.42s  5.83%  os.(*file).close
+         0     0% 90.43%      0.04s  0.55%  os.(*unixDirent).Info
+         0     0% 90.43%      0.04s  0.55%  os.Lstat
+         0     0% 90.43%      0.85s 11.79%  os.Open (inline)
+         0     0% 90.43%      1.03s 14.29%  os.OpenFile
+         0     0% 90.43%      0.15s  2.08%  os.ReadDir
+         0     0% 90.43%      1.50s 20.80%  os.ReadFile
+         0     0% 90.43%      0.08s  1.11%  os.Stat
+         0     0% 90.43%      0.12s  1.66%  os.afterResolvingSymlink

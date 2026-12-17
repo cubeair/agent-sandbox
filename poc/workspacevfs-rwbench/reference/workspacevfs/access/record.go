@@ -23,6 +23,7 @@ package access
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,9 +39,18 @@ import (
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
 
-// RecordVersion is the journal schema version. A line with another version is
-// ignored rather than reinterpreted.
+// RecordVersion is the schema version of the raw record lines that journals
+// written by older builds contain. The reader still accepts them.
 const RecordVersion = 1
+
+// JournalVersion is the schema version of the compact journal. A compact
+// journal holds one header line and one line per path with the final usage of
+// that path in the session; it holds no per-event lines.
+const JournalVersion = 2
+
+// journalFlushInterval bounds how much of a session a crash can lose. A bulk
+// scan writes each path once, so a longer interval costs no extra bytes.
+const journalFlushInterval = time.Second
 
 // DefaultMaxRecords caps one session's journal. A full-tree scan of twenty
 // thousand files stays well below it; a runaway session stops recording instead
@@ -122,6 +133,7 @@ type Recorder struct {
 	firstRead atomic.Int64
 	lastRead  atomic.Int64
 	start     time.Time
+	agg       *journalAggregate
 }
 
 // NewRecorder opens a recorder. A state directory that cannot be created is
@@ -158,8 +170,178 @@ func NewRecorder(cfg RecorderConfig) (*Recorder, error) {
 		return nil, fmt.Errorf("open journal %s: %w", path, err)
 	}
 	r.cfg.SessionID = cfg.SessionID
+	// The header makes an empty or truncated journal identifiable. A write
+	// failure here is not fatal: the journal is best effort and the counters the
+	// caller reads live in memory.
+	header := journalHeader{
+		V:             JournalVersion,
+		Kind:          "header",
+		SessionID:     cfg.SessionID,
+		WorkspaceID:   cfg.WorkspaceID,
+		SnapshotID:    cfg.SnapshotID,
+		StartUnixNano: r.start.UnixNano(),
+	}
+	if data, err := json.Marshal(header); err == nil {
+		_, _ = file.Write(append(data, '\n'))
+	}
+	r.agg = newJournalAggregate()
 	r.wg.Go(func() { r.writeLoop(file) })
 	return r, nil
+}
+
+// Summary returns the session's per-path usage. Call it after Close: the fold
+// uses it to skip re-parsing the journal this session just wrote. The returned
+// maps are shared with the recorder and must not be modified.
+func (r *Recorder) Summary() sessionSummary {
+	if r == nil || r.agg == nil {
+		return sessionSummary{paths: make(map[string]*usage)}
+	}
+	return r.agg.summary(filepath.Base(r.JournalPath()))
+}
+
+// journalHeader is the first line of a compact journal.
+type journalHeader struct {
+	V             int    `json:"v"`
+	Kind          string `json:"kind"`
+	SessionID     string `json:"session_id"`
+	WorkspaceID   string `json:"workspace_id"`
+	SnapshotID    string `json:"snapshot_id"`
+	StartUnixNano int64  `json:"start_unix_nano"`
+}
+
+// journalUsage is the compact form of one path's usage in a session. A later
+// line for the same path replaces an earlier one, so the reader takes the last
+// value it sees.
+type journalUsage struct {
+	V            int            `json:"v"`
+	Kind         string         `json:"kind"`
+	Path         string         `json:"path"`
+	First        int            `json:"first"`
+	Reads        int            `json:"reads,omitempty"`
+	BytesFetched int64          `json:"bytes_fetched,omitempty"`
+	Written      bool           `json:"written,omitempty"`
+	Blocks       []journalBlock `json:"blocks,omitempty"`
+}
+
+// journalBlock is one chunk index and how often the session read it.
+type journalBlock struct {
+	Index uint32 `json:"i"`
+	Count int    `json:"n"`
+}
+
+// journalAggregate rolls a session's records up by path. Only the writer
+// goroutine touches it while a session runs; after Close it is stable, and the
+// fold reads it instead of parsing the journal again.
+type journalAggregate struct {
+	paths   map[string]*usage
+	first   map[string]int
+	order   []string
+	dirty   map[string]struct{}
+	next    int
+	reads   int64
+	fetched int64
+}
+
+// newJournalAggregate returns an empty aggregate.
+func newJournalAggregate() *journalAggregate {
+	return &journalAggregate{
+		paths: make(map[string]*usage),
+		first: make(map[string]int),
+		dirty: make(map[string]struct{}),
+	}
+}
+
+// add folds one record into the aggregate. Operations the model never reads
+// (stat, list, open) are dropped: keeping them would only make the journal
+// larger without changing what a fold learns.
+func (a *journalAggregate) add(record Record) {
+	if record.Err != "" {
+		return
+	}
+	isRead := record.Op == "read" || record.Op == "readat"
+	isWrite := record.Op == "write" || record.Op == "truncate" || record.Op == "create"
+	if !isRead && !isWrite {
+		return
+	}
+	entry := a.paths[record.Path]
+	if entry == nil {
+		entry = &usage{blocks: make(map[uint32]int)}
+		a.paths[record.Path] = entry
+	}
+	if isRead {
+		// The ordinal follows the first read, not the first touch, so the
+		// affinity order matches the one a raw journal would produce.
+		if _, ok := a.first[record.Path]; !ok {
+			a.first[record.Path] = a.next
+			a.next++
+			// Appending here keeps the first-read order without a sort at
+			// Close, which on a bulk session would move tens of thousands of
+			// path strings.
+			a.order = append(a.order, record.Path)
+		}
+		entry.read = true
+		entry.reads++
+		entry.fetched += record.BytesFetched
+		a.reads++
+		a.fetched += record.BytesFetched
+		for _, block := range record.Blocks {
+			entry.blocks[block]++
+		}
+	} else {
+		entry.written = true
+	}
+	a.dirty[record.Path] = struct{}{}
+}
+
+// flush writes the paths that changed since the last flush.
+func (a *journalAggregate) flush(encoder *json.Encoder) error {
+	for path := range a.dirty {
+		entry := a.paths[path]
+		line := journalUsage{
+			V:            JournalVersion,
+			Kind:         "usage",
+			Path:         path,
+			First:        a.first[path],
+			Reads:        entry.reads,
+			BytesFetched: entry.fetched,
+			Written:      entry.written,
+			Blocks:       topBlockCounts(entry.blocks, 64),
+		}
+		if err := encoder.Encode(line); err != nil {
+			return err
+		}
+		delete(a.dirty, path)
+	}
+	return nil
+}
+
+// summary returns the aggregate as the summary a fold consumes. It shares the
+// per-path maps and the first-read slice, so callers must not modify them.
+func (a *journalAggregate) summary(journal string) sessionSummary {
+	return sessionSummary{journal: journal, paths: a.paths, reads: a.reads, fetched: a.fetched, firstReads: a.order}
+}
+
+// topBlockCounts returns the n most frequently read blocks with their counts,
+// ascending by index. It bounds one path line to the blocks a fold can use.
+func topBlockCounts(counts map[uint32]int, n int) []journalBlock {
+	if len(counts) == 0 {
+		return nil
+	}
+	blocks := make([]journalBlock, 0, len(counts))
+	for index, count := range counts {
+		blocks = append(blocks, journalBlock{Index: index, Count: count})
+	}
+	slices.SortFunc(blocks, func(a, b journalBlock) int {
+		if order := cmp.Compare(b.Count, a.Count); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.Index, b.Index)
+	})
+	if len(blocks) > n {
+		blocks = blocks[:n]
+	}
+	slices.SortFunc(blocks, func(a, b journalBlock) int { return cmp.Compare(a.Index, b.Index) })
+	return blocks
 }
 
 // SessionID returns the session this recorder belongs to.
@@ -231,26 +413,32 @@ func (r *Recorder) Observe(ev vfs.Event) {
 	}
 }
 
-// writeLoop drains the queue into the journal, flushing on a timer so a long
-// session is visible to a reader without waiting for Close.
+// writeLoop rolls records up by path and appends the changed paths on a timer.
+// The journal therefore grows with the number of paths a session touches, not
+// with the number of events, which is what keeps a bulk scan's journal small.
 func (r *Recorder) writeLoop(file *os.File) {
 	defer file.Close()
 	writer := bufio.NewWriterSize(file, 64<<10)
-	ticker := time.NewTicker(200 * time.Millisecond)
+	ticker := time.NewTicker(journalFlushInterval)
 	defer ticker.Stop()
 	encoder := json.NewEncoder(writer)
+	aggregate := r.agg
+	flush := func() {
+		// A failed journal write must not fail the session; the counters the
+		// caller sees come from memory, not from the file.
+		_ = aggregate.flush(encoder)
+		_ = writer.Flush()
+	}
 	for {
 		select {
 		case record, ok := <-r.queue:
 			if !ok {
-				_ = writer.Flush()
+				flush()
 				return
 			}
-			// A failed journal write must not fail the session; the counters
-			// the caller sees come from memory, not from the file.
-			_ = encoder.Encode(record)
+			aggregate.add(record)
 		case <-ticker.C:
-			_ = writer.Flush()
+			flush()
 		}
 	}
 }

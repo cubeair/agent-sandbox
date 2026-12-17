@@ -36,8 +36,9 @@ type Mode string
 
 // Modes a session can run in.
 const (
-	// ModeOff records and nothing else. It is the default, and its behaviour
-	// is identical to running without this package.
+	// ModeOff records nothing and prefetches nothing. It is the default, and
+	// its behaviour is identical to running without this package: a session
+	// that folds no model has no reason to pay for a journal.
 	ModeOff Mode = "off"
 
 	// ModeDryRun builds a prefetch plan and reports it without fetching.
@@ -66,8 +67,8 @@ type Core interface {
 	PrefetchBlocks(ctx context.Context, path string, blocks []uint32) error
 
 	// SetRetention asks the cache to keep (grade > 0) or release (grade 0) the
-	// chunks of a file.
-	SetRetention(path string, grade uint8) error
+	// chunks of a file. The context bounds the metadata the call may fetch.
+	SetRetention(ctx context.Context, path string, grade uint8) error
 }
 
 // Config configures one session.
@@ -175,8 +176,15 @@ func Start(ctx context.Context, cfg Config, core Core) (*Session, error) {
 		read:    make(map[string]struct{}),
 		fetched: make(map[string]int64),
 	}
+	// ModeOff runs no policy and folds nothing, so a journal would be pure
+	// write amplification on the default path. Recording starts with dry-run and
+	// auto.
+	stateDir := cfg.StateDir
+	if cfg.Mode == ModeOff {
+		stateDir = ""
+	}
 	recorder, err := NewRecorder(RecorderConfig{
-		StateDir:    cfg.StateDir,
+		StateDir:    stateDir,
 		WorkspaceID: cfg.WorkspaceID,
 		SnapshotID:  cfg.SnapshotID,
 		SessionID:   cfg.SessionID,
@@ -461,7 +469,7 @@ func (s *Session) maybePrefetchSuccessor(path string) {
 
 // onPrefetched records what a completed prefetch pulled in, and asks the cache
 // to keep it while the retention budget allows.
-func (s *Session) onPrefetched(job prefetchJob) {
+func (s *Session) onPrefetched(ctx context.Context, job prefetchJob) {
 	s.mu.Lock()
 	s.fetched[job.path] += job.bytes
 	s.mu.Unlock()
@@ -477,7 +485,7 @@ func (s *Session) onPrefetched(job prefetchJob) {
 	s.mu.Unlock()
 	// A retention hint can fail without consequence: it only changes which
 	// cache entries eviction prefers.
-	_ = s.core.SetRetention(job.path, job.grade)
+	_ = s.core.SetRetention(ctx, job.path, job.grade)
 }
 
 // PrefetchStats reports what the prefetch pool has done so far. Tests and the
@@ -610,21 +618,32 @@ func (s *Session) fold(_ context.Context) error {
 	}
 	sessionNumber := model.SessionsObserved
 	params := foldParams{hotSetCap: s.cfg.HotSetCap, decay: s.cfg.Decay, maxAffinity: 2048}
+	// This session's usage is already aggregated in memory, so folding it does
+	// not have to parse the journal it just wrote. Only journals left behind by
+	// earlier sessions are read back.
+	own := s.rec.Summary()
+	ownName := ""
+	if journal := s.rec.JournalPath(); journal != "" {
+		ownName = filepath.Base(journal)
+	}
 	foldedAny := false
 	for _, journal := range journals {
 		name := filepath.Base(journal)
 		if _, ok := folded[name]; ok {
 			continue
 		}
-		records, _, err := readJournal(journal)
-		if err != nil {
-			continue
+		summary := own
+		if name != ownName {
+			loaded, err := loadSummary(journal)
+			if err != nil {
+				continue
+			}
+			summary = loaded
 		}
-		if len(records) == 0 {
+		if len(summary.paths) == 0 {
 			continue
 		}
 		sessionNumber++
-		summary := summarize(name, records)
 		foldSummary(model, summary, sessionNumber, s.core.Lookup, params)
 		model.SessionsObserved = sessionNumber
 		model.FoldedJournals = append(model.FoldedJournals, name)
@@ -715,7 +734,7 @@ type prefetcher struct {
 	wg      sync.WaitGroup
 	ctx     context.Context
 	cancel  context.CancelFunc
-	onDone  func(prefetchJob)
+	onDone  func(context.Context, prefetchJob)
 	used    atomic.Int64
 	files   atomic.Int64
 	bytes   atomic.Int64
@@ -724,7 +743,7 @@ type prefetcher struct {
 }
 
 // newPrefetcher starts the worker pool.
-func newPrefetcher(ctx context.Context, core Core, workers int, onDone func(prefetchJob)) *prefetcher {
+func newPrefetcher(ctx context.Context, core Core, workers int, onDone func(context.Context, prefetchJob)) *prefetcher {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	p := &prefetcher{
 		core:   core,
@@ -793,7 +812,7 @@ func (p *prefetcher) run(job prefetchJob) {
 	p.files.Add(1)
 	p.bytes.Add(job.bytes)
 	if p.onDone != nil {
-		p.onDone(job)
+		p.onDone(p.ctx, job)
 	}
 }
 

@@ -15,6 +15,7 @@
 package access
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"crypto/sha256"
@@ -209,14 +210,16 @@ func saveModel(path string, model *Model) error {
 	if model.UpdatedAt.IsZero() {
 		model.UpdatedAt = time.Now().UTC()
 	}
-	data, err := json.MarshalIndent(model, "", "  ")
+	data, err := json.Marshal(model)
 	if err != nil {
 		return fmt.Errorf("encode model: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("create model directory: %w", err)
 	}
-	if err := store.WriteAtomic(path, append(data, '\n'), 0o644); err != nil {
+	// A model is derived from journals that are still on disk: a crash can lose
+	// the newest fold, and the next session folds them again.
+	if err := store.WriteAtomicNoSync(path, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
 	return nil
@@ -227,6 +230,7 @@ type usage struct {
 	read    bool
 	written bool
 	reads   int
+	fetched int64
 	blocks  map[uint32]int
 }
 
@@ -239,37 +243,125 @@ type sessionSummary struct {
 	fetched    int64
 }
 
-// summarize folds one journal's records into path usage and first-read order.
-func summarize(journal string, records []Record) sessionSummary {
-	summary := sessionSummary{journal: journal, paths: make(map[string]*usage)}
+// applyRecord folds one raw record into a summary. It is how loadSummary reads
+// journals that an older build wrote as one line per event.
+func applyRecord(summary *sessionSummary, seenRead map[string]struct{}, record Record) {
+	if record.Err != "" {
+		return
+	}
+	entry := summary.paths[record.Path]
+	if entry == nil {
+		entry = &usage{blocks: make(map[uint32]int)}
+		summary.paths[record.Path] = entry
+	}
+	switch record.Op {
+	case "read", "readat":
+		entry.read = true
+		entry.reads++
+		entry.fetched += record.BytesFetched
+		summary.reads++
+		summary.fetched += record.BytesFetched
+		for _, block := range record.Blocks {
+			entry.blocks[block]++
+		}
+		if _, ok := seenRead[record.Path]; !ok {
+			seenRead[record.Path] = struct{}{}
+			summary.firstReads = append(summary.firstReads, record.Path)
+		}
+	case "write", "truncate", "create":
+		entry.written = true
+	}
+}
+
+// loadSummary reads one journal into the summary a fold consumes. It accepts
+// both the compact journal and the raw record lines older builds wrote.
+//
+// A compact journal repeats a path whenever its usage changes; the last line
+// wins. A torn last line is skipped: a killed process must not discard the rest.
+func loadSummary(path string) (sessionSummary, error) {
+	summary := sessionSummary{journal: filepath.Base(path), paths: make(map[string]*usage)}
+	file, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return summary, nil
+		}
+		return sessionSummary{}, err
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, 64<<10), 4<<20)
 	seenRead := make(map[string]struct{})
-	for _, record := range records {
-		if record.Err != "" {
+	first := make(map[string]int)
+	legacy := false
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if len(line) == 0 {
 			continue
 		}
-		entry := summary.paths[record.Path]
-		if entry == nil {
-			entry = &usage{blocks: make(map[uint32]int)}
-			summary.paths[record.Path] = entry
+		var probe struct {
+			V    int    `json:"v"`
+			Kind string `json:"kind"`
 		}
-		switch record.Op {
-		case "read", "readat":
-			entry.read = true
-			entry.reads++
-			summary.reads++
-			summary.fetched += record.BytesFetched
-			for _, block := range record.Blocks {
-				entry.blocks[block]++
+		if err := json.Unmarshal(line, &probe); err != nil {
+			continue
+		}
+		switch {
+		case probe.V == JournalVersion && probe.Kind == "usage":
+			var usageLine journalUsage
+			if err := json.Unmarshal(line, &usageLine); err != nil {
+				continue
 			}
-			if _, ok := seenRead[record.Path]; !ok {
-				seenRead[record.Path] = struct{}{}
-				summary.firstReads = append(summary.firstReads, record.Path)
+			entry := &usage{
+				read:    usageLine.Reads > 0,
+				written: usageLine.Written,
+				reads:   usageLine.Reads,
+				fetched: usageLine.BytesFetched,
+				blocks:  make(map[uint32]int, len(usageLine.Blocks)),
 			}
-		case "write", "truncate", "create":
-			entry.written = true
+			for _, block := range usageLine.Blocks {
+				entry.blocks[block.Index] = block.Count
+			}
+			summary.paths[usageLine.Path] = entry
+			first[usageLine.Path] = usageLine.First
+		case probe.V == RecordVersion:
+			var record Record
+			if err := json.Unmarshal(line, &record); err != nil {
+				continue
+			}
+			legacy = true
+			applyRecord(&summary, seenRead, record)
 		}
 	}
-	return summary
+	if err := scanner.Err(); err != nil {
+		return summary, err
+	}
+	if legacy {
+		return summary, nil
+	}
+	// The compact format carries no running totals; the per-path lines hold
+	// everything the fold needs.
+	summary.reads = 0
+	summary.fetched = 0
+	for _, entry := range summary.paths {
+		summary.reads += int64(entry.reads)
+		summary.fetched += entry.fetched
+	}
+	ordered := make([]string, 0, len(first))
+	for path := range first {
+		ordered = append(ordered, path)
+	}
+	slices.SortFunc(ordered, func(a, b string) int {
+		if order := cmp.Compare(first[a], first[b]); order != 0 {
+			return order
+		}
+		return cmp.Compare(a, b)
+	})
+	for _, path := range ordered {
+		if entry := summary.paths[path]; entry != nil && entry.read {
+			summary.firstReads = append(summary.firstReads, path)
+		}
+	}
+	return summary, nil
 }
 
 // lookupFunc reports the current size and content hash of a path.
@@ -280,6 +372,104 @@ type foldParams struct {
 	hotSetCap   int
 	decay       float64
 	maxAffinity int
+}
+
+// hotCandidate is one path the fold may keep, before the block list and content
+// address are built for it. Building those for every read path would dominate a
+// bulk fold, so the fold decides which paths survive first.
+type hotCandidate struct {
+	path         string
+	freq         float64
+	score        float64
+	lastSession  int
+	readSessions int
+	blocks       map[uint32]int
+	previous     *HotEntry
+}
+
+// hotHeap keeps the hotSetCap best candidates. Its root is the worst entry that
+// still survives, so a new candidate is compared against one entry instead of
+// sorting every path the session read.
+type hotHeap struct {
+	items []hotCandidate
+	cap   int
+}
+
+// ranksBelow reports whether a ranks after b in the final order.
+func (h *hotHeap) ranksBelow(a, b hotCandidate) bool {
+	if a.score != b.score {
+		return a.score < b.score
+	}
+	return a.path > b.path
+}
+
+// push offers one candidate to the heap.
+func (h *hotHeap) push(c hotCandidate) {
+	if h.cap <= 0 {
+		return
+	}
+	if len(h.items) < h.cap {
+		h.items = append(h.items, c)
+		h.up(len(h.items) - 1)
+		return
+	}
+	if h.ranksBelow(c, h.items[0]) {
+		return
+	}
+	h.items[0] = c
+	h.down(0)
+}
+
+// up restores the heap after an append.
+func (h *hotHeap) up(index int) {
+	for index > 0 {
+		parent := (index - 1) / 2
+		if !h.ranksBelow(h.items[index], h.items[parent]) {
+			return
+		}
+		h.items[index], h.items[parent] = h.items[parent], h.items[index]
+		index = parent
+	}
+}
+
+// down restores the heap after the root was replaced.
+func (h *hotHeap) down(index int) {
+	for {
+		left := 2*index + 1
+		if left >= len(h.items) {
+			return
+		}
+		worst := left
+		if right := left + 1; right < len(h.items) && h.ranksBelow(h.items[right], h.items[left]) {
+			worst = right
+		}
+		if !h.ranksBelow(h.items[worst], h.items[index]) {
+			return
+		}
+		h.items[index], h.items[worst] = h.items[worst], h.items[index]
+		index = worst
+	}
+}
+
+// sorted drains the heap and returns the entries in model order.
+func (h *hotHeap) sorted() []hotCandidate {
+	kept := make([]hotCandidate, 0, len(h.items))
+	for len(h.items) > 0 {
+		kept = append(kept, h.items[0])
+		last := len(h.items) - 1
+		h.items[0] = h.items[last]
+		h.items = h.items[:last]
+		if last > 0 {
+			h.down(0)
+		}
+	}
+	slices.SortFunc(kept, func(a, b hotCandidate) int {
+		if order := cmp.Compare(b.score, a.score); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.path, b.path)
+	})
+	return kept
 }
 
 // foldSummary applies one session to the model.
@@ -297,52 +487,71 @@ func foldSummary(model *Model, summary sessionSummary, sessionNumber int, lookup
 	if params.maxAffinity <= 0 {
 		params.maxAffinity = 2048
 	}
-	entries := make(map[string]HotEntry, len(model.Hot))
+	previous := make(map[string]HotEntry, len(model.Hot))
 	for _, hot := range model.Hot {
 		hot.Freq *= params.decay
-		entries[hot.Path] = hot
+		previous[hot.Path] = hot
 	}
+	// A bulk session reads tens of thousands of paths while the model keeps at
+	// most hotSetCap, so the fold keeps a bounded heap of the best candidates
+	// instead of sorting every path it saw.
+	candidates := &hotHeap{cap: params.hotSetCap}
 	for path, used := range summary.paths {
 		if !used.read {
 			continue
 		}
-		size, hash, ok := lookup(path)
-		if !ok {
-			// The file is gone from this snapshot; a prediction about it can
-			// only produce wasted prefetch.
-			delete(entries, path)
-			continue
+		candidate := hotCandidate{path: path, blocks: used.blocks, lastSession: sessionNumber, readSessions: 1}
+		if hot, ok := previous[path]; ok {
+			candidate.freq = hot.Freq
+			candidate.readSessions = hot.ReadSessions + 1
+			delete(previous, path)
 		}
-		hot, exists := entries[path]
-		if !exists {
-			hot = HotEntry{Path: path}
-		}
-		hot.Freq++
-		hot.LastSession = sessionNumber
-		hot.ReadSessions++
-		hot.Size = size
-		hot.Hash = hash
-		hot.HotBlocks = topBlocks(used.blocks, 64)
-		entries[path] = hot
+		candidate.freq++
+		candidate.score = candidate.freq * recency(candidate.lastSession, sessionNumber)
+		candidates.push(candidate)
 	}
-	kept := make([]HotEntry, 0, len(entries))
-	for _, hot := range entries {
+	for _, hot := range previous {
 		if hot.Freq < 0.3 || sessionNumber-hot.LastSession > 3 {
 			continue
 		}
-		hot.Score = hot.Freq * recency(hot.LastSession, sessionNumber)
-		kept = append(kept, hot)
-	}
-	slices.SortFunc(kept, func(a, b HotEntry) int {
-		if order := cmp.Compare(b.Score, a.Score); order != 0 {
-			return order
+		candidate := hotCandidate{
+			path:         hot.Path,
+			freq:         hot.Freq,
+			lastSession:  hot.LastSession,
+			readSessions: hot.ReadSessions,
 		}
-		return cmp.Compare(a.Path, b.Path)
-	})
-	if len(kept) > params.hotSetCap {
-		kept = kept[:params.hotSetCap]
+		candidate.previous = &hot
+		candidate.score = candidate.freq * recency(candidate.lastSession, sessionNumber)
+		candidates.push(candidate)
 	}
-	model.Hot = kept
+	kept := candidates.sorted()
+	// Resolve only the entries that survive the cap. A file that is gone from
+	// this snapshot is dropped: a prediction about it can only produce wasted
+	// prefetch.
+	hot := make([]HotEntry, 0, len(kept))
+	for _, candidate := range kept {
+		entry := HotEntry{
+			Path:         candidate.path,
+			Freq:         candidate.freq,
+			Score:        candidate.score,
+			LastSession:  candidate.lastSession,
+			ReadSessions: candidate.readSessions,
+		}
+		switch {
+		case candidate.blocks != nil:
+			entry.HotBlocks = topBlocks(candidate.blocks, 64)
+		case candidate.previous != nil:
+			entry.HotBlocks = candidate.previous.HotBlocks
+		}
+		size, hash, ok := lookup(candidate.path)
+		if !ok {
+			continue
+		}
+		entry.Size = size
+		entry.Hash = hash
+		hot = append(hot, entry)
+	}
+	model.Hot = hot
 	foldAffinity(model, summary, sessionNumber, params.maxAffinity)
 	model.Totals.Sessions = sessionNumber
 	model.Totals.Reads += summary.reads

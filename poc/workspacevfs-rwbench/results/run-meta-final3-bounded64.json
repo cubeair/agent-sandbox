@@ -1,0 +1,21 @@
+{
+  "cacheBytes": 67108864,
+  "command": "/workspace/wsvfs-rw/bin/rwbench run --repo-root /tmp/vfs-final --data /workspace/wsvfs-rw --results /workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results --run-id final3-bounded64 --repos cilium --classes bulk --variants A,B,C --modes proc --reps 3 --cache-bytes 67108864 --memory-bytes 67108864",
+  "concurrency": 2,
+  "cpus": 5,
+  "dropCaches": false,
+  "goVersion": "go1.27.4",
+  "gomaxprocs": 4,
+  "memoryBytes": 67108864,
+  "notes": [
+    "proc sessions run in this process; mount sessions run in a child inside unshare -Urm with a DirectMount FUSE mount",
+    "every measured session starts with an empty L1 and L2 cache",
+    "variant C learns in two unmeasured sessions with throwaway caches",
+    "A's firstReadUs includes the whole restore; mount firstReadUs includes mount setup"
+  ],
+  "reps": 3,
+  "runID": "final3-bounded64",
+  "seed": 20261217,
+  "startedAt": "2026-12-17T17:54:07.329938568Z",
+  "version": "rwbench-1"
+}

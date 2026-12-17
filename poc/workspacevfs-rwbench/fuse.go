@@ -267,6 +267,7 @@ func runFuseChild(ctx context.Context, cfg fuseConfig) error {
 	result.ReadP99Us = percentile(exec.latencies, 0.99)
 	result.ReadMaxUs = percentile(exec.latencies, 1)
 	result.SessionMs = time.Since(start).Milliseconds()
+	result.DirLoads = opened.volume.DirLoads()
 	result.DiskPeakBytes = sampler.finish()
 
 	if cfg.RunTask {
@@ -310,6 +311,8 @@ func runFuseChild(ctx context.Context, cfg fuseConfig) error {
 	sessionID := fmt.Sprintf("%s-%s-%s-r%d-s%d", cfg.RunID, cfg.Variant, cfg.Class, cfg.Rep, cfg.Session)
 	if size, ok := journalBytesFor(cfg.StateDir, sessionID); ok {
 		result.JournalBytes, result.JournalSource = size, "measured"
+	} else if cfg.Variant == variantOnDemand {
+		result.JournalSource = "none-mode-off"
 	} else {
 		result.JournalSource = "missing"
 	}

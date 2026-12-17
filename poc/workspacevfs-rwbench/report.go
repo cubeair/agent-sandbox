@@ -146,7 +146,10 @@ func renderReport(runID, resultsDir string, stateValue state, rows []SessionResu
 	b.WriteString("- `first-read p50/p90` are computed over the repeated sessions of the group (n = repetitions), not over reads.\n")
 	b.WriteString("- `read p50/p90` are the medians of the per-session read-latency percentiles.\n")
 	b.WriteString("- `fetched` counts bytes the store served after cache deduplication, including prefetch. A restores the whole snapshot, so its fetched bytes are the snapshot size.\n")
-	b.WriteString("- `disk footprint` is the cache L2 peak plus the spool plus this session's access journal. The journal is part of what the session leaves on disk, and for a full scan it is 27.3 MiB. A has no cache and no journal, so its footprint is the restored tree.\n")
+	b.WriteString("- `disk footprint` is the cache L2 peak plus the spool plus this session's access journal. Variant B runs the policy off, and an off policy writes no journal, so B's footprint is cache plus spool. Variant C records a journal and its footprint includes the measured journal size. A has no cache and no journal, so its footprint is the restored tree.\n")
+	b.WriteString("- `fold` is the access-session close, which runs after `session` stops. C folds its journal into the access model there.\n")
+	b.WriteString("- `plan files` is the number of files the adaptive policy planned for prefetch. B runs the policy off and reports 0.\n")
+	b.WriteString("- `dir loads` counts the directory tree objects the volume decoded during the session. The volume decodes a directory when a session first lists it. A restores a directory tree instead, so it has no such counter and reports n/a.\n")
 	b.WriteString("- Every measured session starts with an empty L1 and L2 cache. C learns in two unmeasured sessions whose caches are deleted.\n")
 	b.WriteString("- Traces are closed-loop: the recorded timestamps are agent think time and are not slept through, so session time measures storage work.\n\n")
 
@@ -226,8 +229,8 @@ func writeModeTable(b *strings.Builder, title string, stateValue state, rows []S
 			continue
 		}
 		fmt.Fprintf(b, "### %s\n\n", ws.Name)
-		b.WriteString("| Class | Variant | n | Cold start -> first read (ms) | First-read p50 / p90 (ms) | Session (ms) | Fetched | Disk footprint (cache+spool+journal) | Hit | Read p50 / p90 | Task |\n")
-		b.WriteString("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n")
+		b.WriteString("| Class | Variant | n | Cold start -> first read (ms) | First-read p50 / p90 (ms) | Session (ms) | Fold (ms) | Fetched | Disk footprint (cache+spool+journal) | Hit | Read p50 / p90 | Plan files | Dir loads | Task |\n")
+		b.WriteString("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n")
 		groups := groupSessions(repoRows)
 		keys := sortedGroups(groups)
 		if mode == "mount" {
@@ -268,14 +271,22 @@ func writeAggregateRow(b *strings.Builder, rowsOfGroup []SessionResult, label st
 	if label != "" {
 		variant = label
 	}
-	fmt.Fprintf(b, "| %s | %s | %d | %s [%s - %s] | %s / %s | %s [range %s] | %s | %s | %s | %s / %s | %s |\n",
+	// A has no access observer and no tree objects: it restores a directory
+	// tree instead of decoding tree objects, so these three cells are n/a.
+	foldCell, planCell, dirCell := "n/a", "n/a", "n/a"
+	if rowsOfGroup[0].Variant != variantFull {
+		foldCell = fmtMs(agg.Stats["foldMs"].Median)
+		planCell = fmt.Sprintf("%.0f", agg.Stats["planFiles"].Median)
+		dirCell = fmt.Sprintf("%.0f", agg.Stats["dirLoads"].Median)
+	}
+	fmt.Fprintf(b, "| %s | %s | %d | %s [%s - %s] | %s / %s | %s [range %s] | %s | %s | %s | %s | %s / %s | %s | %s | %s |\n",
 		rowsOfGroup[0].Class, variant, agg.N,
 		fmtMs(first.Median/1000), fmtMs(first.Min/1000), fmtMs(first.Max/1000),
 		fmtMs(first.P50/1000), fmtMs(first.P90/1000),
 		fmtMs(session.Median), fmtMs(session.Range),
-		formatBytes(int64(fetched.Median)), formatBytes(int64(peak.Median)),
-		hitCell(rowsOfGroup),
-		fmtMs(readP50.Median/1000), fmtMs(readP90.Median/1000), taskCell(rowsOfGroup))
+		foldCell, formatBytes(int64(fetched.Median)), formatBytes(int64(peak.Median)),
+		hitCell(rowsOfGroup), fmtMs(readP50.Median/1000), fmtMs(readP90.Median/1000),
+		planCell, dirCell, taskCell(rowsOfGroup))
 }
 
 // taskCell summarizes task outcomes.
@@ -347,7 +358,7 @@ func writeSummaryCSV(path string, rows []SessionResult) error {
 	defer file.Close()
 	writer := csv.NewWriter(file)
 	defer writer.Flush()
-	if err := writer.Write([]string{"repo", "mode", "class", "variant", "n", "firstReadMsMedian", "firstReadMsMin", "firstReadMsMax", "firstReadP50Ms", "firstReadP90Ms", "sessionMsMedian", "sessionMsRange", "bytesFetchedMedian", "cachePeakMedian", "journalMedian", "diskFootprintMedian", "hitRatioMedian", "readP50Ms", "readP90Ms", "task"}); err != nil {
+	if err := writer.Write([]string{"repo", "mode", "class", "variant", "n", "firstReadMsMedian", "firstReadMsMin", "firstReadMsMax", "firstReadP50Ms", "firstReadP90Ms", "sessionMsMedian", "sessionMsRange", "foldMsMedian", "bytesFetchedMedian", "cachePeakMedian", "journalMedian", "diskFootprintMedian", "hitRatioMedian", "readP50Ms", "readP90Ms", "planFilesMedian", "dirLoadsMedian", "task"}); err != nil {
 		return err
 	}
 	groups := groupSessions(rows)
@@ -362,10 +373,12 @@ func writeSummaryCSV(path string, rows []SessionResult) error {
 			fmt.Sprintf("%.1f", first.Median/1000), fmt.Sprintf("%.1f", first.Min/1000), fmt.Sprintf("%.1f", first.Max/1000),
 			fmt.Sprintf("%.1f", first.P50/1000), fmt.Sprintf("%.1f", first.P90/1000),
 			fmt.Sprintf("%.1f", session.Median), fmt.Sprintf("%.1f", session.Range),
+			fmt.Sprintf("%.1f", agg.Stats["foldMs"].Median),
 			i64(int64(agg.Stats["bytesFetched"].Median)), i64(int64(agg.Stats["diskPeakBytes"].Median)),
 			i64(int64(agg.Stats["journalBytes"].Median)), i64(int64(agg.Stats["diskFootprintBytes"].Median)),
 			fmt.Sprintf("%.4f", agg.Stats["hitRatio"].Median),
 			fmt.Sprintf("%.1f", agg.Stats["readP50Us"].Median/1000), fmt.Sprintf("%.1f", agg.Stats["readP90Us"].Median/1000),
+			fmt.Sprintf("%.0f", agg.Stats["planFiles"].Median), fmt.Sprintf("%.0f", agg.Stats["dirLoads"].Median),
 			taskCell(groupRows),
 		}
 		if err := writer.Write(row); err != nil {

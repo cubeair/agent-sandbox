@@ -1,0 +1,89 @@
+File: rwbench
+Build ID: 4e1e4cef40a13c863981b38567425487ec829d86
+Type: cpu
+Time: 2026-12-17 19:56:45 CST
+Duration: 29.50s, Total samples = 7.34s (24.88%)
+Showing nodes accounting for 6.30s, 85.83% of 7.34s total
+Dropped 229 nodes (cum <= 0.04s)
+Showing top 80 nodes out of 225
+      flat  flat%   sum%        cum   cum%
+     4.51s 61.44% 61.44%      4.51s 61.44%  internal/runtime/syscall/linux.Syscall6
+     0.34s  4.63% 66.08%      0.34s  4.63%  crypto/internal/fips140/sha256.blockSHANI
+     0.16s  2.18% 68.26%      0.16s  2.18%  runtime.futex
+     0.11s  1.50% 69.75%      0.11s  1.50%  runtime.memclrNoHeapPointers
+     0.09s  1.23% 70.98%      0.09s  1.23%  internal/runtime/atomic.(*Uint32).CompareAndSwap (inline)
+     0.08s  1.09% 72.07%      0.08s  1.09%  runtime.memmove
+     0.06s  0.82% 72.89%      0.06s  0.82%  runtime.madvise
+     0.06s  0.82% 73.71%      0.13s  1.77%  runtime.stealWork
+     0.05s  0.68% 74.39%      0.05s  0.68%  internal/runtime/maps.ctrlGroup.matchH2 (inline)
+     0.05s  0.68% 75.07%      0.05s  0.68%  runtime.nextFreeFast (inline)
+     0.05s  0.68% 75.75%      0.05s  0.68%  runtime.spanClass.sizeclass (inline)
+     0.05s  0.68% 76.43%      0.11s  1.50%  runtime.tryDeferToSpanScan
+     0.04s  0.54% 76.98%      0.04s  0.54%  memeqbody
+     0.04s  0.54% 77.52%      0.04s  0.54%  runtime.(*spanInlineMarkBits).init
+     0.04s  0.54% 78.07%      0.04s  0.54%  runtime.unlock2
+     0.04s  0.54% 78.61%      0.04s  0.54%  time.runtimeNow
+     0.03s  0.41% 79.02%      0.10s  1.36%  encoding/json/jsontext.(*decoderState).consumeValue
+     0.03s  0.41% 79.43%      0.53s  7.22%  runtime.findRunnable
+     0.02s  0.27% 79.70%      0.08s  1.09%  encoding/json/jsontext.(*decoderState).consumeObject
+     0.02s  0.27% 79.97%      0.04s  0.54%  encoding/json/v2.makeStringArshaler.func1
+     0.02s  0.27% 80.25%      0.10s  1.36%  encoding/json/v2.makeStructArshaler.func2
+     0.02s  0.27% 80.52%      0.30s  4.09%  internal/poll.runtime_pollOpen
+     0.02s  0.27% 80.79%      0.12s  1.63%  runtime.(*mcentral).cacheSpan
+     0.02s  0.27% 81.06%      0.05s  0.68%  runtime.SetFinalizer
+     0.02s  0.27% 81.34%      0.38s  5.18%  runtime.mallocgc
+     0.02s  0.27% 81.61%      0.07s  0.95%  runtime.mallocgcSmallScanNoHeader
+     0.02s  0.27% 81.88%      0.22s  3.00%  runtime.netpoll
+     0.02s  0.27% 82.15%      0.05s  0.68%  runtime.runqgrab
+     0.02s  0.27% 82.43%      0.07s  0.95%  runtime.scanObject
+     0.02s  0.27% 82.70%      0.06s  0.82%  runtime.selectgo
+     0.02s  0.27% 82.97%      3.10s 42.23%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.writeAtomic
+     0.01s  0.14% 83.11%      0.35s  4.77%  crypto/internal/fips140/sha256.block
+     0.01s  0.14% 83.24%      0.05s  0.68%  encoding/json/jsontext.(*decoderState).consumeWhitespace
+     0.01s  0.14% 83.38%      0.06s  0.82%  encoding/json/v2.makeSliceArshaler.func3
+     0.01s  0.14% 83.51%      0.08s  1.09%  encoding/json/v2.makeStructArshaler.func3
+     0.01s  0.14% 83.65%      0.37s  5.04%  internal/poll.(*FD).Write
+     0.01s  0.14% 83.79%      1.53s 20.84%  os.ReadFile
+     0.01s  0.14% 83.92%      0.04s  0.54%  runtime.(*sweepLocked).sweep
+     0.01s  0.14% 84.06%      0.07s  0.95%  runtime.futexsleep
+     0.01s  0.14% 84.20%      0.22s  3.00%  runtime.makeslice
+     0.01s  0.14% 84.33%      0.10s  1.36%  runtime.scanSpan
+     0.01s  0.14% 84.47%      0.59s  8.04%  runtime.schedule
+     0.01s  0.14% 84.60%      0.06s  0.82%  runtime.sweepone
+     0.01s  0.14% 84.74%      0.14s  1.91%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/access.(*Recorder).Observe
+     0.01s  0.14% 84.88%      0.17s  2.32%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/access.(*Session).Observe
+     0.01s  0.14% 85.01%      5.24s 71.39%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).fetch
+     0.01s  0.14% 85.15%      0.04s  0.54%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*l1).put
+     0.01s  0.14% 85.29%      2.37s 32.29%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).fileChunks
+     0.01s  0.14% 85.42%      0.04s  0.54%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).open
+     0.01s  0.14% 85.56%      5.07s 69.07%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*Handle).readAt
+     0.01s  0.14% 85.69%      0.07s  0.95%  syscall.ByteSliceFromString
+     0.01s  0.14% 85.83%      0.05s  0.68%  syscall.SetNonblock
+         0     0% 85.83%      0.07s  0.95%  _.goready.func1
+         0     0% 85.83%      0.04s  0.54%  bufio.(*Writer).Write
+         0     0% 85.83%      0.36s  4.90%  crypto/internal/fips140/sha256.(*Digest).Write
+         0     0% 85.83%      0.36s  4.90%  crypto/sha256.Sum256
+         0     0% 85.83%      0.21s  2.86%  encoding/json.(*Decoder).Decode
+         0     0% 85.83%      0.21s  2.86%  encoding/json.(*Encoder).Encode
+         0     0% 85.83%      0.10s  1.36%  encoding/json/jsontext.(*Decoder).ReadValue (inline)
+         0     0% 85.83%      0.11s  1.50%  encoding/json/jsontext.(*decoderState).ReadValue
+         0     0% 85.83%      0.04s  0.54%  encoding/json/jsontext.(*decoderState).consumeArray
+         0     0% 85.83%      0.05s  0.68%  encoding/json/jsontext.(*decoderState).fetch
+         0     0% 85.83%      0.14s  1.91%  encoding/json/v2.MarshalEncode
+         0     0% 85.83%      0.11s  1.50%  encoding/json/v2.Unmarshal
+         0     0% 85.83%      0.14s  1.91%  encoding/json/v2.marshalEncode
+         0     0% 85.83%      0.10s  1.36%  encoding/json/v2.unmarshalDecode
+         0     0% 85.83%      0.05s  0.68%  internal/filepathlite.Dir
+         0     0% 85.83%      0.85s 11.58%  internal/poll.(*FD).Close
+         0     0% 85.83%      0.30s  4.09%  internal/poll.(*FD).Init
+         0     0% 85.83%      0.26s  3.54%  internal/poll.(*FD).Read
+         0     0% 85.83%      0.84s 11.44%  internal/poll.(*FD).decref
+         0     0% 85.83%      0.84s 11.44%  internal/poll.(*FD).destroy
+         0     0% 85.83%      0.67s  9.13%  internal/poll.(*SysFile).destroy (inline)
+         0     0% 85.83%      0.14s  1.91%  internal/poll.(*pollDesc).close (inline)
+         0     0% 85.83%      0.30s  4.09%  internal/poll.(*pollDesc).init
+         0     0% 85.83%      0.58s  7.90%  internal/poll.ignoringEINTRIO (inline)
+         0     0% 85.83%      0.14s  1.91%  internal/poll.runtime_pollClose
+         0     0% 85.83%      0.42s  5.72%  internal/runtime/syscall/linux.EpollCtl (inline)
+         0     0% 85.83%      0.19s  2.59%  internal/runtime/syscall/linux.EpollWait
+         0     0% 85.83%      0.17s  2.32%  main.(*observerSlot).Observe

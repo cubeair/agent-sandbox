@@ -1,0 +1,7 @@
+repo,variant,mode,files,reads,mismatches,readErrors,result
+agent-sandbox,A,proc,40,46,0,0,pass
+agent-sandbox,B,proc,40,46,0,0,pass
+agent-sandbox,B,mount,40,46,0,0,pass
+cilium,A,proc,40,41,0,0,pass
+cilium,B,proc,40,41,0,0,pass
+cilium,B,mount,40,41,0,0,pass

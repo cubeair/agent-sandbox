@@ -29,9 +29,9 @@ import (
 var rawColumns = []string{
 	"runID", "repo", "commit", "snapshotID", "variant", "mode", "class", "rep", "session",
 	"ops", "reads", "writes", "hits", "hitRatio", "bytesRequested", "bytesFetched",
-	"firstReadUs", "mountSetupUs", "firstReadAfterMountUs", "sessionMs", "restoreMs", "taskMs", "restoreBytes",
+	"firstReadUs", "mountSetupUs", "firstReadAfterMountUs", "sessionMs", "foldMs", "restoreMs", "taskMs", "restoreBytes",
 	"diskPeakBytes", "cacheBytes", "spoolBytes", "journalBytes", "journalSource", "diskFootprintBytes",
-	"prefetchFiles", "prefetchBytes", "prefetchWasted", "prefetchDropped", "planFiles", "modelSessions",
+	"prefetchFiles", "prefetchBytes", "prefetchWasted", "prefetchDropped", "planFiles", "modelSessions", "dirLoads",
 	"fetchedObjects", "l1Hits", "l2Hits", "cacheMisses",
 	"readP50Us", "readP90Us", "readP99Us", "readMaxUs",
 	"readErrors", "mismatches", "taskResult", "taskDetail", "notes",
@@ -60,10 +60,10 @@ func appendRaw(path string, r SessionResult) error {
 		r.RunID, r.Repo, r.Commit, r.SnapshotID, r.Variant, r.Mode, r.Class,
 		strconv.Itoa(r.Rep), strconv.Itoa(r.Session),
 		i64(r.Ops), i64(r.Reads), i64(r.Writes), i64(r.Hits), f64(r.HitRatio), i64(r.BytesRequested), i64(r.BytesFetched),
-		i64(r.FirstReadUs), i64(r.MountSetupUs), i64(r.FirstReadAfterMountUs), i64(r.SessionMs), i64(r.RestoreMs), i64(r.TaskMs), i64(r.RestoreBytes),
+		i64(r.FirstReadUs), i64(r.MountSetupUs), i64(r.FirstReadAfterMountUs), i64(r.SessionMs), i64(r.FoldMs), i64(r.RestoreMs), i64(r.TaskMs), i64(r.RestoreBytes),
 		i64(r.DiskPeakBytes), i64(r.CacheBytes), i64(r.SpoolBytes),
 		i64(r.JournalBytes), r.JournalSource, i64(r.DiskFootprintBytes),
-		i64(r.PrefetchFiles), i64(r.PrefetchBytes), i64(r.PrefetchWasted), i64(r.PrefetchDropped), strconv.Itoa(r.PlanFiles), strconv.Itoa(r.ModelSessions),
+		i64(r.PrefetchFiles), i64(r.PrefetchBytes), i64(r.PrefetchWasted), i64(r.PrefetchDropped), strconv.Itoa(r.PlanFiles), strconv.Itoa(r.ModelSessions), i64(r.DirLoads),
 		i64(r.FetchedObjects), i64(r.L1Hits), i64(r.L2Hits), i64(r.CacheMisses),
 		i64(r.ReadP50Us), i64(r.ReadP90Us), i64(r.ReadP99Us), i64(r.ReadMaxUs),
 		i64(r.ReadErrors), i64(r.Mismatches), r.TaskResult, csvEscape(r.TaskDetail), csvEscape(r.Notes),
@@ -104,7 +104,8 @@ func readRaw(path string) ([]SessionResult, error) {
 			BytesRequested: i64v(field(record, index, "bytesRequested")), BytesFetched: i64v(field(record, index, "bytesFetched")),
 			FirstReadUs: i64v(field(record, index, "firstReadUs")), MountSetupUs: i64v(field(record, index, "mountSetupUs")),
 			FirstReadAfterMountUs: i64v(field(record, index, "firstReadAfterMountUs")),
-			SessionMs:             i64v(field(record, index, "sessionMs")), RestoreMs: i64v(field(record, index, "restoreMs")),
+			SessionMs:             i64v(field(record, index, "sessionMs")), FoldMs: i64v(field(record, index, "foldMs")),
+			RestoreMs: i64v(field(record, index, "restoreMs")),
 			TaskMs:        i64v(field(record, index, "taskMs")),
 			RestoreBytes:  i64v(field(record, index, "restoreBytes")),
 			DiskPeakBytes: i64v(field(record, index, "diskPeakBytes")), CacheBytes: i64v(field(record, index, "cacheBytes")),
@@ -114,6 +115,7 @@ func readRaw(path string) ([]SessionResult, error) {
 			PrefetchFiles: i64v(field(record, index, "prefetchFiles")), PrefetchBytes: i64v(field(record, index, "prefetchBytes")),
 			PrefetchWasted: i64v(field(record, index, "prefetchWasted")), PrefetchDropped: i64v(field(record, index, "prefetchDropped")),
 			PlanFiles: atoi(field(record, index, "planFiles")), ModelSessions: atoi(field(record, index, "modelSessions")),
+			DirLoads: i64v(field(record, index, "dirLoads")),
 			FetchedObjects: i64v(field(record, index, "fetchedObjects")), L1Hits: i64v(field(record, index, "l1Hits")),
 			L2Hits: i64v(field(record, index, "l2Hits")), CacheMisses: i64v(field(record, index, "cacheMisses")),
 			ReadP50Us: i64v(field(record, index, "readP50Us")), ReadP90Us: i64v(field(record, index, "readP90Us")),
@@ -160,6 +162,9 @@ func aggregateGroup(rows []SessionResult) aggregate {
 	agg.Stats["readP50Us"] = summarize(pick(func(r SessionResult) float64 { return float64(r.ReadP50Us) }))
 	agg.Stats["readP90Us"] = summarize(pick(func(r SessionResult) float64 { return float64(r.ReadP90Us) }))
 	agg.Stats["taskMs"] = summarize(pick(func(r SessionResult) float64 { return float64(r.TaskMs) }))
+	agg.Stats["foldMs"] = summarize(pick(func(r SessionResult) float64 { return float64(r.FoldMs) }))
+	agg.Stats["planFiles"] = summarize(pick(func(r SessionResult) float64 { return float64(r.PlanFiles) }))
+	agg.Stats["dirLoads"] = summarize(pick(func(r SessionResult) float64 { return float64(r.DirLoads) }))
 	agg.Stats["readErrors"] = summarize(pick(func(r SessionResult) float64 { return float64(r.ReadErrors) }))
 	agg.Stats["mismatches"] = summarize(pick(func(r SessionResult) float64 { return float64(r.Mismatches) }))
 	return agg

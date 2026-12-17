@@ -1,0 +1,9 @@
+{"seq":1,"tsUs":44353,"op":"list","path":"internal/utils"}
+{"seq":2,"tsUs":51593,"op":"stat","path":"internal/utils/utils.go"}
+{"seq":3,"tsUs":93500,"op":"readat","path":"internal/utils/utils.go","length":1294,"note":"open"}
+{"seq":4,"tsUs":116023,"op":"writeat","path":"internal/utils/utils.go","offset":1294,"length":72,"data":"\n// wsvfs-bench fix 20261217: no-op edit that exercises the write path.\n","note":"edit"}
+{"seq":5,"tsUs":143059,"op":"readat","path":"internal/utils/utils.go","offset":1262,"length":104,"note":"verify-edit"}
+{"seq":6,"tsUs":170605,"op":"stat","path":"internal/utils/utils_test.go"}
+{"seq":7,"tsUs":217851,"op":"readat","path":"internal/utils/utils_test.go","length":3212,"note":"open"}
+{"seq":8,"tsUs":258666,"op":"writeat","path":"internal/utils/utils_test.go","offset":3212,"length":72,"data":"\n// wsvfs-bench fix 20261217: no-op edit that exercises the write path.\n","note":"edit"}
+{"seq":9,"tsUs":303253,"op":"readat","path":"internal/utils/utils_test.go","offset":3180,"length":104,"note":"verify-edit"}

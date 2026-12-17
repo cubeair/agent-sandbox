@@ -1,0 +1,22 @@
+{
+  "repo": "cilium",
+  "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+  "class": "locate",
+  "seed": 20261217,
+  "path": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/traces/cilium/locate.jsonl",
+  "ops": 2387,
+  "files": 2351,
+  "bytes": 15666557,
+  "writes": 0,
+  "rules": [
+    "grep phase reads every candidate .go file in 64 KiB chunks",
+    "candidate set excludes vendor/, third_party/, node_modules/, testdata/",
+    "candidate set is capped at 2500 files in path order",
+    "then stat and read a 4 KiB window around the first match in the 8 files with the most matches",
+    "grep is rooted at pkg"
+  ],
+  "symbol": "Endpoint",
+  "root": "pkg",
+  "matches": 515,
+  "thinkTotalUs": 65308456
+}

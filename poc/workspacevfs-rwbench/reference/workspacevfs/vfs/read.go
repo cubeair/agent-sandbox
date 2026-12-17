@@ -221,9 +221,7 @@ func (f *FS) Prefetch(ctx context.Context, p string) error {
 	if err != nil {
 		return err
 	}
-	f.mu.RLock()
-	n, err := f.resolveLocked(rel)
-	f.mu.RUnlock()
+	n, err := f.resolve(ctx, rel)
 	if err != nil {
 		return err
 	}
@@ -248,9 +246,7 @@ func (f *FS) PrefetchBlocks(ctx context.Context, p string, blocks []uint32) erro
 	if err != nil {
 		return err
 	}
-	f.mu.RLock()
-	n, err := f.resolveLocked(rel)
-	f.mu.RUnlock()
+	n, err := f.resolve(ctx, rel)
 	if err != nil {
 		return err
 	}
@@ -274,22 +270,23 @@ func (f *FS) PrefetchBlocks(ctx context.Context, p string, blocks []uint32) erro
 
 // SetRetention tells the cache to keep the chunks of a file (grade > 0) or to
 // stop keeping them (grade 0). Retention only affects which cache entries
-// eviction skips; it never changes what a read returns.
-func (f *FS) SetRetention(p string, grade uint8) error {
+// eviction skips; it never changes what a read returns. The context bounds the
+// metadata the call may fetch for a path whose directories were never listed.
+func (f *FS) SetRetention(ctx context.Context, p string, grade uint8) error {
 	rel, err := Normalize(p)
 	if err != nil {
 		return err
 	}
-	f.mu.RLock()
-	n, err := f.resolveLocked(rel)
-	f.mu.RUnlock()
+	// The tree is lazy: a path whose directories were never listed still has to
+	// resolve, and retention is not a reason to reject it.
+	n, err := f.resolve(ctx, rel)
 	if err != nil {
 		return err
 	}
 	if n.kind != KindFile {
 		return fmt.Errorf("%w: %s is a %s", ErrNotFile, rel, kindName(n.kind))
 	}
-	chunks, _, err := f.fileChunks(context.Background(), n)
+	chunks, _, err := f.fileChunks(ctx, n)
 	if err != nil {
 		return err
 	}

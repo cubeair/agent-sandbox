@@ -132,6 +132,10 @@ type SessionResult struct {
 	PrefetchDropped int64 `json:"prefetchDropped"`
 	PlanFiles       int   `json:"planFiles"`
 	ModelSessions   int   `json:"modelSessions"`
+	// DirLoads counts the tree objects the volume decoded during this session.
+	// It shows how much of the directory tree an on-demand session actually
+	// needed: a sparse trace touches far fewer directories than a full scan.
+	DirLoads int64 `json:"dirLoads"`
 
 	FetchedObjects int64 `json:"fetchedObjects"`
 	L1Hits         int64 `json:"l1Hits"`

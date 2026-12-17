@@ -62,13 +62,13 @@ func (f *FS) open(ctx context.Context, p string, flag int, perm os.FileMode) (*H
 	// read-only volume, refuse the create but allow the POSIX open-or-create
 	// idiom to open a file that already exists.
 	if flag&os.O_CREATE != 0 && f.readOnly {
-		if err := f.checkReadOnlyCreate(rel, flag); err != nil {
+		if err := f.checkReadOnlyCreate(ctx, rel, flag); err != nil {
 			return nil, err
 		}
 		flag &^= os.O_CREATE
 	}
 
-	n, err := f.openNode(rel, flag, perm)
+	n, err := f.openNode(ctx, rel, flag, perm)
 	if err != nil {
 		return nil, err
 	}
@@ -105,10 +105,8 @@ func (f *FS) open(ctx context.Context, p string, flag int, perm os.FileMode) (*H
 // go ahead. It may when the path exists and O_EXCL is clear, because POSIX then
 // treats the call as an ordinary open; a path that would have to be created is
 // a write this volume cannot perform.
-func (f *FS) checkReadOnlyCreate(rel string, flag int) error {
-	f.mu.RLock()
-	_, err := f.resolveLocked(rel)
-	f.mu.RUnlock()
+func (f *FS) checkReadOnlyCreate(ctx context.Context, rel string, flag int) error {
+	_, err := f.resolve(ctx, rel)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return fmt.Errorf("%w: create %s", ErrReadOnly, rel)
@@ -124,21 +122,17 @@ func (f *FS) checkReadOnlyCreate(rel string, flag int) error {
 // openNode resolves the node to open, creating the file when the flags ask for
 // it. Creation and resolution happen under the structure lock; hydration and
 // content IO happen outside it.
-func (f *FS) openNode(rel string, flag int, perm os.FileMode) (*node, error) {
+func (f *FS) openNode(ctx context.Context, rel string, flag int, perm os.FileMode) (*node, error) {
 	if flag&os.O_CREATE == 0 {
-		f.mu.RLock()
-		defer f.mu.RUnlock()
-		return f.resolveLocked(rel)
+		return f.resolve(ctx, rel)
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	parent, err := f.resolveLocked(parentPath(rel))
+	parentRel := parentPath(rel)
+	dirs, err := f.lockLoadedDirs(ctx, parentRel)
 	if err != nil {
 		return nil, err
 	}
-	if parent.kind != KindDir {
-		return nil, fmt.Errorf("%w: %s is a %s", ErrNotDir, parentPath(rel), kindName(parent.kind))
-	}
+	defer f.mu.Unlock()
+	parent := dirs[0]
 	name := basePath(rel)
 	if err := format.ValidateName(name); err != nil {
 		return nil, err

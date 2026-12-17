@@ -16,6 +16,7 @@ package vfs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -206,10 +208,17 @@ func TestStatAndListDoNotFetchContent(t *testing.T) {
 	f.write("a.txt", strings.Repeat("x", 200))
 	f.write("dir/b.txt", "b")
 	f.build()
-	fs := f.open(Options{})
+	source := &classifyingStore{Store: f.objects}
+	cache, err := store.OpenCache(store.CacheOptions{Source: source, MemoryBytes: 1 << 20, VerifyDiskRead: true})
+	if err != nil {
+		t.Fatalf("OpenCache: %v", err)
+	}
+	defer cache.Close()
+	fs := f.open(Options{Objects: cache})
 
-	// Opening loads tree objects; from here on nothing should reach the store.
-	before := f.objects.Gets()
+	// The tree is lazy: metadata operations fetch a directory's tree object the
+	// first time they look inside it. They must never fetch a file object or a
+	// chunk.
 	if _, err := fs.Stat(context.Background(), "a.txt"); err != nil {
 		t.Fatalf("Stat: %v", err)
 	}
@@ -223,9 +232,46 @@ func TestStatAndListDoNotFetchContent(t *testing.T) {
 	if _, err := fs.ReadDir(context.Background(), "dir"); err != nil {
 		t.Fatalf("ReadDir(dir): %v", err)
 	}
-	if got := f.objects.Gets(); got != before {
-		t.Fatalf("metadata operations caused %d store reads", got-before)
+	if got := source.files.Load(); got != 0 {
+		t.Fatalf("metadata operations fetched %d file objects", got)
 	}
+	if got := source.chunks.Load(); got != 0 {
+		t.Fatalf("metadata operations fetched %d chunks", got)
+	}
+	if source.trees.Load() == 0 {
+		t.Fatal("the lazy tree fetched no directory object at all")
+	}
+}
+
+// classifyingStore counts reads by object type, so a test can tell a directory
+// fetch apart from a content fetch.
+type classifyingStore struct {
+	store.Store
+	trees  atomic.Int64
+	files  atomic.Int64
+	chunks atomic.Int64
+}
+
+// Get classifies the object before returning it.
+func (s *classifyingStore) Get(ctx context.Context, digest format.Digest) ([]byte, error) {
+	data, err := s.Store.Get(ctx, digest)
+	if err != nil {
+		return nil, err
+	}
+	var header struct {
+		Format string `json:"format"`
+	}
+	switch {
+	case json.Unmarshal(data, &header) != nil:
+		s.chunks.Add(1)
+	case header.Format == format.TreeFormat:
+		s.trees.Add(1)
+	case header.Format == format.FileFormat:
+		s.files.Add(1)
+	default:
+		s.chunks.Add(1)
+	}
+	return data, nil
 }
 
 func TestReadAtFetchesOnlyCoveringChunks(t *testing.T) {

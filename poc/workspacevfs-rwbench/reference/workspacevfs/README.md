@@ -76,6 +76,12 @@ $ go tool pprof -top /tmp/vfs.test /tmp/cpu.pprof
 
 ## Guarantees and limits
 
+- `vfs.Open` decodes only the root directory object. Every other directory is
+  fetched the first time an operation looks inside it, so opening a snapshot
+  with thousands of directories costs one tree object. `ReadDir` loads the
+  directory it lists; `Stat` and `Open` load only the directories on their path.
+  `Snapshot` loads the whole tree, because it has to write all of it. Metadata
+  operations never fetch file objects or chunks.
 - Objects are verified by digest on every fetch; a mismatch is an error, never a
   short read. A missing chunk is `vfs.ErrChunkMissing`; a corrupt one is
   `vfs.ErrChunkCorrupt`.
@@ -88,6 +94,11 @@ $ go tool pprof -top /tmp/vfs.test /tmp/cpu.pprof
   amplification this version accepts; see the design document. A created or
   truncated file gets an empty spool file immediately, so a snapshot never
   depends on a write having happened.
+- The access journal is compact: it holds one header line and one line per path
+  with that path's final usage in the session, flushed once a second. A newer
+  line replaces an older one, so a crash loses at most the last second of
+  updates. `mode=off` writes no journal at all: it folds nothing, so recording
+  would be pure IO. Recording starts with `dry-run` and `auto`.
 - `Handle.ReadAt` follows `io.ReaderAt`: a read that reaches the end of the file
   returns the bytes it found with `io.EOF`, and `io.Copy` and `io.ReadFull`
   behave as they do on an `os.File`.
@@ -121,10 +132,10 @@ The tests cover the format (determinism, boundary sizes, unknown versions,
 unknown fields), the store (quota, eviction, retention, singleflight, corrupt
 and missing objects), the VFS (only needed chunks fetched, range reads, seek,
 overlay operations, snapshot/diff/restore round trips, meta-only stat and list,
-restart reuse, concurrent reads, path escapes, symlink loops, case collisions,
-hostile restore targets), and the access package (journal truncation, fold
-decay, affinity evidence, plan budgets, corrupt models, prefetch failures,
-cross-session reuse).
+lazy directory loading, restart reuse, concurrent reads, path escapes, symlink
+loops, case collisions, hostile restore targets), and the access package
+(journal truncation and compaction, fold decay, affinity evidence, plan budgets,
+corrupt models, prefetch failures, cross-session reuse).
 
 Only the standard library is used, so the packages build for
 `GOOS=darwin GOARCH=arm64` and `amd64` without cgo.

@@ -33,7 +33,7 @@
       "storeDir": "/workspace/wsvfs-rw/stores/agent-sandbox-r1",
       "objects": 4705,
       "newBytes": 20724593,
-      "buildMs": 2744,
+      "buildMs": 2756,
       "files": 2110,
       "bytes": 20883658,
       "rep": 1
@@ -45,7 +45,7 @@
       "storeDir": "/workspace/wsvfs-rw/stores/agent-sandbox-r2",
       "objects": 4705,
       "newBytes": 20724593,
-      "buildMs": 2947,
+      "buildMs": 2762,
       "files": 2110,
       "bytes": 20883658,
       "rep": 2
@@ -57,7 +57,7 @@
       "storeDir": "/workspace/wsvfs-rw/stores/agent-sandbox-r3",
       "objects": 4705,
       "newBytes": 20724593,
-      "buildMs": 2910,
+      "buildMs": 2847,
       "files": 2110,
       "bytes": 20883658,
       "rep": 3
@@ -69,7 +69,7 @@
       "storeDir": "/workspace/wsvfs-rw/stores/cilium-r1",
       "objects": 45957,
       "newBytes": 217659615,
-      "buildMs": 27267,
+      "buildMs": 29479,
       "files": 21456,
       "bytes": 212684737,
       "rep": 1
@@ -81,7 +81,7 @@
       "storeDir": "/workspace/wsvfs-rw/stores/cilium-r2",
       "objects": 45957,
       "newBytes": 217659615,
-      "buildMs": 26220,
+      "buildMs": 28459,
       "files": 21456,
       "bytes": 212684737,
       "rep": 2
@@ -93,7 +93,7 @@
       "storeDir": "/workspace/wsvfs-rw/stores/cilium-r3",
       "objects": 45957,
       "newBytes": 217659615,
-      "buildMs": 26755,
+      "buildMs": 29918,
       "files": 21456,
       "bytes": 212684737,
       "rep": 3
@@ -149,7 +149,7 @@
       "bytes": 20883658,
       "writes": 0,
       "rules": [
-        "list every directory under the bulk root",
+        "list every directory that directly holds a regular file under the bulk root",
         "read every regular file under the bulk root in 64 KiB chunks",
         "then read a 4 KiB sparse window from 200 files outside the bulk root"
       ],
@@ -206,7 +206,7 @@
       "bytes": 212684737,
       "writes": 0,
       "rules": [
-        "list every directory under the bulk root",
+        "list every directory that directly holds a regular file under the bulk root",
         "read every regular file under the bulk root in 64 KiB chunks",
         "then read a 4 KiB sparse window from 200 files outside the bulk root"
       ],

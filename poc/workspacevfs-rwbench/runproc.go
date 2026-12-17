@@ -134,6 +134,11 @@ func runProcSession(ctx context.Context, opts procOptions) (SessionResult, error
 	result.ReadP99Us = percentile(exec.latencies, 0.99)
 	result.ReadMaxUs = percentile(exec.latencies, 1)
 	result.SessionMs = time.Since(start).Milliseconds()
+	// The volume decodes a directory the first time a session lists it, so this
+	// counter shows how much metadata the trace really needed.
+	if opts.Variant != variantFull {
+		result.DirLoads = opened.volume.DirLoads()
+	}
 
 	if opts.Variant == variantFull {
 		result.DiskPeakBytes = dirSize(opened.restoreDir)
@@ -171,6 +176,10 @@ func runProcSession(ctx context.Context, opts procOptions) (SessionResult, error
 		sessionID := fmt.Sprintf("%s-%s-%s-r%d-s%d", opts.RunID, opts.Variant, opts.Class, opts.Rep, opts.Session)
 		if size, ok := journalBytesFor(opts.StateDir, sessionID); ok {
 			result.JournalBytes, result.JournalSource = size, "measured"
+		} else if opts.Variant == variantOnDemand {
+			// ModeOff runs no policy and writes no journal by design, so B has
+			// nothing to measure rather than a missing measurement.
+			result.JournalSource = "none-mode-off"
 		} else {
 			result.JournalSource = "missing"
 		}

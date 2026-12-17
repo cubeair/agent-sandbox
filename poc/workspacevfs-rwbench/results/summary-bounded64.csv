@@ -1,4 +1,4 @@
-repo,mode,class,variant,n,firstReadMsMedian,firstReadMsMin,firstReadMsMax,firstReadP50Ms,firstReadP90Ms,sessionMsMedian,sessionMsRange,bytesFetchedMedian,cachePeakMedian,journalMedian,diskFootprintMedian,hitRatioMedian,readP50Ms,readP90Ms,task
-cilium,proc,bulk,A,3,32877.5,31904.9,32904.2,32877.5,32904.2,35186.0,1223.0,212684737,212685178,0,212685178,0.0000,0.1,0.1,n/a
-cilium,proc,bulk,B,3,3227.8,2800.2,3347.3,3227.8,3347.3,44309.0,1155.0,217771507,67108838,28579958,95688796,0.0867,1.3,2.6,n/a
-cilium,proc,bulk,C,3,2852.4,2818.2,2912.7,2852.4,2912.7,51732.0,1625.0,217771507,67108847,28579958,95688805,0.0896,1.2,3.3,n/a
+repo,mode,class,variant,n,firstReadMsMedian,firstReadMsMin,firstReadMsMax,firstReadP50Ms,firstReadP90Ms,sessionMsMedian,sessionMsRange,foldMsMedian,bytesFetchedMedian,cachePeakMedian,journalMedian,diskFootprintMedian,hitRatioMedian,readP50Ms,readP90Ms,planFilesMedian,dirLoadsMedian,task
+cilium,proc,bulk,A,3,30186.0,29115.9,33918.1,30186.0,33918.1,32646.0,5213.0,0.0,212684737,212685178,0,212685178,0.0000,0.1,0.1,0,0,n/a
+cilium,proc,bulk,B,3,3181.8,2530.9,3238.8,3181.8,3238.8,36982.0,3624.0,0.0,217770641,67108788,0,67108788,0.0867,1.1,2.0,0,4705,n/a
+cilium,proc,bulk,C,3,2407.7,2261.0,2578.4,2407.7,2578.4,46311.0,2744.0,33.0,217770641,67108819,3497344,70606158,0.0896,1.1,2.8,256,4705,n/a

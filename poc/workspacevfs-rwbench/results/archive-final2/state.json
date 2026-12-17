@@ -1,0 +1,216 @@
+{
+  "workspaces": [
+    {
+      "name": "agent-sandbox",
+      "kind": "medium",
+      "commit": "92f7e358dcd597397163041082b44fe58c90bcb2",
+      "dir": "/workspace/wsvfs-rw/workspaces/agent-sandbox",
+      "files": 2110,
+      "dirs": 594,
+      "symlinks": 1,
+      "bytes": 20883658,
+      "unchangedFiles": 0
+    },
+    {
+      "name": "cilium",
+      "kind": "large",
+      "url": "https://github.com/cilium/cilium.git",
+      "ref": "v1.18.0",
+      "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+      "dir": "/workspace/wsvfs-rw/workspaces/cilium",
+      "files": 21456,
+      "dirs": 4706,
+      "symlinks": 6,
+      "bytes": 212684737,
+      "unchangedFiles": 0
+    }
+  ],
+  "snapshots": [
+    {
+      "repo": "agent-sandbox",
+      "commit": "92f7e358dcd597397163041082b44fe58c90bcb2",
+      "snapshotID": "dbf5c62ef5687d3dc4b5a95742d317d62151409543801a608841b1f6bd90a40e",
+      "storeDir": "/workspace/wsvfs-rw/stores/agent-sandbox-r1",
+      "objects": 4705,
+      "newBytes": 20724593,
+      "buildMs": 2744,
+      "files": 2110,
+      "bytes": 20883658,
+      "rep": 1
+    },
+    {
+      "repo": "agent-sandbox",
+      "commit": "92f7e358dcd597397163041082b44fe58c90bcb2",
+      "snapshotID": "dbf5c62ef5687d3dc4b5a95742d317d62151409543801a608841b1f6bd90a40e",
+      "storeDir": "/workspace/wsvfs-rw/stores/agent-sandbox-r2",
+      "objects": 4705,
+      "newBytes": 20724593,
+      "buildMs": 2947,
+      "files": 2110,
+      "bytes": 20883658,
+      "rep": 2
+    },
+    {
+      "repo": "agent-sandbox",
+      "commit": "92f7e358dcd597397163041082b44fe58c90bcb2",
+      "snapshotID": "dbf5c62ef5687d3dc4b5a95742d317d62151409543801a608841b1f6bd90a40e",
+      "storeDir": "/workspace/wsvfs-rw/stores/agent-sandbox-r3",
+      "objects": 4705,
+      "newBytes": 20724593,
+      "buildMs": 2910,
+      "files": 2110,
+      "bytes": 20883658,
+      "rep": 3
+    },
+    {
+      "repo": "cilium",
+      "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+      "snapshotID": "8ab37721bbcce7778664d73bd8bb2cc27ce9626cc9f9654d3a25b93be3437e9c",
+      "storeDir": "/workspace/wsvfs-rw/stores/cilium-r1",
+      "objects": 45957,
+      "newBytes": 217659615,
+      "buildMs": 27267,
+      "files": 21456,
+      "bytes": 212684737,
+      "rep": 1
+    },
+    {
+      "repo": "cilium",
+      "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+      "snapshotID": "8ab37721bbcce7778664d73bd8bb2cc27ce9626cc9f9654d3a25b93be3437e9c",
+      "storeDir": "/workspace/wsvfs-rw/stores/cilium-r2",
+      "objects": 45957,
+      "newBytes": 217659615,
+      "buildMs": 26220,
+      "files": 21456,
+      "bytes": 212684737,
+      "rep": 2
+    },
+    {
+      "repo": "cilium",
+      "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+      "snapshotID": "8ab37721bbcce7778664d73bd8bb2cc27ce9626cc9f9654d3a25b93be3437e9c",
+      "storeDir": "/workspace/wsvfs-rw/stores/cilium-r3",
+      "objects": 45957,
+      "newBytes": 217659615,
+      "buildMs": 26755,
+      "files": 21456,
+      "bytes": 212684737,
+      "rep": 3
+    }
+  ],
+  "traces": [
+    {
+      "repo": "agent-sandbox",
+      "commit": "92f7e358dcd597397163041082b44fe58c90bcb2",
+      "class": "locate",
+      "seed": 20261217,
+      "path": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/traces/agent-sandbox/locate.jsonl",
+      "ops": 559,
+      "files": 519,
+      "bytes": 6107099,
+      "writes": 0,
+      "rules": [
+        "grep phase reads every candidate .go file in 64 KiB chunks",
+        "candidate set excludes vendor/, third_party/, node_modules/, testdata/",
+        "candidate set is capped at 2500 files in path order",
+        "then stat and read a 4 KiB window around the first match in the 8 files with the most matches"
+      ],
+      "symbol": "SandboxClaim",
+      "matches": 83,
+      "thinkTotalUs": 15018000
+    },
+    {
+      "repo": "agent-sandbox",
+      "commit": "92f7e358dcd597397163041082b44fe58c90bcb2",
+      "class": "fix",
+      "seed": 20261217,
+      "path": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/traces/agent-sandbox/fix.jsonl",
+      "ops": 9,
+      "files": 3,
+      "bytes": 4714,
+      "writes": 2,
+      "rules": [
+        "pick the first three .go files in path order under the fix directory",
+        "read each whole file in 64 KiB chunks, append a comment, read it back",
+        "then run the repository build and test packages against the workspace"
+      ],
+      "root": "internal/utils",
+      "thinkTotalUs": 303253
+    },
+    {
+      "repo": "agent-sandbox",
+      "commit": "92f7e358dcd597397163041082b44fe58c90bcb2",
+      "class": "bulk",
+      "seed": 20261217,
+      "path": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/traces/agent-sandbox/bulk.jsonl",
+      "ops": 4843,
+      "files": 2640,
+      "bytes": 20883658,
+      "writes": 0,
+      "rules": [
+        "list every directory under the bulk root",
+        "read every regular file under the bulk root in 64 KiB chunks",
+        "then read a 4 KiB sparse window from 200 files outside the bulk root"
+      ],
+      "thinkTotalUs": 133708088
+    },
+    {
+      "repo": "cilium",
+      "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+      "class": "locate",
+      "seed": 20261217,
+      "path": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/traces/cilium/locate.jsonl",
+      "ops": 2387,
+      "files": 2351,
+      "bytes": 15666557,
+      "writes": 0,
+      "rules": [
+        "grep phase reads every candidate .go file in 64 KiB chunks",
+        "candidate set excludes vendor/, third_party/, node_modules/, testdata/",
+        "candidate set is capped at 2500 files in path order",
+        "then stat and read a 4 KiB window around the first match in the 8 files with the most matches",
+        "grep is rooted at pkg"
+      ],
+      "symbol": "Endpoint",
+      "root": "pkg",
+      "matches": 515,
+      "thinkTotalUs": 65308456
+    },
+    {
+      "repo": "cilium",
+      "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+      "class": "fix",
+      "seed": 20261217,
+      "path": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/traces/cilium/fix.jsonl",
+      "ops": 15,
+      "files": 4,
+      "bytes": 180976,
+      "writes": 3,
+      "rules": [
+        "pick the first three .go files in path order under the fix directory",
+        "read each whole file in 64 KiB chunks, append a comment, read it back",
+        "then run the repository build and test packages against the workspace"
+      ],
+      "root": "pkg/option",
+      "thinkTotalUs": 461147
+    },
+    {
+      "repo": "cilium",
+      "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+      "class": "bulk",
+      "seed": 20261217,
+      "path": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/traces/cilium/bulk.jsonl",
+      "ops": 47832,
+      "files": 25154,
+      "bytes": 212684737,
+      "writes": 0,
+      "rules": [
+        "list every directory under the bulk root",
+        "read every regular file under the bulk root in 64 KiB chunks",
+        "then read a 4 KiB sparse window from 200 files outside the bulk root"
+      ],
+      "thinkTotalUs": 1316518948
+    }
+  ]
+}

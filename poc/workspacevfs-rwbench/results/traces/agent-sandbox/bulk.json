@@ -9,7 +9,7 @@
   "bytes": 20883658,
   "writes": 0,
   "rules": [
-    "list every directory under the bulk root",
+    "list every directory that directly holds a regular file under the bulk root",
     "read every regular file under the bulk root in 64 KiB chunks",
     "then read a 4 KiB sparse window from 200 files outside the bulk root"
   ],

@@ -1,3 +1,3 @@
 variant,l2Hits,sessionMs,readP50Us,hitRatio
-verify-on,0,29896,1212,0.0897
-verify-off,0,29231,1184,0.0897
+verify-on,0,24662,1005,0.0897
+verify-off,0,26565,1041,0.0897

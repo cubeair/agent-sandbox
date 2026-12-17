@@ -1,0 +1,21 @@
+{
+  "cacheBytes": 536870912,
+  "command": "/workspace/wsvfs-rw/bin/rwbench run --repo-root /tmp/vfs-final --data /workspace/wsvfs-rw --results /workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results --run-id final3 --repos agent-sandbox,cilium --classes locate,fix,bulk --variants A,B,C --modes proc,mount --reps 3",
+  "concurrency": 2,
+  "cpus": 5,
+  "dropCaches": false,
+  "goVersion": "go1.27.4",
+  "gomaxprocs": 4,
+  "memoryBytes": 268435456,
+  "notes": [
+    "proc sessions run in this process; mount sessions run in a child inside unshare -Urm with a DirectMount FUSE mount",
+    "every measured session starts with an empty L1 and L2 cache",
+    "variant C learns in two unmeasured sessions with throwaway caches",
+    "A's firstReadUs includes the whole restore; mount firstReadUs includes mount setup"
+  ],
+  "reps": 3,
+  "runID": "final3",
+  "seed": 20261217,
+  "startedAt": "2026-12-17T17:44:10.346316167Z",
+  "version": "rwbench-1"
+}
