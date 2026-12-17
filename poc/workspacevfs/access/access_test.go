@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,6 +174,83 @@ func TestOffModeRecordsAndNeverPrefetches(t *testing.T) {
 	}
 	if _, err := os.Stat(journal); err != nil {
 		t.Fatalf("journal missing: %v", err)
+	}
+}
+
+// TestEOFShortReadIsASuccessfulRead is the regression test for the access layer
+// counting a short read that carries io.EOF as a failed read. Metrics, hits, the
+// journal and the learned model all have to treat it as a normal read.
+func TestEOFShortReadIsASuccessfulRead(t *testing.T) {
+	stateDir := t.TempDir()
+	core := newFakeCore(map[string]int64{"a.txt": 100, "b.txt": 200})
+	core.total = 1 << 30
+	tune := func(cfg *Config) { cfg.MinScore = 1.0 }
+
+	first := newSession(t, stateDir, ModeAuto, core, tune)
+	shortRead := func(path string, length int64) {
+		first.Observe(vfs.Event{
+			Op:           vfs.OpReadAt,
+			Path:         path,
+			Length:       length,
+			BytesFetched: length,
+			Duration:     time.Millisecond,
+			Err:          io.EOF,
+		})
+	}
+	shortRead("a.txt", 100)
+	shortRead("b.txt", 200)
+	first.mu.Lock()
+	_, seen := first.seen["a.txt"]
+	_, read := first.read["a.txt"]
+	first.mu.Unlock()
+	if !seen || !read {
+		t.Fatal("the policy did not learn a path read through a short EOF read")
+	}
+	// A read at the end of the file carries io.EOF with no bytes: a normal end,
+	// neither a failed read nor a cache hit.
+	first.Observe(vfs.Event{
+		Op:       vfs.OpReadAt,
+		Path:     "a.txt",
+		Length:   0,
+		Duration: time.Millisecond,
+		Err:      io.EOF,
+	})
+	metrics, err := first.Close(context.Background())
+	if err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if metrics.FirstReadUs == 0 {
+		t.Fatalf("a short EOF read did not set the first read time: %+v", metrics)
+	}
+	if metrics.Reads != 3 || metrics.Hits != 0 || metrics.BytesRequested != 300 {
+		t.Fatalf("metrics = %+v", metrics)
+	}
+	if metrics.ModelSessions != 1 {
+		t.Fatalf("short EOF reads were not learned: %+v", metrics)
+	}
+	journal, err := os.ReadFile(first.JournalPath())
+	if err != nil {
+		t.Fatalf("read journal: %v", err)
+	}
+	if strings.Contains(string(journal), `"err"`) {
+		t.Fatalf("journal recorded an error for a normal EOF: %s", journal)
+	}
+
+	// The model the first session learned drives prefetch in the next one.
+	second := newSession(t, stateDir, ModeAuto, core, tune)
+	if second.modelSessions != 1 {
+		t.Fatalf("second session started with %d sessions of model", second.modelSessions)
+	}
+	observeRead(second, "a.txt", 100, 0)
+	deadline := time.Now().Add(2 * time.Second)
+	for core.attemptCount() < 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := second.Close(context.Background()); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+	if got := core.prefetched(); len(got) != 2 {
+		t.Fatalf("prefetch driven by a model learned from EOF short reads = %v", got)
 	}
 }
 

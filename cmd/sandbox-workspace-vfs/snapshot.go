@@ -188,6 +188,18 @@ func runInspect(ctx context.Context, command string, args []string) error {
 			return err
 		}
 		defer handle.Close()
+		attr, err := handle.Stat()
+		if err != nil {
+			return err
+		}
+		// A read at the end of the file yields nothing and succeeds; an offset
+		// past the end is a typo, and exit 0 would hide it.
+		if *offset < 0 {
+			return fmt.Errorf("%w: negative offset %d", format.ErrInvalidRange, *offset)
+		}
+		if *offset > attr.Size {
+			return fmt.Errorf("%w: offset %d is past the end of a %d byte file", format.ErrInvalidRange, *offset, attr.Size)
+		}
 		buf := make([]byte, 64<<10)
 		position := *offset
 		remaining := *length

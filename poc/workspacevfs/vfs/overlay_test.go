@@ -296,10 +296,22 @@ func TestReadOnlyVolumeRejectsWrites(t *testing.T) {
 	if _, err := fs.Open(ctx, "a.txt", os.O_WRONLY, 0); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("Open for write = %v", err)
 	}
-	// O_CREATE is a write even with O_RDONLY, and a read-only volume has no
-	// spool directory to put the new file in.
+	// O_CREATE only fails when it would create: POSIX treats O_CREAT without
+	// O_EXCL on an existing file as an ordinary open, and that works here too.
 	if _, err := fs.Open(ctx, "new.txt", os.O_RDONLY|os.O_CREATE, 0o644); !errors.Is(err, ErrReadOnly) {
-		t.Fatalf("Open with O_CREATE on a read-only volume = %v", err)
+		t.Fatalf("O_CREATE for a missing file on a read-only volume = %v, want ErrReadOnly", err)
+	}
+	existing, err := fs.Open(ctx, "a.txt", os.O_RDONLY|os.O_CREATE, 0o644)
+	if err != nil {
+		t.Fatalf("O_CREATE for an existing file on a read-only volume = %v, want success", err)
+	}
+	defer existing.Close()
+	buf := make([]byte, 1)
+	if _, err := existing.ReadAt(buf, 0); err != nil || string(buf) != "x" {
+		t.Fatalf("read through an open-or-create handle = %q, %v", buf, err)
+	}
+	if _, err := fs.Open(ctx, "a.txt", os.O_RDONLY|os.O_CREATE|os.O_EXCL, 0o644); !errors.Is(err, ErrExists) {
+		t.Fatalf("O_CREATE|O_EXCL for an existing file = %v, want ErrExists", err)
 	}
 	if err := fs.Mkdir(ctx, "dir", 0o755); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("Mkdir = %v", err)

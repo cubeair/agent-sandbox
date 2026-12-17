@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -390,7 +391,10 @@ func (s *Session) Observe(ev vfs.Event) {
 		return
 	}
 	s.rec.Observe(ev)
-	if ev.Err != nil || ev.Length == 0 {
+	// io.EOF with bytes is a successful short read, and io.EOF with no bytes is
+	// the end of the file: neither says the read failed.
+	atEOF := errors.Is(ev.Err, io.EOF)
+	if (ev.Err != nil && !atEOF) || ev.Length == 0 {
 		return
 	}
 	if ev.Op != vfs.OpRead && ev.Op != vfs.OpReadAt {

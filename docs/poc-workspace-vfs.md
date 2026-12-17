@@ -244,7 +244,10 @@ too. `rename` and `remove` only change the tree.
 Overlay operations: `Open` with `O_CREATE`, `O_EXCL`, `O_TRUNC`, `O_APPEND`;
 `Mkdir`; `Remove` (files, symlinks, empty directories); `Rename` (replace
 semantics, refusing to move a directory into itself); `Truncate` (grow fills
-with zeros); `Write` and `WriteAt`.
+with zeros); `Write` and `WriteAt`. On a read-only volume `O_CREATE` fails with
+`ErrReadOnly` only when it would create a file, and `O_EXCL` on an existing path
+returns `ErrExists`; opening an existing file with `O_RDONLY|O_CREATE` succeeds,
+as POSIX treats `O_CREAT` without `O_EXCL`.
 
 An open handle survives `rename` and `remove`: it points at the node, not at the
 path. Handles serialize their own operations, so two goroutines on one handle
@@ -289,6 +292,11 @@ The journal is JSONL, one record per line, with the schema in
 `cache_hit`, `duration_us`, `err`). Writes are asynchronous: `Observe` copies the
 event into a bounded queue and drops it when full, so recording can never stall a
 read. A dropped record increments `records_dropped`.
+
+`io.EOF` is not an error here. A short read that returned bytes carries
+`io.EOF`; `Observe` still counts it for `first_read_us`, `hits`, and the
+learned model, and the journal leaves `err` empty. A read at the end of a
+file returns no bytes and no error to record.
 
 State lives outside the workspace:
 

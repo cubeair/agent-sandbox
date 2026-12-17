@@ -16,6 +16,7 @@ package vfs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -57,10 +58,14 @@ func (f *FS) open(ctx context.Context, p string, flag int, perm os.FileMode) (*H
 	if writable && f.readOnly {
 		return nil, fmt.Errorf("%w: open %s for writing", ErrReadOnly, rel)
 	}
-	// O_CREATE mutates the tree and materializes a spool file, so it is a write
-	// even when the handle is opened read-only.
+	// O_CREATE only mutates the tree when it actually creates the file. On a
+	// read-only volume, refuse the create but allow the POSIX open-or-create
+	// idiom to open a file that already exists.
 	if flag&os.O_CREATE != 0 && f.readOnly {
-		return nil, fmt.Errorf("%w: create %s", ErrReadOnly, rel)
+		if err := f.checkReadOnlyCreate(rel, flag); err != nil {
+			return nil, err
+		}
+		flag &^= os.O_CREATE
 	}
 
 	n, err := f.openNode(rel, flag, perm)
@@ -94,6 +99,26 @@ func (f *FS) open(ctx context.Context, p string, flag int, perm os.FileMode) (*H
 		ctx:      ctx,
 	}
 	return handle, nil
+}
+
+// checkReadOnlyCreate reports whether an O_CREATE open on a read-only volume may
+// go ahead. It may when the path exists and O_EXCL is clear, because POSIX then
+// treats the call as an ordinary open; a path that would have to be created is
+// a write this volume cannot perform.
+func (f *FS) checkReadOnlyCreate(rel string, flag int) error {
+	f.mu.RLock()
+	_, err := f.resolveLocked(rel)
+	f.mu.RUnlock()
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return fmt.Errorf("%w: create %s", ErrReadOnly, rel)
+		}
+		return err
+	}
+	if flag&os.O_EXCL != 0 {
+		return fmt.Errorf("%w: %s", ErrExists, rel)
+	}
+	return nil
 }
 
 // openNode resolves the node to open, creating the file when the flags ask for

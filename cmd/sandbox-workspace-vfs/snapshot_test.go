@@ -16,11 +16,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/store"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
@@ -58,10 +60,7 @@ func captureStdout(t *testing.T, fn func() error) string {
 	defer func() {
 		os.Stdout = original
 	}()
-	if err := fn(); err != nil {
-		file.Close()
-		t.Fatalf("command: %v", err)
-	}
+	cmdErr := fn()
 	if err := file.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -69,7 +68,37 @@ func captureStdout(t *testing.T, fn func() error) string {
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
 	}
+	if cmdErr != nil {
+		t.Fatalf("command: %v", cmdErr)
+	}
 	return string(data)
+}
+
+// captureFailedCommand runs fn, expects it to fail, and returns what it printed
+// and the error it reported.
+func captureFailedCommand(t *testing.T, fn func() error) (string, error) {
+	t.Helper()
+	file, err := os.CreateTemp(t.TempDir(), "stdout")
+	if err != nil {
+		t.Fatalf("CreateTemp: %v", err)
+	}
+	original := os.Stdout
+	os.Stdout = file
+	defer func() {
+		os.Stdout = original
+	}()
+	cmdErr := fn()
+	if err := file.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	data, err := os.ReadFile(file.Name())
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if cmdErr == nil {
+		t.Fatalf("command succeeded and printed %q, want an error", data)
+	}
+	return string(data), cmdErr
 }
 
 // TestCatRangeReadsOnlyRequestedLength is the regression test for a cat loop
@@ -121,6 +150,41 @@ func TestCatRangeReadsOnlyRequestedLength(t *testing.T) {
 					tc.args, len(got), got, len(tc.want), tc.want)
 			}
 		})
+	}
+}
+
+// TestCatRejectsOffsetPastEOF checks the CLI signal for an offset typo. A read
+// at the end of the file is a successful empty read; anything past it is an
+// error, because exit 0 with no output would hide the mistake.
+func TestCatRejectsOffsetPastEOF(t *testing.T) {
+	content := strings.Repeat("0123456789", 10) // 100 bytes
+	storeDir, id := snapshotFixture(t, content)
+	base := []string{"--store", storeDir, "--snapshot", id, "--path", "a.txt"}
+
+	args := append(append([]string{}, base...), "--offset", "100", "--length", "5")
+	got := captureStdout(t, func() error {
+		return runInspect(context.Background(), "cat", args)
+	})
+	if got != "" {
+		t.Fatalf("cat at the end of the file printed %q, want nothing", got)
+	}
+
+	args = append(append([]string{}, base...), "--offset", "101", "--length", "5")
+	out, err := captureFailedCommand(t, func() error {
+		return runInspect(context.Background(), "cat", args)
+	})
+	if !errors.Is(err, format.ErrInvalidRange) {
+		t.Fatalf("cat past the end = %v, want format.ErrInvalidRange", err)
+	}
+	if out != "" {
+		t.Fatalf("cat past the end printed %q before failing", out)
+	}
+
+	args = append(append([]string{}, base...), "--offset", "-1")
+	if _, err := captureFailedCommand(t, func() error {
+		return runInspect(context.Background(), "cat", args)
+	}); !errors.Is(err, format.ErrInvalidRange) {
+		t.Fatalf("cat with a negative offset = %v, want format.ErrInvalidRange", err)
 	}
 }
 

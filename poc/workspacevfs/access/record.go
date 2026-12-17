@@ -27,6 +27,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -174,11 +175,15 @@ func (r *Recorder) Observe(ev vfs.Event) {
 	}
 	r.ops.Add(1)
 	isRead := ev.Op == vfs.OpRead || ev.Op == vfs.OpReadAt
+	// io.EOF is how a reader reports the end of a file, not a failure: a short
+	// read that returned bytes succeeded, and a read that returned none simply
+	// reached the end.
+	atEOF := isRead && errors.Is(ev.Err, io.EOF)
 	if isRead {
 		r.reads.Add(1)
 		r.requested.Add(ev.Length)
 		r.fetched.Add(ev.BytesFetched)
-		if ev.Err == nil && ev.Length > 0 {
+		if (ev.Err == nil || atEOF) && ev.Length > 0 {
 			now := r.cfg.Now().UnixNano()
 			r.firstRead.CompareAndSwap(0, now)
 			r.lastRead.Store(now)
@@ -186,7 +191,7 @@ func (r *Recorder) Observe(ev vfs.Event) {
 		// A read that asked for bytes and fetched none was served by the
 		// cache; an empty read or a probe at the end of a file says nothing
 		// about the cache and is not counted.
-		if ev.Err == nil && ev.BytesFetched == 0 && ev.Length > 0 {
+		if (ev.Err == nil || atEOF) && ev.BytesFetched == 0 && ev.Length > 0 {
 			r.hits.Add(1)
 		}
 	}
@@ -215,7 +220,7 @@ func (r *Recorder) Observe(ev vfs.Event) {
 	if len(ev.Blocks) > 0 {
 		record.Blocks = append([]uint32(nil), ev.Blocks...)
 	}
-	if ev.Err != nil {
+	if ev.Err != nil && !atEOF {
 		record.Err = ev.Err.Error()
 	}
 	select {

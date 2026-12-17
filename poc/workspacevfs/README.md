@@ -94,6 +94,13 @@ $ go tool pprof -top /tmp/vfs.test /tmp/cpu.pprof
 - Spool file names carry a per-volume prefix. Two volumes can share a
   `SpoolDir` without reading each other's writes, and the FS never deletes files
   from a directory the caller supplied.
+- On a read-only volume, `O_CREATE` refuses only the cases that would create a
+  file: a missing path is `ErrReadOnly`, and `O_EXCL` on an existing path is
+  `ErrExists`. Opening an existing file with `O_RDONLY|O_CREATE` works, the way
+  POSIX treats `O_CREAT` without `O_EXCL`.
+- `cat --offset` equal to the file size prints nothing and exits 0. An offset
+  past the end, or a negative one, is an error and exits 1, because exit 0 with
+  no output would hide a typo.
 - No hard links, sparse files, xattrs, ACLs, ownership, `mmap`, or platform
   advisory locks. The access state directory serializes writers with an
   exclusive-create lock file and a stale timeout, which behaves the same on
