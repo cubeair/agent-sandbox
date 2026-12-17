@@ -181,7 +181,7 @@ fs.Truncate(ctx, path, size)       error
 fs.Lookup(path)                    (size, digest, ok)   // no IO
 fs.Prefetch(ctx, path)             error
 fs.PrefetchBlocks(ctx, path, blks) error
-fs.SetRetention(path, grade)       error
+fs.SetRetention(ctx, path, grade)  error
 fs.Snapshot(ctx)                   (SnapshotResult, error)
 fs.Close()                         error
 
@@ -206,6 +206,19 @@ This is an explicit trade: opening a snapshot with thousands of directories cost
 one object instead of thousands, and the cost moves to the directories a session
 actually visits. `FS.DirLoads()` reports how many tree objects a volume has
 decoded, which is how the lazy tree is measured.
+
+The tree is mutable, and a rename moves entries between directories while other
+calls run. `ReadDir` therefore copies the name of each entry under the volume
+lock, because the map key is the stable name; a node's own `name` field is
+rewritten by `Rename` and must not be read after the lock is dropped. Structural
+operations (`Mkdir`, `Remove`, `Rename`, `Open` with `O_CREATE`) release the
+volume lock while they decode a directory that a concurrent rename moved onto
+their path, then resolve again and repeat until the loaded node is still the one
+the tree holds. The exception is the emptiness check of a directory that is
+about to be replaced or removed: that decode stays under the lock, because
+splitting it would mean releasing the lock in the middle of the operation and
+revalidating both parents. The path only runs when the target directory was
+never listed.
 
 ### 4.3 Range reads fetch only what they cover
 

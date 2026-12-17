@@ -67,8 +67,8 @@ type Core interface {
 	PrefetchBlocks(ctx context.Context, path string, blocks []uint32) error
 
 	// SetRetention asks the cache to keep (grade > 0) or release (grade 0) the
-	// chunks of a file.
-	SetRetention(path string, grade uint8) error
+	// chunks of a file. The context bounds the metadata the call may fetch.
+	SetRetention(ctx context.Context, path string, grade uint8) error
 }
 
 // Config configures one session.
@@ -469,7 +469,7 @@ func (s *Session) maybePrefetchSuccessor(path string) {
 
 // onPrefetched records what a completed prefetch pulled in, and asks the cache
 // to keep it while the retention budget allows.
-func (s *Session) onPrefetched(job prefetchJob) {
+func (s *Session) onPrefetched(ctx context.Context, job prefetchJob) {
 	s.mu.Lock()
 	s.fetched[job.path] += job.bytes
 	s.mu.Unlock()
@@ -485,7 +485,7 @@ func (s *Session) onPrefetched(job prefetchJob) {
 	s.mu.Unlock()
 	// A retention hint can fail without consequence: it only changes which
 	// cache entries eviction prefers.
-	_ = s.core.SetRetention(job.path, job.grade)
+	_ = s.core.SetRetention(ctx, job.path, job.grade)
 }
 
 // PrefetchStats reports what the prefetch pool has done so far. Tests and the
@@ -734,7 +734,7 @@ type prefetcher struct {
 	wg      sync.WaitGroup
 	ctx     context.Context
 	cancel  context.CancelFunc
-	onDone  func(prefetchJob)
+	onDone  func(context.Context, prefetchJob)
 	used    atomic.Int64
 	files   atomic.Int64
 	bytes   atomic.Int64
@@ -743,7 +743,7 @@ type prefetcher struct {
 }
 
 // newPrefetcher starts the worker pool.
-func newPrefetcher(ctx context.Context, core Core, workers int, onDone func(prefetchJob)) *prefetcher {
+func newPrefetcher(ctx context.Context, core Core, workers int, onDone func(context.Context, prefetchJob)) *prefetcher {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	p := &prefetcher{
 		core:   core,
@@ -812,7 +812,7 @@ func (p *prefetcher) run(job prefetchJob) {
 	p.files.Add(1)
 	p.bytes.Add(job.bytes)
 	if p.onDone != nil {
-		p.onDone(job)
+		p.onDone(p.ctx, job)
 	}
 }
 

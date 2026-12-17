@@ -93,7 +93,7 @@ func (c *fakeCore) PrefetchBlocks(_ context.Context, path string, blocks []uint3
 	return nil
 }
 
-func (c *fakeCore) SetRetention(path string, grade uint8) error {
+func (c *fakeCore) SetRetention(_ context.Context, path string, grade uint8) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.retention[path] = grade

@@ -15,6 +15,7 @@
 package vfs
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -242,6 +243,46 @@ func (f *FS) loadDirLocked(ctx context.Context, dir *node) error {
 	return nil
 }
 
+// lockLoadedDirs resolves each path to a directory, loads its entries, and
+// returns the nodes with f.mu held for writing. The caller must unlock f.mu.
+//
+// The load runs outside the volume lock, so decoding a tree object does not
+// stall other operations. A rename can move a directory onto one of the paths
+// between the load and the lock, so the helper resolves every path again under
+// the lock and repeats until the loaded nodes are the ones the tree holds. The
+// retry only happens when a structural write races with a rename.
+func (f *FS) lockLoadedDirs(ctx context.Context, rels ...string) ([]*node, error) {
+	for {
+		dirs := make([]*node, len(rels))
+		for i, rel := range rels {
+			dir, err := f.resolve(ctx, rel)
+			if err != nil {
+				return nil, err
+			}
+			if dir.kind != KindDir {
+				return nil, fmt.Errorf("%w: %s is a %s", ErrNotDir, rel, kindName(dir.kind))
+			}
+			if err := f.loadDir(ctx, dir); err != nil {
+				return nil, err
+			}
+			dirs[i] = dir
+		}
+		f.mu.Lock()
+		stable := true
+		for i, rel := range rels {
+			current, err := f.resolveLoadedLocked(rel)
+			if err != nil || current != dirs[i] {
+				stable = false
+				break
+			}
+		}
+		if stable {
+			return dirs, nil
+		}
+		f.mu.Unlock()
+	}
+}
+
 // decodeDir reads one tree object and builds the child nodes it lists. An empty
 // digest means a directory that was created in the overlay and has no entries.
 func (f *FS) decodeDir(ctx context.Context, dir *node, digest format.Digest) (map[string]*node, error) {
@@ -444,26 +485,27 @@ func (f *FS) readDir(ctx context.Context, p string) ([]DirEntry, error) {
 	if err := f.loadDir(ctx, n); err != nil {
 		return nil, err
 	}
+	// The map key is the entry's name, and it is the only stable one: a
+	// concurrent Rename rewrites node.name under the write lock. Snapshot the
+	// pairs here so the result is built from the locked view alone.
+	type listed struct {
+		name  string
+		child *node
+	}
 	f.mu.RLock()
-	names := make([]string, 0, len(n.children))
-	children := make([]*node, 0, len(n.children))
+	entries := make([]listed, 0, len(n.children))
 	for name, child := range n.children {
 		if child.removed {
 			continue
 		}
-		names = append(names, name)
-		children = append(children, child)
+		entries = append(entries, listed{name: name, child: child})
 	}
 	f.mu.RUnlock()
 
-	slices.Sort(names)
-	byName := make(map[string]*node, len(children))
-	for _, child := range children {
-		byName[child.name] = child
-	}
-	out := make([]DirEntry, 0, len(names))
-	for _, name := range names {
-		out = append(out, DirEntry{Name: name, Attr: byName[name].attr()})
+	slices.SortFunc(entries, func(a, b listed) int { return cmp.Compare(a.name, b.name) })
+	out := make([]DirEntry, 0, len(entries))
+	for _, entry := range entries {
+		out = append(out, DirEntry{Name: entry.name, Attr: entry.child.attr()})
 	}
 	return out, nil
 }
@@ -493,24 +535,12 @@ func (f *FS) mkdir(ctx context.Context, p string, mode os.FileMode) error {
 	if err := format.ValidateName(name); err != nil {
 		return err
 	}
-	if err := f.ensurePath(ctx, parentRel); err != nil {
-		return err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	parent, err := f.resolveLoadedLocked(parentRel)
+	dirs, err := f.lockLoadedDirs(ctx, parentRel)
 	if err != nil {
 		return err
 	}
-	if parent.kind != KindDir {
-		return fmt.Errorf("%w: %s is a %s", ErrNotDir, parentRel, kindName(parent.kind))
-	}
-	// A concurrent rename can move an unloaded directory onto this path between
-	// ensurePath and the lock. Writing its children map would panic on a nil
-	// map, so load it here.
-	if err := f.loadDirLocked(ctx, parent); err != nil {
-		return err
-	}
+	defer f.mu.Unlock()
+	parent := dirs[0]
 	if _, ok := parent.children[name]; ok {
 		return fmt.Errorf("%w: %s", ErrExists, rel)
 	}
@@ -548,19 +578,12 @@ func (f *FS) remove(ctx context.Context, p string) error {
 		return fmt.Errorf("%w: cannot remove the root", ErrUnsupported)
 	}
 	parentRel := parentPath(rel)
-	if err := f.ensurePath(ctx, parentRel); err != nil {
-		return err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	parent, err := f.resolveLoadedLocked(parentRel)
+	dirs, err := f.lockLoadedDirs(ctx, parentRel)
 	if err != nil {
 		return err
 	}
-	// See mkdir: the parent may have been swapped for an unloaded directory.
-	if err := f.loadDirLocked(ctx, parent); err != nil {
-		return err
-	}
+	defer f.mu.Unlock()
+	parent := dirs[0]
 	name := basePath(rel)
 	child, ok := parent.children[name]
 	if !ok || child.removed {
@@ -568,7 +591,10 @@ func (f *FS) remove(ctx context.Context, p string) error {
 	}
 	if child.kind == KindDir {
 		// An unloaded directory is not an empty one: the check has to look at
-		// the entries the tree object lists.
+		// the entries the tree object lists. This is the one decode left under
+		// the lock. Moving it out would mean releasing the lock in the middle of
+		// the removal and resolving parent and child again, and it only happens
+		// when the directory being removed was never listed.
 		if err := f.loadDirLocked(ctx, child); err != nil {
 			return err
 		}
@@ -618,36 +644,16 @@ func (f *FS) rename(ctx context.Context, from, to string) error {
 	}
 	sourceParentRel := parentPath(sourceRel)
 	targetParentRel := parentPath(targetRel)
-	if err := f.ensurePath(ctx, sourceParentRel); err != nil {
-		return err
-	}
-	if err := f.ensurePath(ctx, targetParentRel); err != nil {
-		return err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	sourceParent, err := f.resolveLoadedLocked(sourceParentRel)
+	dirs, err := f.lockLoadedDirs(ctx, sourceParentRel, targetParentRel)
 	if err != nil {
 		return err
 	}
-	// A rename between ensurePath and the lock can put an unloaded directory on
-	// either parent path; see mkdir.
-	if err := f.loadDirLocked(ctx, sourceParent); err != nil {
-		return err
-	}
+	defer f.mu.Unlock()
+	sourceParent := dirs[0]
+	targetParent := dirs[1]
 	source, ok := sourceParent.children[basePath(sourceRel)]
 	if !ok || source.removed {
 		return fmt.Errorf("%w: %s", ErrNotFound, sourceRel)
-	}
-	targetParent, err := f.resolveLoadedLocked(targetParentRel)
-	if err != nil {
-		return err
-	}
-	if targetParent.kind != KindDir {
-		return fmt.Errorf("%w: %s is a %s", ErrNotDir, parentPath(targetRel), kindName(targetParent.kind))
-	}
-	if err := f.loadDirLocked(ctx, targetParent); err != nil {
-		return err
 	}
 	targetName := basePath(targetRel)
 	if existing, ok := targetParent.children[targetName]; ok {
@@ -660,6 +666,8 @@ func (f *FS) rename(ctx context.Context, from, to string) error {
 			return fmt.Errorf("%w: %s is a %s", ErrNotDir, targetRel, kindName(existing.kind))
 		}
 		if existing.kind == KindDir {
+			// See remove: this decode stays under the lock because the rename
+			// transaction cannot be split without revalidating both parents.
 			if err := f.loadDirLocked(ctx, existing); err != nil {
 				return err
 			}
@@ -767,20 +775,6 @@ func (f *FS) emit(ev Event) {
 	}
 }
 
-// ensurePath loads the directories on a path, including the last component when
-// it is a directory, so a structural operation can resolve it under f.mu without
-// doing IO there.
-func (f *FS) ensurePath(ctx context.Context, p string) error {
-	n, err := f.resolve(ctx, p)
-	if err != nil {
-		return err
-	}
-	if n.kind == KindDir {
-		return f.loadDir(ctx, n)
-	}
-	return nil
-}
-
 // resolve walks a normalized path and loads each directory it needs on the way.
 // It never holds f.mu across a load, so fetching a tree object cannot stall
 // other readers.
@@ -844,7 +838,7 @@ func (f *FS) resolve(ctx context.Context, p string) (*node, error) {
 
 // resolveLoadedLocked resolves a normalized path without loading anything. The
 // caller holds f.mu, and every directory on the path must already be loaded;
-// structural operations call ensurePath first for that reason.
+// lockLoadedDirs arranges that for structural operations.
 func (f *FS) resolveLoadedLocked(p string) (*node, error) {
 	segments := splitPath(p)
 	current := f.root

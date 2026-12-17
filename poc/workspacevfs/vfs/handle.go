@@ -127,23 +127,12 @@ func (f *FS) openNode(ctx context.Context, rel string, flag int, perm os.FileMod
 		return f.resolve(ctx, rel)
 	}
 	parentRel := parentPath(rel)
-	if err := f.ensurePath(ctx, parentRel); err != nil {
-		return nil, err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	parent, err := f.resolveLoadedLocked(parentRel)
+	dirs, err := f.lockLoadedDirs(ctx, parentRel)
 	if err != nil {
 		return nil, err
 	}
-	if parent.kind != KindDir {
-		return nil, fmt.Errorf("%w: %s is a %s", ErrNotDir, parentPath(rel), kindName(parent.kind))
-	}
-	// A concurrent rename can put an unloaded directory on the parent path; see
-	// FS.mkdir.
-	if err := f.loadDirLocked(ctx, parent); err != nil {
-		return nil, err
-	}
+	defer f.mu.Unlock()
+	parent := dirs[0]
 	name := basePath(rel)
 	if err := format.ValidateName(name); err != nil {
 		return nil, err

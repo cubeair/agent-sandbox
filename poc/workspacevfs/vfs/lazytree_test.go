@@ -24,6 +24,7 @@ import (
 	"sort"
 	"sync"
 	"testing"
+	"time"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/store"
@@ -293,20 +294,178 @@ func TestConcurrentStructuralWritesAndListings(t *testing.T) {
 	wg.Wait()
 }
 
+// TestConcurrentReadDirAndRename keeps a reader listing a directory while
+// another goroutine renames one of its entries. ReadDir snapshots the names
+// under the volume lock and builds the result outside it, so it must not read
+// the mutable node name afterwards: a rename between the two steps used to leave
+// the lookup map without an entry and crash on a nil node.
+func TestConcurrentReadDirAndRename(t *testing.T) {
+	f := newFixture(t)
+	const files = 256
+	f.mkdir("hot")
+	for i := range files {
+		f.write(fmt.Sprintf("hot/f%03d", i), "x")
+	}
+	f.build()
+	volume := f.open(Options{})
+	ctx := context.Background()
+
+	const rounds = 5000
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for range rounds {
+			entries, err := volume.ReadDir(ctx, "hot")
+			if err != nil {
+				// A concurrent rename can move the directory itself; here it
+				// stays put, so a failure is a real bug.
+				t.Errorf("ReadDir(hot): %v", err)
+				return
+			}
+			for _, entry := range entries {
+				if entry.Name == "" || entry.Attr.Kind == 0 {
+					t.Errorf("ReadDir(hot) returned an empty entry: %+v", entry)
+					return
+				}
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range rounds {
+			if err := volume.Rename(ctx, "hot/f000", "hot/moved"); err != nil {
+				t.Errorf("Rename(f000, moved): %v", err)
+				return
+			}
+			if err := volume.Rename(ctx, "hot/moved", "hot/f000"); err != nil {
+				t.Errorf("Rename(moved, f000): %v", err)
+				return
+			}
+		}
+	}()
+	wg.Wait()
+
+	entries, err := volume.ReadDir(ctx, "hot")
+	if err != nil {
+		t.Fatalf("final ReadDir(hot): %v", err)
+	}
+	if len(entries) != files {
+		t.Fatalf("final listing has %d entries, want %d", len(entries), files)
+	}
+}
+
+// blockingSource stalls the first read of one tree object until the test
+// releases it, so a test can look at the volume while a decode is in flight.
+type blockingSource struct {
+	store.Source
+	digest  format.Digest
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingSource) Get(ctx context.Context, d format.Digest) ([]byte, error) {
+	if d == b.digest {
+		b.once.Do(func() {
+			close(b.entered)
+			<-b.release
+		})
+	}
+	return b.Source.Get(ctx, d)
+}
+
+// TestStructuralWriteDecodesOutsideTheLock checks the property that keeps lazy
+// loading from stalling the volume: a structural write may decode a tree object
+// a rename moved onto its path, but it must not hold the volume lock while it
+// does. The volume is left locked by the helper on purpose; the goroutine
+// unlocks it before signalling.
+func TestStructuralWriteDecodesOutsideTheLock(t *testing.T) {
+	f := lazyFixture(t, 4)
+	ctx := context.Background()
+	probe := f.open(Options{ReadOnly: true})
+	root := probe.snapshot.Root
+	probe.Close()
+
+	data, err := f.objects.Get(ctx, root)
+	if err != nil {
+		t.Fatalf("read root tree: %v", err)
+	}
+	tree, err := format.DecodeTree(data)
+	if err != nil {
+		t.Fatalf("decode root tree: %v", err)
+	}
+	var digest format.Digest
+	for _, entry := range tree.Entries {
+		if entry.Name == "d01" {
+			digest = entry.Digest
+		}
+	}
+	if digest == "" {
+		t.Fatal("the root tree has no d01 entry")
+	}
+	source := &blockingSource{
+		Source:  f.objects,
+		digest:  digest,
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	cache, err := store.OpenCache(store.CacheOptions{Source: source, MemoryBytes: 1 << 20})
+	if err != nil {
+		t.Fatalf("OpenCache: %v", err)
+	}
+	t.Cleanup(func() { cache.Close() })
+	volume := f.open(Options{Objects: cache})
+
+	done := make(chan error, 1)
+	go func() {
+		if _, err := volume.lockLoadedDirs(ctx, "d01"); err != nil {
+			done <- err
+			return
+		}
+		volume.mu.Unlock()
+		done <- nil
+	}()
+
+	select {
+	case <-source.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the test source never saw the d01 tree fetch")
+	}
+	// The decode is blocked, so the volume lock must be free.
+	locked := make(chan struct{})
+	go func() {
+		volume.mu.Lock()
+		volume.mu.Unlock()
+		close(locked)
+	}()
+	select {
+	case <-locked:
+	case <-time.After(5 * time.Second):
+		close(source.release)
+		t.Fatal("a structural write held the volume lock while decoding a tree object")
+	}
+	close(source.release)
+	if err := <-done; err != nil {
+		t.Fatalf("lockLoadedDirs(d01): %v", err)
+	}
+}
+
 // TestRetentionResolvesUnloadedDirectory checks that retention works on a file
 // whose directory has never been listed. The eager tree loaded everything, so
 // the old implementation hid the dependency on a full tree.
 func TestRetentionResolvesUnloadedDirectory(t *testing.T) {
 	f := lazyFixture(t, 4)
 	volume := f.open(Options{ReadOnly: true})
+	ctx := context.Background()
 
-	if err := volume.SetRetention("d03/a.txt", 1); err != nil {
+	if err := volume.SetRetention(ctx, "d03/a.txt", 1); err != nil {
 		t.Fatalf("SetRetention(d03/a.txt, 1): %v", err)
 	}
-	if err := volume.SetRetention("d03/a.txt", 0); err != nil {
+	if err := volume.SetRetention(ctx, "d03/a.txt", 0); err != nil {
 		t.Fatalf("SetRetention(d03/a.txt, 0): %v", err)
 	}
-	if err := volume.SetRetention("d03/missing.txt", 1); !errors.Is(err, ErrNotFound) {
+	if err := volume.SetRetention(ctx, "d03/missing.txt", 1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("SetRetention(missing) = %v, want ErrNotFound", err)
 	}
 }
