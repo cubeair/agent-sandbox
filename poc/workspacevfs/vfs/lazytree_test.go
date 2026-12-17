@@ -375,11 +375,14 @@ func (b *blockingSource) Get(ctx context.Context, d format.Digest) ([]byte, erro
 	return b.Source.Get(ctx, d)
 }
 
-// TestStructuralWriteDecodesOutsideTheLock checks the property that keeps lazy
-// loading from stalling the volume: a structural write may decode a tree object
-// a rename moved onto its path, but it must not hold the volume lock while it
-// does. The volume is left locked by the helper on purpose; the goroutine
-// unlocks it before signalling.
+// TestStructuralWriteDecodesOutsideTheLock checks the narrower property that
+// keeps lazy loading from stalling the volume: while a directory is being
+// decoded, lockLoadedDirs must not hold f.mu. The test calls that helper
+// directly, so it does not say that a structural write never takes the lock; the
+// write takes it after the load, and the f.mu the caller gets back is held on
+// purpose. The mutation that fails it wraps the fetch in f.mu, which also
+// deadlocks because loadDir re-enters the lock, so the failure proves the lock is
+// not held across the fetch, not that the whole operation is lock-free.
 func TestStructuralWriteDecodesOutsideTheLock(t *testing.T) {
 	f := lazyFixture(t, 4)
 	ctx := context.Background()
@@ -449,6 +452,20 @@ func TestStructuralWriteDecodesOutsideTheLock(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("lockLoadedDirs(d01): %v", err)
 	}
+}
+
+// TestLockLoadedDirsStopsOnCancellation checks that a cancelled context ends the
+// retry loop, and that the helper returns without leaving f.mu locked.
+func TestLockLoadedDirsStopsOnCancellation(t *testing.T) {
+	f := lazyFixture(t, 2)
+	volume := f.open(Options{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := volume.lockLoadedDirs(ctx, "d00"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("lockLoadedDirs with a cancelled context = %v, want context.Canceled", err)
+	}
+	volume.mu.Lock()
+	volume.mu.Unlock()
 }
 
 // TestRetentionResolvesUnloadedDirectory checks that retention works on a file

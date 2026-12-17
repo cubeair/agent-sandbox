@@ -214,7 +214,9 @@ rewritten by `Rename` and must not be read after the lock is dropped. Structural
 operations (`Mkdir`, `Remove`, `Rename`, `Open` with `O_CREATE`) release the
 volume lock while they decode a directory that a concurrent rename moved onto
 their path, then resolve again and repeat until the loaded node is still the one
-the tree holds. The exception is the emptiness check of a directory that is
+the tree holds. The loop stops when the context is cancelled and after a bounded
+number of attempts, which reports `ErrUnstable` rather than spinning. The
+exception is the emptiness check of a directory that is
 about to be replaced or removed: that decode stays under the lock, because
 splitting it would mean releasing the lock in the middle of the operation and
 revalidating both parents. The path only runs when the target directory was

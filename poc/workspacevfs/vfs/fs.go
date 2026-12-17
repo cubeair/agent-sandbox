@@ -243,6 +243,12 @@ func (f *FS) loadDirLocked(ctx context.Context, dir *node) error {
 	return nil
 }
 
+// maxDirReloadAttempts bounds how often lockLoadedDirs resolves a path again
+// because a concurrent rename replaced it. Reaching the bound means renames are
+// changing the path faster than one structural operation can finish, and the
+// operation reports ErrUnstable instead of spinning.
+const maxDirReloadAttempts = 16
+
 // lockLoadedDirs resolves each path to a directory, loads its entries, and
 // returns the nodes with f.mu held for writing. The caller must unlock f.mu.
 //
@@ -250,9 +256,13 @@ func (f *FS) loadDirLocked(ctx context.Context, dir *node) error {
 // stall other operations. A rename can move a directory onto one of the paths
 // between the load and the lock, so the helper resolves every path again under
 // the lock and repeats until the loaded nodes are the ones the tree holds. The
-// retry only happens when a structural write races with a rename.
+// retry only happens when a structural write races with a rename. A cancelled
+// context stops the loop, and so does maxDirReloadAttempts.
 func (f *FS) lockLoadedDirs(ctx context.Context, rels ...string) ([]*node, error) {
-	for {
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		dirs := make([]*node, len(rels))
 		for i, rel := range rels {
 			dir, err := f.resolve(ctx, rel)
@@ -268,6 +278,10 @@ func (f *FS) lockLoadedDirs(ctx context.Context, rels ...string) ([]*node, error
 			dirs[i] = dir
 		}
 		f.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			f.mu.Unlock()
+			return nil, err
+		}
 		stable := true
 		for i, rel := range rels {
 			current, err := f.resolveLoadedLocked(rel)
@@ -280,6 +294,9 @@ func (f *FS) lockLoadedDirs(ctx context.Context, rels ...string) ([]*node, error
 			return dirs, nil
 		}
 		f.mu.Unlock()
+		if attempt+1 >= maxDirReloadAttempts {
+			return nil, fmt.Errorf("%w: %s changed while resolving, after %d attempts", ErrUnstable, strings.Join(rels, ", "), maxDirReloadAttempts)
+		}
 	}
 }
 

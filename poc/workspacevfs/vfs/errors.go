@@ -80,6 +80,10 @@ var (
 	// ErrUnsupported reports an operation this package deliberately does not
 	// implement, such as mmap or exec of a virtual file.
 	ErrUnsupported = errors.New("unsupported operation")
+
+	// ErrUnstable reports a path that a concurrent rename kept replacing, so a
+	// structural operation gave up instead of retrying forever.
+	ErrUnstable = errors.New("path kept changing")
 )
 
 // MaxSymlinkHops bounds symlink resolution, matching the common kernel limit.
