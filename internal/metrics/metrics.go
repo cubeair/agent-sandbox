@@ -219,6 +219,24 @@ var (
 		[]string{"namespace", "launch_type", "sandbox_template"},
 	)
 
+	// SandboxDeletionLatency measures the time from a Sandbox's deletionTimestamp
+	// to cleanup finalizer removal (object deletion) in seconds. The end
+	// timestamp is controller-observed cleanup completion; deletionTimestamp has
+	// second-level Kubernetes precision and includes the termination grace wait.
+	// Labels:
+	// - namespace: the namespace of the Sandbox
+	// - launch_type: "warm" | "cold"
+	// - sandbox_template: the SandboxTemplateRef annotation, or "__unknown__" when absent.
+	SandboxDeletionLatency = prometheus.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Name: "agent_sandbox_deletion_latency_seconds",
+			Help: "Latency from a Sandbox deletionTimestamp to cleanup finalizer removal (object deletion) in seconds, " +
+				"measured at the controller-observed completion time; source deletionTimestamp has second-level Kubernetes precision.",
+			Buckets: []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300},
+		},
+		[]string{"namespace", "launch_type", "sandbox_template"},
+	)
+
 	// SandboxSuspendTotal counts Sandbox suspend lifecycle transitions by result.
 	// Labels:
 	// - namespace: the namespace of the sandbox
@@ -424,6 +442,7 @@ func init() {
 	metrics.Registry.MustRegister(AdmissionPolicyDecisionsTotal)
 	metrics.Registry.MustRegister(AdmissionWaitDuration)
 	metrics.Registry.MustRegister(SandboxScheduleLatency)
+	metrics.Registry.MustRegister(SandboxDeletionLatency)
 	metrics.Registry.MustRegister(SandboxSuspendTotal)
 	metrics.Registry.MustRegister(SandboxSuspendLatency)
 	metrics.Registry.MustRegister(SandboxResumeTotal)
@@ -479,6 +498,14 @@ func RecordAdmissionWait(duration time.Duration, namespace, result string) {
 		return
 	}
 	AdmissionWaitDuration.WithLabelValues(namespace, result).Observe(duration.Seconds())
+}
+
+// RecordSandboxDeletionLatency records the time from Sandbox deletionTimestamp to cleanup finalizer removal.
+func RecordSandboxDeletionLatency(duration time.Duration, namespace, launchType, templateName string) {
+	if duration < 0 {
+		return
+	}
+	SandboxDeletionLatency.WithLabelValues(namespace, launchType, templateName).Observe(duration.Seconds())
 }
 
 // RecordSandboxScheduleLatency records the time from Sandbox creation to PodScheduled=True.

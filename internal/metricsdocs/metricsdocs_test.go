@@ -93,6 +93,11 @@ func TestExtractControllerMetrics(t *testing.T) {
 			Labels: []string{"namespace", "launch_type", "sandbox_template"},
 		},
 		{
+			Name:   "agent_sandbox_deletion_latency_seconds",
+			Type:   typeHistogram,
+			Labels: []string{"namespace", "launch_type", "sandbox_template"},
+		},
+		{
 			Name:   "agent_sandbox_expired_total",
 			Type:   typeCounter,
 			Labels: []string{"namespace", "sandbox_template", "owned_by", "shutdown_policy"},

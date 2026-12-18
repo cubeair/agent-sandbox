@@ -119,6 +119,11 @@ func TestCapacityDecisionAndScheduleLatencyRecording(t *testing.T) {
 	RecordSandboxScheduleLatency(2*time.Second, "default", LaunchTypeCold, "test-tmpl")
 	RecordSandboxScheduleLatency(-1*time.Second, "default", LaunchTypeCold, "test-tmpl")
 	require.Equal(t, 1, testutil.CollectAndCount(SandboxScheduleLatency))
+
+	SandboxDeletionLatency.Reset()
+	RecordSandboxDeletionLatency(3*time.Second, "default", LaunchTypeWarm, "test-tmpl")
+	RecordSandboxDeletionLatency(-1*time.Second, "default", LaunchTypeWarm, "test-tmpl")
+	require.Equal(t, 1, testutil.CollectAndCount(SandboxDeletionLatency))
 }
 
 func TestLatencyHelpersSkipNegativeDurations(t *testing.T) {

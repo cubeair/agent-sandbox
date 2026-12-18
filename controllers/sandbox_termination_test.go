@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
@@ -123,6 +124,29 @@ func TestReconcileAddsCleanupFinalizer(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, r.Get(t.Context(), terminationRequest().NamespacedName, live))
 	require.Equal(t, []string{sandboxv1beta1.SandboxCleanupFinalizer}, live.Finalizers)
+}
+
+// TestRemoveCleanupFinalizerRecordsDeletionLatency ensures the deletion latency
+// observation happens exactly when the cleanup finalizer is actually removed.
+func TestRemoveCleanupFinalizerRecordsDeletionLatency(t *testing.T) {
+	asmetrics.SandboxDeletionLatency.Reset()
+	defer asmetrics.SandboxDeletionLatency.Reset()
+
+	sandbox := terminationSandbox()
+	sandbox.DeletionTimestamp = new(metav1.NewTime(time.Now().Add(-2 * time.Second)))
+	sandbox.Finalizers = []string{sandboxv1beta1.SandboxCleanupFinalizer}
+	r := &SandboxReconciler{
+		Client: newFakeClient(sandbox),
+		Scheme: Scheme,
+		Tracer: asmetrics.NewNoOp(),
+	}
+	require.NoError(t, r.removeCleanupFinalizer(t.Context(), sandbox))
+	require.Equal(t, 1, testutil.CollectAndCount(asmetrics.SandboxDeletionLatency),
+		"removing the cleanup finalizer should record one deletion latency sample")
+
+	// The finalizer is already gone in memory; a repeat must not record again.
+	require.NoError(t, r.removeCleanupFinalizer(t.Context(), sandbox))
+	require.Equal(t, 1, testutil.CollectAndCount(asmetrics.SandboxDeletionLatency))
 }
 
 // TestPlanTerminationDecision covers the three-layer rule: a declared grace

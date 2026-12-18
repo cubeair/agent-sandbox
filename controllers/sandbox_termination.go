@@ -132,9 +132,13 @@ func (r *SandboxReconciler) removeCleanupFinalizer(ctx context.Context, sandbox 
 	}
 	patch := client.MergeFrom(sandbox.DeepCopy())
 	controllerutil.RemoveFinalizer(sandbox, sandboxv1beta1.SandboxCleanupFinalizer)
-	if err := r.Patch(ctx, sandbox, patch); err != nil && !k8serrors.IsNotFound(err) {
-		return fmt.Errorf("failed to remove the %s finalizer: %w", sandboxv1beta1.SandboxCleanupFinalizer, err)
+	if err := r.Patch(ctx, sandbox, patch); err != nil {
+		if !k8serrors.IsNotFound(err) {
+			return fmt.Errorf("failed to remove the %s finalizer: %w", sandboxv1beta1.SandboxCleanupFinalizer, err)
+		}
+		return nil
 	}
+	r.recordSandboxDeletionLatency(ctx, sandbox)
 	return nil
 }
 

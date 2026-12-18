@@ -1199,6 +1199,23 @@ func sandboxLatencyLabels(sandbox *sandboxv1beta1.Sandbox) (launchType, template
 	return launchType, templateName
 }
 
+// recordSandboxDeletionLatency observes how long a Sandbox took from its
+// deletionTimestamp to cleanup finalizer removal. Removing the finalizer is the
+// point the Sandbox object goes away, so the controller-observed completion time
+// is the best end timestamp available.
+func (r *SandboxReconciler) recordSandboxDeletionLatency(ctx context.Context, sandbox *sandboxv1beta1.Sandbox) {
+	if sandbox.DeletionTimestamp.IsZero() {
+		return
+	}
+	latency := time.Since(sandbox.DeletionTimestamp.Time)
+	if latency < 0 {
+		return
+	}
+	launchType, templateName := sandboxLatencyLabels(sandbox)
+	log.FromContext(ctx).V(1).Info("Sandbox cleanup completed", "sandbox", sandbox.Name, "latency", latency)
+	asmetrics.RecordSandboxDeletionLatency(latency, sandbox.Namespace, launchType, templateName)
+}
+
 // recordSandboxScheduleMetrics records how long a Sandbox took from creation to
 // its first persisted PodScheduled=True condition. It consumes a per-UID
 // eligibility once, so retries, steady-state passes, and later resume/rebuild
