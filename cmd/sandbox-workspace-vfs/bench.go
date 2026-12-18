@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -46,6 +47,8 @@ func runBench(ctx context.Context, args []string) error {
 	cacheBytes := fs.Int64("cache-bytes", 512<<20, "persistent cache quota per variant")
 	memoryBytes := fs.Int64("memory-bytes", 256<<20, "in-process cache size")
 	treePrefetch := fs.Int("tree-prefetch", 0, "metadata-only child tree prefetch queue (0 disables)")
+	pocCommit := fs.String("poc-commit", buildCommit(), "source commit the binary was built from (default: build info)")
+	pocTree := fs.String("poc-tree", "", "source tree the binary was built from")
 	variantsFlag := fs.String("variants", "A,B,C", "variants to run: A, B, C, H (H is the cold-start injection point)")
 	policy := &policyFlags{}
 	policy.register(fs)
@@ -86,11 +89,34 @@ func runBench(ctx context.Context, args []string) error {
 	fmt.Fprintf(os.Stderr, "bench: scratch %s\nbench: reports %s\n", runRoot, reportRoot)
 
 	for _, workload := range workloads {
-		if err := runOneWorkload(ctx, workload, runRoot, reportRoot, traceKinds, variants, *repeats, *scale, *cacheBytes, *memoryBytes, *treePrefetch, basePolicy); err != nil {
+		if err := runOneWorkload(ctx, workload, runRoot, reportRoot, traceKinds, variants, *repeats, *scale, *cacheBytes, *memoryBytes, *treePrefetch, *pocCommit, *pocTree, basePolicy); err != nil {
 			return fmt.Errorf("%s: %w", workload, err)
 		}
 	}
 	return nil
+}
+
+// buildCommit reports the VCS revision the binary was built from, so a report
+// names its source instead of trusting whoever ran it. A build from modified
+// sources is marked dirty: its numbers are not reproducible from that commit.
+func buildCommit() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	revision, dirty := "", false
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			revision = setting.Value
+		case "vcs.modified":
+			dirty = setting.Value == "true"
+		}
+	}
+	if dirty {
+		return revision + "-dirty"
+	}
+	return revision
 }
 
 // parseVariants expands the variants flag.
@@ -175,7 +201,7 @@ func parseTraces(value string) ([]bench.TraceKind, error) {
 const warmupSessions = 2
 
 // runOneWorkload generates, snapshots, traces, runs, and reports one workload.
-func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, reportRoot string, kinds []bench.TraceKind, variants []bench.Variant, repeats int, scale float64, cacheBytes, memoryBytes int64, treePrefetch int, basePolicy access.Config) error {
+func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, reportRoot string, kinds []bench.TraceKind, variants []bench.Variant, repeats int, scale float64, cacheBytes, memoryBytes int64, treePrefetch int, pocCommit, pocTree string, basePolicy access.Config) error {
 	workloadDir := filepath.Join(runRoot, strings.ToLower(string(workload)))
 	sourceDir := filepath.Join(workloadDir, "src")
 	storeDir := filepath.Join(workloadDir, "store")
@@ -321,8 +347,10 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 			"cacheBytes":  fmt.Sprintf("%d", cacheBytes),
 			"memoryBytes": fmt.Sprintf("%d", memoryBytes),
 		},
-		Commands: []string{strings.Join(os.Args, " ")},
-		L1Bytes:  memoryBytes,
+		Commands:  []string{strings.Join(os.Args, " ")},
+		L1Bytes:   memoryBytes,
+		PocCommit: pocCommit,
+		PocTree:   pocTree,
 		Notes: []string{
 			"A restores the whole snapshot before its first read, so its first-read latency includes the restore.",
 			"Disk peak samples the cache and spool every 100 ms; for A it is the size of the restored tree.",
@@ -342,7 +370,7 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 	if err := bench.WriteReport(reportDir, meta, results, rows); err != nil {
 		return err
 	}
-	if err := writeJudgement(reportDir, results); err != nil {
+	if err := writeJudgement(reportDir, meta, results); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "bench: report written to %s\n", reportDir)
@@ -353,7 +381,7 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 // writeJudgement pairs every adaptive session with the baseline session of the
 // same trace, session number, and repetition, evaluates the six acceptance
 // rows, and appends them to the report.
-func writeJudgement(reportDir string, results []bench.SessionResult) error {
+func writeJudgement(reportDir string, meta bench.Meta, results []bench.SessionResult) error {
 	type key struct {
 		trace   string
 		session int
@@ -384,9 +412,11 @@ func writeJudgement(reportDir string, results []bench.SessionResult) error {
 	}
 	rows := access.Judge(pairs)
 	data, err := json.MarshalIndent(struct {
-		Pairs []access.Pair      `json:"pairs"`
-		Rows  []access.Judgement `json:"rows"`
-	}{pairs, rows}, "", "  ")
+		PocCommit string             `json:"pocCommit"`
+		PocTree   string             `json:"pocTree"`
+		Pairs     []access.Pair      `json:"pairs"`
+		Rows      []access.Judgement `json:"rows"`
+	}{meta.PocCommit, meta.PocTree, pairs, rows}, "", "  ")
 	if err != nil {
 		return err
 	}

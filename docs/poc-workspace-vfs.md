@@ -924,7 +924,11 @@ workload stay in `<work>`, so a run can be inspected or replayed with
 3. **Model index file.** The disk cache does not persist a recency index;
    recency is per process and the directory is the source of truth. This avoids a
    second format whose failure modes only cost eviction quality.
-4. **Eager metadata.** Tree objects are loaded at open rather than lazily.
+4. **Lazy metadata.** The design proposed loading tree objects at open. `Open`
+   decodes only the root object instead: every other directory is decoded the
+   first time an operation looks inside it, and `FS.DirLoads` counts what was
+   decoded. A cold session therefore pays for the directories it visits, not for
+   the whole snapshot.
 5. **Stats definition.** `stats.chunks` counts unique chunks referenced, not
    chunk references; verify recomputes and compares the whole stats struct.
 6. **No `record`/`policy` split, no `PrefetchBudget` object.** The budget is a
@@ -997,7 +1001,11 @@ Not executed here, and therefore inferred rather than measured:
   architectures, but the case-insensitive volume, directory fsync behaviour,
   APFS rename semantics, and the cost of `os.Root` there are reasoned about, not
   observed.
-- FUSE or kernel mount behaviour; none exists in this PoC.
+- FUSE and kernel mount behaviour outside the Linux tests. The FUSE transport
+  has been mounted for real on Linux and checked with ordinary tools, and the
+  NFSv3 export has protocol-level assertions, but the mount checks were run by
+  another machine and are not re-run here: this sandbox has no `/dev/fuse`.
+  macOS mounts are still untested.
 - Kubernetes scheduling, multiple members on one volume, and the router.
 - `-race`; the sandbox has no C toolchain, so the concurrency tests run without
   the race detector.

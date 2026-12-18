@@ -67,6 +67,11 @@ type Meta struct {
 	Commands    []string          `json:"commands"`
 	Notes       []string          `json:"notes"`
 
+	// PocCommit and PocTree identify the source revision the numbers came from.
+	// A report that cannot be traced to a tree is not evidence.
+	PocCommit string `json:"pocCommit"`
+	PocTree   string `json:"pocTree"`
+
 	// L1Bytes is the in-process cache quota the run was given. It is here so the
 	// report can check the sizing rule L1 ≥ hot-set p50.
 	L1Bytes int64 `json:"l1Bytes"`
@@ -243,6 +248,9 @@ func RenderMarkdown(meta Meta, rows []Row) string {
 	var builder strings.Builder
 	builder.WriteString("# Workspace VFS benchmark\n\n")
 	fmt.Fprintf(&builder, "Started: %s\n\n", meta.StartedAt.Format(time.RFC3339))
+	if meta.PocCommit != "" || meta.PocTree != "" {
+		fmt.Fprintf(&builder, "Source: commit `%s`, tree `%s`.\n\n", meta.PocCommit, meta.PocTree)
+	}
 	fmt.Fprintf(&builder, "Workload %s: %d files, %d directories, %d bytes (scale %.2f, %d repetitions)\n\n",
 		meta.Workload.Spec.Name, len(meta.Workload.Files), meta.Workload.Dirs, meta.Workload.Bytes, meta.Scale, meta.Repeats)
 	fmt.Fprintf(&builder, "Snapshot `%s`: built in %d ms, %d new objects, %d new bytes, %d reused objects, %d metadata bytes.\n\n",

@@ -137,9 +137,9 @@ $ go tool pprof -top /tmp/vfs.test /tmp/cpu.pprof
 - Retention is a mask recomputed at every session start; paths that dropped out
   are released, so a cooling file cannot leak its pin.
 - The cold-start heuristic never names a repository file. It scores the root and
-  one level of subdirectories from metadata with nine generic features, and its
-  weights are learned per workspace. A test parses the scoring files and fails on
-  any literal that looks like a file name.
+  two levels of subdirectories (`coldMaxDepth = 2`) from metadata with nine
+  generic features, and its weights are learned per workspace. A test parses the
+  scoring files and fails on any literal that looks like a file name.
 - The store is trusted: it must not serve bytes under the wrong digest, and the
   cache directory and state directory are assumed to belong to one user.
 
