@@ -43,19 +43,31 @@ func runBench(ctx context.Context, args []string) error {
 	scale := fs.Float64("scale", 1, "workload scale; 1.0 is the documented size")
 	cacheBytes := fs.Int64("cache-bytes", 512<<20, "persistent cache quota per variant")
 	memoryBytes := fs.Int64("memory-bytes", 256<<20, "in-process cache size")
+	auto := fs.Bool("auto", false, "add the auto A/B variant to the comparison")
+	source := fs.String("source", "", "benchmark an existing directory instead of a generated workload")
+	name := fs.String("name", "", "workload label for --source (default: the directory name)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *repeats < 1 {
 		return fmt.Errorf("--repeats must be at least 1")
 	}
-	workloads, err := parseWorkloads(*workloadFlag)
-	if err != nil {
-		return err
-	}
 	traceKinds, err := parseTraces(*traceFlag)
 	if err != nil {
 		return err
+	}
+	var workloads []bench.Workload
+	if *source == "" {
+		workloads, err = parseWorkloads(*workloadFlag)
+		if err != nil {
+			return err
+		}
+	} else {
+		label := *name
+		if label == "" {
+			label = filepath.Base(filepath.Clean(*source))
+		}
+		workloads = []bench.Workload{bench.Workload(label)}
 	}
 	base := *work
 	if base == "" {
@@ -72,7 +84,7 @@ func runBench(ctx context.Context, args []string) error {
 	fmt.Fprintf(os.Stderr, "bench: scratch %s\nbench: reports %s\n", runRoot, reportRoot)
 
 	for _, workload := range workloads {
-		if err := runOneWorkload(ctx, workload, runRoot, reportRoot, traceKinds, *repeats, *scale, *cacheBytes, *memoryBytes); err != nil {
+		if err := runOneWorkload(ctx, workload, *source, runRoot, reportRoot, traceKinds, *repeats, *scale, *cacheBytes, *memoryBytes, *auto); err != nil {
 			return fmt.Errorf("%s: %w", workload, err)
 		}
 	}
@@ -112,15 +124,23 @@ func parseTraces(value string) ([]bench.TraceKind, error) {
 // warmupSessions is how many unmeasured learning sessions C gets on T1 and T2.
 const warmupSessions = 2
 
-// runOneWorkload generates, snapshots, traces, runs, and reports one workload.
-func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, reportRoot string, kinds []bench.TraceKind, repeats int, scale float64, cacheBytes, memoryBytes int64) error {
+// runOneWorkload generates or indexes a workload, snapshots it, generates
+// traces, runs the variants, and writes one report.
+func runOneWorkload(ctx context.Context, workload bench.Workload, sourceRoot, runRoot, reportRoot string, kinds []bench.TraceKind, repeats int, scale float64, cacheBytes, memoryBytes int64, auto bool) error {
 	workloadDir := filepath.Join(runRoot, strings.ToLower(string(workload)))
 	sourceDir := filepath.Join(workloadDir, "src")
 	storeDir := filepath.Join(workloadDir, "store")
 	traceRoot := filepath.Join(workloadDir, "traces")
-	fmt.Fprintf(os.Stderr, "bench: generating %s into %s\n", workload, sourceDir)
-	spec := bench.SpecFor(workload, scale)
-	info, err := bench.Generate(ctx, spec, sourceDir)
+	var info bench.WorkloadInfo
+	var err error
+	if sourceRoot != "" {
+		sourceDir = sourceRoot
+		fmt.Fprintf(os.Stderr, "bench: indexing %s as %s\n", sourceDir, workload)
+		info, err = bench.IndexSource(ctx, sourceDir, string(workload))
+	} else {
+		fmt.Fprintf(os.Stderr, "bench: generating %s into %s\n", workload, sourceDir)
+		info, err = bench.Generate(ctx, bench.SpecFor(workload, scale), sourceDir)
+	}
 	if err != nil {
 		return err
 	}
@@ -161,10 +181,21 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 	var results []bench.SessionResult
 	for rep := 1; rep <= repeats; rep++ {
 		order := []bench.Variant{bench.VariantFull, bench.VariantOnDemand, bench.VariantAdaptive}
+		if auto {
+			order = append(order, bench.VariantAuto)
+		}
 		if rep%2 == 0 {
-			order = []bench.Variant{bench.VariantAdaptive, bench.VariantOnDemand, bench.VariantFull}
+			for left, right := 0, len(order)-1; left < right; left, right = left+1, right-1 {
+				order[left], order[right] = order[right], order[left]
+			}
 		}
 		for _, variant := range order {
+			// The chooser lives for one repetition: a session may learn from
+			// the sessions before it, but never from another measurement.
+			var chooser *bench.AutoChooser
+			if variant == bench.VariantAuto {
+				chooser = bench.NewAutoChooser()
+			}
 			for _, kind := range kinds {
 				traces := tracesByKind[kind]
 				repDir := filepath.Join(workloadDir, "runs", fmt.Sprintf("rep%d", rep), string(variant), string(kind))
@@ -212,6 +243,7 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 						CacheBytes:  cacheBytes,
 						MemoryBytes: memoryBytes,
 						SessionID:   fmt.Sprintf("%s-%s-r%d-s%d", workload, variant, rep, trace.Session),
+						Auto:        chooser,
 						Policy: access.Config{
 							Mode:                 mode,
 							StateDir:             stateDir,
@@ -231,6 +263,15 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 						continue
 					}
 					results = append(results, result)
+					if result.Auto != nil {
+						fmt.Fprintf(os.Stderr, "bench: auto %s rep %d s%d %s\n", kind, rep, trace.Session, result.Auto.Decision)
+						if result.Auto.Warm.Attempted {
+							fmt.Fprintf(os.Stderr, "bench: auto %s rep %d s%d warm files=%d bytes=%d ms=%d complete=%t budget=%t fallback=%q\n",
+								kind, rep, trace.Session, result.Auto.Warm.Files, result.Auto.Warm.Bytes,
+								result.Auto.Warm.Ms, result.Auto.Warm.Complete, result.Auto.Warm.Budget,
+								result.Auto.Warm.Fallback)
+						}
+					}
 					fmt.Fprintf(os.Stderr, "bench: %s %s rep %d s%d first_read=%dµs fetched=%d peak=%d hit=%.2f\n",
 						variant, kind, rep, trace.Session, result.Metrics.FirstReadUs,
 						result.Metrics.BytesFetched, result.DiskPeakBytes, result.Metrics.HitRatio)
@@ -264,6 +305,13 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 			"C on T1 and T2 starts from one unmeasured warm-up session with a separate cache, so the model effect is not mixed with cache reuse.",
 			"Cache quotas and budgets are per variant and repetition; the store and the source tree are shared.",
 		},
+	}
+	if auto {
+		meta.Notes = append(meta.Notes,
+			"auto decides from manifest bytes, file count, directory count, and an EWMA of the session read share; it never sees paths, names, or trace contents.",
+			"An auto A session prefetches under the cache quota with an 8 s deadline. A timeout or failure falls back to on-demand reads and is reported, not retried.",
+			"auto shares the persistent cache between its sessions, so a warm in one session can serve the next one.",
+		)
 	}
 	rows := bench.Summarize(results)
 	reportDir := filepath.Join(reportRoot, strings.ToLower(string(workload)))

@@ -95,6 +95,53 @@ type FileInfo struct {
 	Size int64  `json:"size"`
 }
 
+// IndexSource describes an existing directory as a workload. It lists regular
+// files only: a symlink is metadata the trace generator cannot read, and a
+// device or socket has no stable size. Paths are relative to root with forward
+// slashes, so a report is the same on every platform.
+func IndexSource(ctx context.Context, root, name string) (WorkloadInfo, error) {
+	info := WorkloadInfo{
+		Spec: Spec{Name: Workload(name)},
+		Root: root,
+	}
+	err := filepath.WalkDir(root, func(p string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			info.Dirs++
+			return nil
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		stat, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		info.Files = append(info.Files, FileInfo{Path: filepath.ToSlash(rel), Size: stat.Size()})
+		info.Bytes += stat.Size()
+		return nil
+	})
+	if err != nil {
+		return WorkloadInfo{}, fmt.Errorf("index %s: %w", root, err)
+	}
+	slices.SortFunc(info.Files, func(a, b FileInfo) int {
+		return strings.Compare(a.Path, b.Path)
+	})
+	if len(info.Files) == 0 {
+		return WorkloadInfo{}, fmt.Errorf("index %s: no regular files", root)
+	}
+	return info, nil
+}
+
 // WorkloadInfo is what generation produced.
 type WorkloadInfo struct {
 	Spec  Spec       `json:"spec"`

@@ -123,6 +123,45 @@ func TestTracesAreDeterministicAndShaped(t *testing.T) {
 	}
 }
 
+func TestIndexSourceSkipsNonFiles(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "a", "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		filepath.Join(root, "a", "one.txt"):      "one",
+		filepath.Join(root, "a", "b", "two.txt"): "two-two",
+	}
+	for path, content := range files {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(root, "a", "one.txt"), filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	info, err := IndexSource(context.Background(), root, "fixture")
+	if err != nil {
+		t.Fatalf("IndexSource: %v", err)
+	}
+	if len(info.Files) != 2 {
+		t.Fatalf("files = %+v", info.Files)
+	}
+	if info.Files[0].Path != "a/b/two.txt" || info.Files[1].Path != "a/one.txt" {
+		t.Fatalf("paths are not sorted: %+v", info.Files)
+	}
+	if info.Bytes != int64(len("one")+len("two-two")) {
+		t.Fatalf("bytes = %d", info.Bytes)
+	}
+	// The root and both nested directories count; the symlink does not.
+	if info.Dirs != 3 {
+		t.Fatalf("dirs = %d", info.Dirs)
+	}
+	if info.Spec.Name != "fixture" {
+		t.Fatalf("name = %q", info.Spec.Name)
+	}
+}
+
 func TestSummarize(t *testing.T) {
 	results := []SessionResult{
 		{Variant: VariantOnDemand, TraceKind: "T1", Session: 1, Metrics: metricsWith(100, 1000).Metrics, DiskPeakBytes: 10},
