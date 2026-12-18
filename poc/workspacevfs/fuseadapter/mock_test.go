@@ -349,6 +349,13 @@ func (h *fakeHandle) Truncate(size int64) error {
 	return nil
 }
 
+func (h *fakeHandle) Chmod(mode os.FileMode) error {
+	h.provider.mu.Lock()
+	defer h.provider.mu.Unlock()
+	h.entry.mode = int(mode.Perm())
+	return nil
+}
+
 func (h *fakeHandle) Sync() error {
 	h.provider.mu.Lock()
 	defer h.provider.mu.Unlock()

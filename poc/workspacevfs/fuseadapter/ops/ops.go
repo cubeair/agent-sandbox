@@ -60,6 +60,10 @@ type Handle interface {
 	ReadAt(p []byte, off int64) (int, error)
 	WriteAt(p []byte, off int64) (int, error)
 	Truncate(size int64) error
+	// Chmod changes the mode of the file the handle was opened for. A path
+	// lookup would miss a file that was renamed after the open, which is what
+	// fchmod on an open descriptor is for.
+	Chmod(mode os.FileMode) error
 	Sync() error
 	Close() error
 	Stat() (vfs.Attr, error)
@@ -304,6 +308,53 @@ func (o *Ops) RemovePath(ctx context.Context, p string) error {
 		return fmt.Errorf("%w: cannot remove the root", vfs.ErrUnsupported)
 	}
 	return o.provider.Remove(ctx, rel)
+}
+
+// Unlink deletes a file or symlink. POSIX unlink does not remove a directory,
+// so a directory is refused instead of being deleted.
+func (o *Ops) Unlink(ctx context.Context, dir, name string) error {
+	if o.cfg.ReadOnly {
+		return fmt.Errorf("%w: unlink %s", vfs.ErrReadOnly, Join(dir, name))
+	}
+	if err := ValidName(name); err != nil {
+		return err
+	}
+	if err := o.requireKind(ctx, Join(dir, name), false); err != nil {
+		return err
+	}
+	return o.RemovePath(ctx, Join(dir, name))
+}
+
+// Rmdir deletes an empty directory. A file or symlink is refused: rmdir is the
+// call that removes a directory, not the call that removes an entry.
+func (o *Ops) Rmdir(ctx context.Context, dir, name string) error {
+	if o.cfg.ReadOnly {
+		return fmt.Errorf("%w: rmdir %s", vfs.ErrReadOnly, Join(dir, name))
+	}
+	if err := ValidName(name); err != nil {
+		return err
+	}
+	if err := o.requireKind(ctx, Join(dir, name), true); err != nil {
+		return err
+	}
+	return o.RemovePath(ctx, Join(dir, name))
+}
+
+// requireKind checks that p is, or is not, a directory before a removal. Core's
+// Remove accepts either, so the transport has to pick the answer the POSIX call
+// named.
+func (o *Ops) requireKind(ctx context.Context, p string, wantDir bool) error {
+	attr, err := o.Stat(ctx, p)
+	if err != nil {
+		return err
+	}
+	switch {
+	case wantDir && attr.Kind != vfs.KindDir:
+		return fmt.Errorf("%w: rmdir %s is a %s", vfs.ErrNotDir, p, attr.Kind)
+	case !wantDir && attr.Kind == vfs.KindDir:
+		return fmt.Errorf("%w: unlink %s", vfs.ErrIsDir, p)
+	}
+	return nil
 }
 
 // Rename moves one entry within one snapshot. Core replaces an existing target

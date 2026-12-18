@@ -164,12 +164,15 @@ func (f *File) Setattr(ctx context.Context, in *fuse.SetAttrIn, out *fuse.AttrOu
 	return f.Getattr(ctx, out)
 }
 
-// chmod changes the permission bits of the open file.
-func (f *File) chmod(ctx context.Context, mode uint32) syscall.Errno {
+// chmod changes the permission bits of the open file. It goes through the
+// handle rather than the path the handle was opened with: a rename between open
+// and fchmod would otherwise apply the change to whatever file now has that
+// path.
+func (f *File) chmod(_ context.Context, mode uint32) syscall.Errno {
 	if f.state.cfg.ReadOnly {
 		return syscall.EROFS
 	}
-	if err := f.state.sem.Chmod(ctx, f.handle.Path(), os.FileMode(mode&0o7777)); err != nil {
+	if err := f.handle.Chmod(os.FileMode(mode & 0o7777)); err != nil {
 		return wops.Errno(err)
 	}
 	return 0

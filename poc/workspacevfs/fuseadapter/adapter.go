@@ -239,11 +239,6 @@ func (a *Adapter) Server() Server {
 	return a.server
 }
 
-// Root returns the root node. Tests call node methods on it directly.
-func (a *Adapter) Root() *Node {
-	return a.state.root
-}
-
 // InodeCount reports how many paths currently hold an inode number.
 func (a *Adapter) InodeCount() int {
 	return a.state.inodes.size()

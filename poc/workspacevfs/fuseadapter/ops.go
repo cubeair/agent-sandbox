@@ -165,6 +165,24 @@ func (o *ops) remove(ctx context.Context, dir, name string) syscall.Errno {
 	return 0
 }
 
+// unlink deletes a file or symlink, refusing a directory.
+func (o *ops) unlink(ctx context.Context, dir, name string) syscall.Errno {
+	if err := o.semantics().Unlink(ctx, dir, name); err != nil {
+		return wops.Errno(err)
+	}
+	o.state.inodes.forget(wops.Join(dir, name))
+	return 0
+}
+
+// rmdir deletes an empty directory, refusing a file or symlink.
+func (o *ops) rmdir(ctx context.Context, dir, name string) syscall.Errno {
+	if err := o.semantics().Rmdir(ctx, dir, name); err != nil {
+		return wops.Errno(err)
+	}
+	o.state.inodes.forget(wops.Join(dir, name))
+	return 0
+}
+
 // rename moves one entry. Flags are rejected rather than ignored: RENAME_EXCHANGE
 // and RENAME_NOREPLACE have no core equivalent.
 func (o *ops) rename(ctx context.Context, fromDir, name, toDir, newName string, flags uint32) syscall.Errno {

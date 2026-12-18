@@ -444,6 +444,38 @@ func TestPrefetchOffIsTheDefault(t *testing.T) {
 	}
 }
 
+// TestRetentionBudgetFollowsL2 checks that the retention mask is sized from the
+// persistent cache it protects entries in, not from the in-memory hot-set cap.
+func TestRetentionBudgetFollowsL2(t *testing.T) {
+	session := &Session{cfg: Config{
+		L2Bytes:           1 << 30,
+		CacheMaxBytes:     4 << 20,
+		HotSetCapBytes:    8 << 20,
+		RetentionCapRatio: 0.25,
+	}}
+	if got := session.retentionBudget(); got != 256<<20 {
+		t.Fatalf("retention budget = %d, want 25%% of L2", got)
+	}
+
+	// A caller that reports only the generic quota still gets an L2-sized budget.
+	session = &Session{cfg: Config{CacheMaxBytes: 1 << 30, HotSetCapBytes: 8 << 20, RetentionCapRatio: 0.25}}
+	if got := session.retentionBudget(); got != 256<<20 {
+		t.Fatalf("retention budget without L2 = %d, want 25%% of the quota", got)
+	}
+
+	// With no quota at all, the hot-set cap is the only bound left.
+	session = &Session{cfg: Config{HotSetCapBytes: 3 << 20, RetentionCapRatio: 0.25}}
+	if got := session.retentionBudget(); got != 3<<20 {
+		t.Fatalf("retention budget without a quota = %d, want the hot-set cap", got)
+	}
+
+	cfg := Config{}
+	applyDefaults(&cfg)
+	if cfg.RetentionCapRatio != DefaultRetentionRatio {
+		t.Fatalf("default retention ratio = %v", cfg.RetentionCapRatio)
+	}
+}
+
 func TestRetentionMaskIsRecomputed(t *testing.T) {
 	stateDir := t.TempDir()
 	layout, err := newStateLayout(stateDir, "ws-test")

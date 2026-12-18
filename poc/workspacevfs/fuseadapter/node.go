@@ -174,14 +174,16 @@ func (n *Node) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.En
 	return child.EmbeddedInode(), 0
 }
 
-// Unlink removes a file or symlink.
+// Unlink removes a file or symlink. A directory is refused with EISDIR: POSIX
+// unlink does not remove directories, and core's Remove does not distinguish
+// them.
 func (n *Node) Unlink(ctx context.Context, name string) syscall.Errno {
-	return n.operations().remove(ctx, n.path(), name)
+	return n.operations().unlink(ctx, n.path(), name)
 }
 
-// Rmdir removes an empty directory.
+// Rmdir removes an empty directory. A file or symlink is refused with ENOTDIR.
 func (n *Node) Rmdir(ctx context.Context, name string) syscall.Errno {
-	return n.operations().remove(ctx, n.path(), name)
+	return n.operations().rmdir(ctx, n.path(), name)
 }
 
 // Rename moves a child. Inode numbers follow the subtree; go-fuse updates its
@@ -272,10 +274,16 @@ func (n *Node) Mknod(_ context.Context, _ string, _ uint32, _ uint32, _ *fuse.En
 	return nil, syscall.ENOTSUP
 }
 
-// Link refuses a hard link with EOPNOTSUPP. The snapshot format describes links
-// by target; a second name for one inode has no representation.
-func (n *Node) Link(_ context.Context, _ fs.InodeEmbedder, _ string, _ *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	return nil, syscall.EOPNOTSUPP
+// Link refuses a hard link. The snapshot format describes links by target, so a
+// second name for one inode has no representation. The refusal goes through the
+// shared semantics layer, which answers EROFS on a read-only mount and
+// EOPNOTSUPP on a writable one.
+func (n *Node) Link(ctx context.Context, target fs.InodeEmbedder, name string, _ *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	existing := ""
+	if node, ok := target.(*Node); ok {
+		existing = node.path()
+	}
+	return nil, n.operations().link(ctx, n.path(), name, existing)
 }
 
 // Getxattr is unsupported.

@@ -148,6 +148,31 @@ func metricsWith(firstReadUs, sessionMs int64) SessionResult {
 	return SessionResult{Metrics: access.Metrics{FirstReadUs: firstReadUs, SessionMs: sessionMs}}
 }
 
+// TestCacheSizingRule checks the L1 ≥ hot-set p50 rule and the report line it
+// renders. A hot set that does not fit L1 is served from L2 every session.
+func TestCacheSizingRule(t *testing.T) {
+	rows := []Row{
+		{Variant: "C", HotBytes: Stat{Median: 1000, N: 3}},
+		{Variant: "C", HotBytes: Stat{Median: 3000, N: 3}},
+		{Variant: "H", HotBytes: Stat{Median: 2000, N: 3}},
+	}
+	p50, ok := HotSetP50(rows)
+	if !ok || p50 != 2000 {
+		t.Fatalf("hot-set p50 = %v (%v), want 2000", p50, ok)
+	}
+	pass := RenderMarkdown(Meta{L1Bytes: 4096}, rows)
+	if !strings.Contains(pass, "The rule L1 ≥ hot-set p50 holds.") {
+		t.Fatalf("passing run was not reported as passing:\n%s", pass)
+	}
+	fail := RenderMarkdown(Meta{L1Bytes: 1024}, rows)
+	if !strings.Contains(fail, "FAILS") {
+		t.Fatalf("overfull L1 was not reported as failing:\n%s", fail)
+	}
+	if _, ok := HotSetP50([]Row{{Variant: "B"}}); ok {
+		t.Fatal("a row without hot bytes produced a p50")
+	}
+}
+
 func TestRunSessionEndToEnd(t *testing.T) {
 	root := t.TempDir()
 	info, err := Generate(context.Background(), smallSpec(), filepath.Join(root, "src"))

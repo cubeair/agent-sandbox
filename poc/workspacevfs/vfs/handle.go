@@ -359,6 +359,24 @@ func (h *Handle) Truncate(size int64) error {
 	return h.fs.truncateNode(h.context(), h.node, size)
 }
 
+// Chmod changes the permission bits of the open file. It acts on the node the
+// handle was opened for, so a rename between open and chmod cannot move the
+// change onto whichever file now holds the old path.
+func (h *Handle) Chmod(mode os.FileMode) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return os.ErrClosed
+	}
+	if h.fs.readOnly {
+		return fmt.Errorf("%w: chmod %s", ErrReadOnly, h.path)
+	}
+	h.node.mu.Lock()
+	h.node.mode = int(mode.Perm())
+	h.node.mu.Unlock()
+	return nil
+}
+
 // Sync flushes the spool file. A virtual file that was never written has
 // nothing to flush.
 func (h *Handle) Sync() error {

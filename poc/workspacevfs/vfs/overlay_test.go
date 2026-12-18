@@ -216,6 +216,49 @@ func TestRenameIntoOwnSubtreeIsRejected(t *testing.T) {
 	}
 }
 
+// TestHandleChmodFollowsRename is the fchmod regression: a handle keeps the node
+// it was opened for, so a chmod through it must land on that file even after a
+// rename moved the path.
+func TestHandleChmodFollowsRename(t *testing.T) {
+	f := newFixture(t)
+	f.write("old.txt", "payload")
+	f.write("other.txt", "other")
+	f.mkdir("dir")
+	f.build()
+	fs := f.open(Options{SpoolDir: t.TempDir()})
+	ctx := context.Background()
+
+	handle, err := fs.Open(ctx, "old.txt", os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer handle.Close()
+	before, err := fs.Stat(ctx, "other.txt")
+	if err != nil {
+		t.Fatalf("Stat other: %v", err)
+	}
+	if err := fs.Rename(ctx, "old.txt", "dir/new.txt"); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	if err := handle.Chmod(0o640); err != nil {
+		t.Fatalf("Chmod through a renamed handle: %v", err)
+	}
+	attr, err := fs.Stat(ctx, "dir/new.txt")
+	if err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	if attr.Mode != 0o640 {
+		t.Fatalf("mode at the new path = %o, want 640", attr.Mode)
+	}
+	after, err := fs.Stat(ctx, "other.txt")
+	if err != nil {
+		t.Fatalf("Stat other after chmod: %v", err)
+	}
+	if after.Mode != before.Mode {
+		t.Fatalf("unrelated file changed from %o to %o", before.Mode, after.Mode)
+	}
+}
+
 func TestRemoveAndNotEmpty(t *testing.T) {
 	f := newFixture(t)
 	f.write("dir/file.txt", "x")

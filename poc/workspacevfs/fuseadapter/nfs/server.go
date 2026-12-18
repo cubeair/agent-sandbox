@@ -90,7 +90,6 @@ func (c Config) withDefaults() Config {
 type Server struct {
 	listener net.Listener
 	srv      *gonfs.Server
-	done     chan struct{}
 
 	once     sync.Once
 	shutdown error
@@ -116,9 +115,8 @@ func Serve(ctx context.Context, cfg Config) (*Server, error) {
 		ConcurrentHandlers: cfg.ConcurrentHandlers,
 		Context:            ctx,
 	}
-	s := &Server{listener: ln, srv: srv, done: make(chan struct{})}
+	s := &Server{listener: ln, srv: srv}
 	go func() {
-		defer close(s.done)
 		if err := srv.Serve(ln); err != nil && err != gonfs.ErrServerClosed {
 			// The listener is gone; there is no caller left to report to.
 			fmt.Fprintf(os.Stderr, "nfsmount: serve: %v\n", err)
@@ -146,6 +144,3 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	})
 	return s.shutdown
 }
-
-// Wait blocks until the serving goroutine returns.
-func (s *Server) Wait() { <-s.done }

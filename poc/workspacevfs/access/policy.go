@@ -173,10 +173,20 @@ type Config struct {
 	// recorded, not enforced: the cache belongs to the core.
 	Policy string
 
-	// CacheMaxBytes is the cache quota. It derives the prefetch budget, the
-	// hot-set byte cap, the retention budget, and the cold-start budget. Zero
-	// means the caller did not say, and the gates that need it cannot pass.
+	// CacheMaxBytes is the cache quota. It derives the prefetch budget, the hot
+	// set cap, and the cold-start budget. Zero means the caller did not say, and
+	// the gates that need it cannot pass.
 	CacheMaxBytes int64
+
+	// L2Bytes is the persistent cache quota the retention mask competes with.
+	// Retention is a pin inside L2, so its budget follows L2's capacity rather
+	// than the hot-set cap, which only bounds the model table in memory. Zero
+	// falls back to CacheMaxBytes, and then to HotSetCapBytes.
+	L2Bytes int64
+
+	// RetentionCapRatio is the share of L2 the mask may pin. Zero derives
+	// DefaultRetentionRatio.
+	RetentionCapRatio float64
 
 	// DecayHalfLifeSessions is the half-life of the hot score, in sessions.
 	DecayHalfLifeSessions float64
@@ -397,6 +407,9 @@ func applyDefaults(cfg *Config) {
 	}
 	if cfg.MinScore <= 0 {
 		cfg.MinScore = DefaultMinScore
+	}
+	if cfg.RetentionCapRatio <= 0 {
+		cfg.RetentionCapRatio = DefaultRetentionRatio
 	}
 	if cfg.MaxPrefetchFileBytes <= 0 {
 		cfg.MaxPrefetchFileBytes = 1 << 20
@@ -637,13 +650,21 @@ func (s *Session) applyRetention(ctx context.Context) {
 	s.retainedBytes = retained
 }
 
-// retentionBudget is the smaller of the hot-set cap and a quarter of the cache.
+// retentionBudget is the share of the persistent cache the mask may pin. The
+// retention hint protects entries from L2 eviction, so the budget follows the
+// L2 quota and not the hot-set byte cap: the latter bounds the model table in
+// memory, and a workspace that fits its hot set in memory but not in L2 would
+// otherwise pin a set the cache cannot hold.
 func (s *Session) retentionBudget() int64 {
-	budget := s.cfg.HotSetCapBytes
-	if s.cfg.CacheMaxBytes > 0 {
-		budget = min(budget, s.cfg.CacheMaxBytes/4)
+	quota := s.cfg.L2Bytes
+	if quota <= 0 {
+		quota = s.cfg.CacheMaxBytes
 	}
-	return budget
+	if quota <= 0 {
+		// Without a reported quota the hot-set cap is the only bound available.
+		return s.cfg.HotSetCapBytes
+	}
+	return int64(float64(quota) * s.cfg.RetentionCapRatio)
 }
 
 // candidates lists files the model believes are hot, in deterministic order,

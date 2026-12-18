@@ -2,8 +2,9 @@
 
 A user space virtual file system over workspace snapshots: an immutable
 content-addressed store, on-demand chunk reads, a bounded cache, a copy-on-write
-overlay, and an access policy that learns what to prefetch. No FUSE, no kernel
-mount, no cluster.
+overlay, and an access policy that learns what to prefetch. The core packages
+need no FUSE, no kernel mount, and no cluster; the `fuseadapter` module adds a
+Linux FUSE mount and an NFSv3 export for macOS.
 
 The design and the measured results are in
 [`docs/poc-workspace-vfs.md`](../../docs/poc-workspace-vfs.md).

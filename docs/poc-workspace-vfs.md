@@ -12,9 +12,10 @@ when a read asks for it, and writes go to a local overlay that can be written
 back as a new snapshot. `poc/workspacevfs/access` records how a session reads
 and turns those records into a bounded prefetch plan for later sessions.
 
-The tool is user space only. It does not mount anything, does not talk to a
-Kubernetes API server, and does not require FUSE. A FUSE adapter can be built on
-the same `vfs` API later; section 8 describes what that adapter must add.
+The tool is user space only. It does not talk to a Kubernetes API server, and its
+core packages need neither FUSE nor a kernel mount. Two transports live in the
+separate `fuseadapter` module: a Linux FUSE mount and an NFSv3 export for macOS.
+Section 8 describes both.
 
 Three comparison points are implemented and measured by
 `cmd/sandbox-workspace-vfs bench`:
@@ -48,7 +49,8 @@ import `access`, so the read path cannot depend on the policy.
 
 `poc/`, `cmd/`, and `docs/` are the only touched trees; `go.mod`, `Makefile`,
 `controllers/`, and `internal/` are untouched. `fuseadapter` is its own module
-because it needs `bazil.org/fuse`; the main module stays standard library only.
+because it needs `github.com/hanwen/go-fuse/v2` and `github.com/willscott/go-nfs`;
+the main module stays standard library only.
 
 ## 3. Snapshot format
 
@@ -441,7 +443,10 @@ Current values: `model_version=1`, `stat_version=2`, `feature_version=1`.
   bounded parallelism, and updates the mask once; a per-path call would copy
   the whole protected set every time and cost O(N²). The byte budget and
   per-entry hint rules are unchanged: an entry that does not fit is skipped,
-  not a stop condition.
+  not a stop condition. The budget is `--retention-ratio` (default 0.25) of the
+  persistent cache quota, not of the hot-set byte cap: the mask protects entries
+  from L2 eviction, so it follows the capacity it competes for. A caller that
+  reports no cache quota falls back to the hot-set cap.
 - **Cold start.** When a snapshot has no exact model, `--coldstart` scores the
   root and **two** levels of subdirectories from metadata alone, using nine
   features and a per-workspace weight table. Each level is listed in one batched
@@ -479,6 +484,7 @@ set disagree.
 | `--hot-set-cap` | `0` (bytes; derives `min(32 MiB, cache/4)`) |
 | `--min-score` | `1.5` |
 | `--retention` | `true` |
+| `--retention-ratio` | `0.25` (share of the L2 quota the mask may pin) |
 | `--prefetch` | `off` |
 | `--prefetch-budget-bytes` | `0` (derives `max(256 KiB, cache/8)`, capped at `cache/4`) |
 | `--prefetch-concurrency` | `2` |
@@ -605,25 +611,42 @@ is a copy by construction.
 
 ## 8. OS and FUSE boundary
 
-What a future adapter must add, and what this code deliberately does not do:
+`fuseadapter` mounts the `vfs` API through FUSE on Linux, and
+`fuseadapter/nfs` serves the same `ops` layer over NFSv3 on loopback, which is
+how macOS gets a mount without a kernel extension. Both transports classify
+failures once, in `ops`, and then map the class to their own vocabulary, so a
+missing file is `ENOENT` and `NFS3ERR_NOENT` rather than one transport's guess.
 
-- **Inode identity and lifetime.** The VFS addresses nodes by path and keeps an
-  in-memory tree; FUSE wants stable inode numbers with lookup/forget counts. The
-  tree already has a per-node sequence number to build on.
+What the transports implement, and what stays unimplemented:
+
+- **Inode identity and lifetime.** `fuseadapter/inode.go` gives every path a
+  stable inode number, moves the mapping on rename, and forgets it on unlink.
+  Attributes of an inode whose path is gone are recalled from the last getattr,
+  so `fstat` on an unlinked but open file still answers.
 - **Attribute changes.** `chmod` is supported and persisted through snapshots.
+  Through an open handle it acts on the file the handle was opened for, so a
+  rename between open and `fchmod` cannot move the change onto another file.
   `truncate` and `ftruncate` resize a file in the spool, growing with zeros and
   shrinking in place; a snapshot records the new size. `chown`, `utimes`, and
   `xattr` are not implemented; a read-write mount that
   needs them would have to store owner and time metadata the snapshot format
   does not carry.
+- **Hard links and device nodes.** `link` is refused and `mknod` is `ENOTSUP`:
+  the format describes links by target, so a second name for one inode has no
+  representation. On a read-only mount the refusal is `EROFS`, which is what a
+  write attempt should report before it says the operation is unsupported.
+- **Removal.** `unlink` refuses a directory with `EISDIR` and `rmdir` refuses a
+  file or symlink with `ENOTDIR`; core's `Remove` deletes either kind, so the
+  transport picks the answer the POSIX call names.
 - **Interrupts and deadlines.** `Handle` carries a context, but a FUSE interrupt
-  must cancel an in-flight chunk fetch; the cache already propagates
-  cancellation, so the adapter needs to pass a per-request context.
-- **Writeback and flush.** FUSE expects `Flush`/`Fsync`/`Release`; `Sync` exists
-  and `Close` releases the handle, but there is no writeback cache to coordinate.
-- **Entry and attribute timeouts** decide how long the kernel may cache metadata;
-  the tree is immutable until the member writes, so generous timeouts are safe
-  for a read-only mount.
+  is not turned into a per-request cancellation yet; the cache already
+  propagates cancellation, so the adapter only has to pass that context.
+- **Writeback and flush.** `Flush` is a no-op, `Fsync` syncs the spool file, and
+  `Release` closes the handle; there is no writeback cache to coordinate because
+  every write goes through to the spool immediately.
+- **Entry and attribute timeouts** are configurable and default to one second,
+  with a 200 ms negative timeout. The kernel invalidates the entries of the
+  process that made a change, so another process sees a rename within a second.
 
 Platform notes, because the tool must also run on macOS:
 

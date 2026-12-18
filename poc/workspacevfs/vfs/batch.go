@@ -23,74 +23,112 @@ import (
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
 )
 
+// lookupGroup is the set of paths in one directory that a batch has to resolve.
+type lookupGroup struct {
+	dir   string
+	names []string
+	slots []int
+}
+
 // LookupBatch reports size, digest, and existence for many paths at once.
 //
-// The per-path Lookup walks from the root on every call. Here one memo table
-// keeps the directory node reached for each shared prefix, so 512 hot paths
-// below a few dozen directories do not repeat that walk or its locks.
+// Resolving a path decodes every directory on it that the tree has not loaded
+// yet, and a plan asks about hundreds of hot files at session start. Grouping
+// the paths by parent directory turns that into one resolve and one decode per
+// directory instead of one per file, and the groups run concurrently so a
+// hundred uncached tree objects are not decoded one after another.
 func (f *FS) LookupBatch(paths []string) ([]int64, []string, []bool, error) {
 	sizes := make([]int64, len(paths))
 	hashes := make([]string, len(paths))
 	ok := make([]bool, len(paths))
-	memo := map[string]*node{"": f.root}
+
+	// The order of the groups is kept so the work is deterministic even though
+	// the results are independent.
+	groups := make(map[string]*lookupGroup, len(paths))
+	order := make([]*lookupGroup, 0, len(paths))
 	for i, path := range paths {
 		rel, err := Normalize(path)
 		if err != nil {
 			continue
 		}
-		n, err := f.resolveMemo(context.Background(), rel, memo)
-		if err != nil || n.kind != KindFile {
-			continue
+		dir := parentPath(rel)
+		group, exists := groups[dir]
+		if !exists {
+			group = &lookupGroup{dir: dir}
+			groups[dir] = group
+			order = append(order, group)
 		}
-		n.mu.Lock()
-		if n.spooled {
-			// An overlay-only file has no stable digest until a snapshot is
-			// written; an empty digest means "unknown" to the caller.
-			sizes[i], hashes[i], ok[i] = n.size, "", true
-		} else {
-			sizes[i], hashes[i], ok[i] = n.size, n.digest.String(), true
-		}
-		n.mu.Unlock()
+		group.names = append(group.names, basePath(rel))
+		group.slots = append(group.slots, i)
 	}
+
+	workers := max(min(runtime.GOMAXPROCS(0), 8), 1)
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for _, group := range order {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(group *lookupGroup) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			f.lookupGroup(context.Background(), group, sizes, hashes, ok)
+		}(group)
+	}
+	wg.Wait()
 	return sizes, hashes, ok, nil
 }
 
-// resolveMemo is resolve with a memo of directory nodes keyed by relative path.
-// It falls back to resolve when it meets a symlink, because a link restarts the
-// walk from the root and would invalidate the memo.
-func (f *FS) resolveMemo(ctx context.Context, p string, memo map[string]*node) (*node, error) {
-	segments := splitPath(p)
-	current := f.root
-	key := ""
-	for _, segment := range segments {
-		if cached, ok := memo[key]; ok {
-			current = cached
+// lookupGroup resolves one directory and reports the requested children in it.
+// A missing directory, a name that is not there, and a name that is not a file
+// all leave their slots unset, which is what a per-path Lookup reports too.
+func (f *FS) lookupGroup(ctx context.Context, group *lookupGroup, sizes []int64, hashes []string, ok []bool) {
+	dir, err := f.resolve(ctx, group.dir)
+	if err != nil || dir.kind != KindDir {
+		return
+	}
+	// resolve loads the directories it walks through, not the one it ends on, so
+	// the target directory still has to be decoded before its children exist.
+	if err := f.loadDir(ctx, dir); err != nil {
+		return
+	}
+	// One lock for the whole directory: every name is looked up in the same map,
+	// so taking the read lock per name would cost more than the lookups.
+	children := make([]*node, len(group.names))
+	f.mu.RLock()
+	for i, name := range group.names {
+		child, exists := dir.children[name]
+		if !exists || child.removed {
+			continue
 		}
-		if current.kind != KindDir {
-			return nil, fmt.Errorf("%w: %s is a %s", ErrNotDir, key, kindName(current.kind))
-		}
-		if err := f.loadDir(ctx, current); err != nil {
-			return nil, err
-		}
-		f.mu.RLock()
-		child, ok := current.children[segment]
-		if ok && child.removed {
-			ok = false
-		}
-		f.mu.RUnlock()
-		if !ok {
-			return nil, fmt.Errorf("%w: %s", ErrNotFound, joinPath(key, segment))
+		children[i] = child
+	}
+	f.mu.RUnlock()
+	for i, child := range children {
+		if child == nil {
+			continue
 		}
 		if child.kind == KindSymlink {
-			return f.resolve(ctx, p)
+			// resolve follows a link in the last component, so the batch reports
+			// the target rather than the link entry.
+			target, err := f.resolve(ctx, joinPath(group.dir, group.names[i]))
+			if err != nil {
+				continue
+			}
+			child = target
 		}
-		current = child
-		key = joinPath(key, segment)
-		if current.kind == KindDir {
-			memo[key] = current
+		if child.kind != KindFile {
+			continue
 		}
+		child.mu.Lock()
+		if child.spooled {
+			// An overlay-only file has no stable digest until a snapshot is
+			// written; an empty digest means "unknown" to the caller.
+			sizes[group.slots[i]], hashes[group.slots[i]], ok[group.slots[i]] = child.size, "", true
+		} else {
+			sizes[group.slots[i]], hashes[group.slots[i]], ok[group.slots[i]] = child.size, child.digest.String(), true
+		}
+		child.mu.Unlock()
 	}
-	return current, nil
 }
 
 // SetRetentionBatch applies one retention grade to many paths and updates the

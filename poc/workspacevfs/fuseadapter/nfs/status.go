@@ -67,7 +67,10 @@ func statusFor(err error) gonfs.NFSStatus {
 	case wops.ClassCorrupt:
 		return gonfs.NFSStatusIO
 	case wops.ClassInvalidName:
-		return gonfs.NFSStatusNameTooLong
+		// An invalid name is not necessarily too long: core also rejects ".",
+		// "..", a NUL, and a case-folding collision. INVAL is the general answer
+		// FUSE gives for the same class.
+		return gonfs.NFSStatusInval
 	case wops.ClassInvalidArgument:
 		return gonfs.NFSStatusInval
 	case wops.ClassUnsupported:

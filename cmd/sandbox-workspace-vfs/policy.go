@@ -31,6 +31,7 @@ type policyFlags struct {
 	hotSetCap    int64
 	minScore     float64
 	retention    bool
+	retentionCap float64
 	prefetch     string
 	budgetBytes  int64
 	concurrency  int
@@ -47,6 +48,7 @@ func (p *policyFlags) register(fs *flag.FlagSet) {
 	fs.Int64Var(&p.hotSetCap, "hot-set-cap", 0, "hot set byte cap (default: min(32 MiB, cache/4))")
 	fs.Float64Var(&p.minScore, "min-score", access.DefaultMinScore, "lowest score that enters a plan")
 	fs.BoolVar(&p.retention, "retention", true, "send retention hints for the hot set in auto mode")
+	fs.Float64Var(&p.retentionCap, "retention-ratio", access.DefaultRetentionRatio, "share of the L2 quota the retention mask may pin")
 	fs.StringVar(&p.prefetch, "prefetch", access.PrefetchOff, "prefetch strategy: off, hybrid, or sequence")
 	fs.Int64Var(&p.budgetBytes, "prefetch-budget-bytes", 0, "prefetch budget (default: max(256 KiB, cache/8), capped at cache/4)")
 	fs.IntVar(&p.concurrency, "prefetch-concurrency", 2, "prefetch workers")
@@ -65,6 +67,7 @@ func (p *policyFlags) config(mode access.Mode, cacheBytes int64) (access.Config,
 		HotSetCapBytes:        p.hotSetCap,
 		MinScore:              p.minScore,
 		Retention:             p.retention,
+		RetentionCapRatio:     p.retentionCap,
 		Prefetch:              p.prefetch,
 		BudgetBytes:           p.budgetBytes,
 		Concurrency:           p.concurrency,
@@ -74,6 +77,9 @@ func (p *policyFlags) config(mode access.Mode, cacheBytes int64) (access.Config,
 	if cfg.CacheMaxBytes <= 0 {
 		cfg.CacheMaxBytes = cacheBytes
 	}
+	// The retention mask pins entries inside the persistent cache, so its budget
+	// is derived from that cache's quota, not from the hot-set byte cap.
+	cfg.L2Bytes = cacheBytes
 	switch cfg.Policy {
 	case access.PolicyLRU:
 	case access.PolicyTinyLFU:

@@ -322,6 +322,7 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 			"memoryBytes": fmt.Sprintf("%d", memoryBytes),
 		},
 		Commands: []string{strings.Join(os.Args, " ")},
+		L1Bytes:  memoryBytes,
 		Notes: []string{
 			"A restores the whole snapshot before its first read, so its first-read latency includes the restore.",
 			"Disk peak samples the cache and spool every 100 ms; for A it is the size of the restored tree.",
@@ -334,6 +335,9 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 		},
 	}
 	rows := bench.Summarize(results)
+	if p50, ok := bench.HotSetP50(rows); ok && memoryBytes > 0 && float64(memoryBytes) < p50 {
+		fmt.Fprintf(os.Stderr, "bench: L1 quota %d bytes is below the hot-set p50 %.0f bytes; the hot set is served from L2\n", memoryBytes, p50)
+	}
 	reportDir := filepath.Join(reportRoot, strings.ToLower(string(workload)))
 	if err := bench.WriteReport(reportDir, meta, results, rows); err != nil {
 		return err

@@ -42,6 +42,8 @@ type Row struct {
 	Reps           int     `json:"reps"`
 	FirstReadUs    Stat    `json:"firstReadUs"`
 	SessionMs      Stat    `json:"sessionMs"`
+	StartMs        Stat    `json:"startMs"`
+	HotBytes       Stat    `json:"hotBytes"`
 	DirLoads       Stat    `json:"dirLoads"`
 	BytesFetched   Stat    `json:"bytesFetched"`
 	DiskPeakBytes  Stat    `json:"diskPeakBytes"`
@@ -64,6 +66,10 @@ type Meta struct {
 	Environment map[string]string `json:"environment"`
 	Commands    []string          `json:"commands"`
 	Notes       []string          `json:"notes"`
+
+	// L1Bytes is the in-process cache quota the run was given. It is here so the
+	// report can check the sizing rule L1 ≥ hot-set p50.
+	L1Bytes int64 `json:"l1Bytes"`
 }
 
 // Report is the machine readable result file.
@@ -110,6 +116,8 @@ func Summarize(results []SessionResult) []Row {
 		row := Row{Variant: k.variant, Trace: k.trace, Session: k.session, Reps: len(sessions)}
 		firstRead := make([]float64, 0, len(sessions))
 		sessionMs := make([]float64, 0, len(sessions))
+		startMs := make([]float64, 0, len(sessions))
+		hotBytes := make([]float64, 0, len(sessions))
 		dirLoads := make([]float64, 0, len(sessions))
 		fetched := make([]float64, 0, len(sessions))
 		disk := make([]float64, 0, len(sessions))
@@ -119,6 +127,8 @@ func Summarize(results []SessionResult) []Row {
 		for _, session := range sessions {
 			firstRead = append(firstRead, float64(session.Metrics.FirstReadUs))
 			sessionMs = append(sessionMs, float64(session.Metrics.SessionMs))
+			startMs = append(startMs, float64(session.StartMs))
+			hotBytes = append(hotBytes, float64(session.Metrics.HotBytes))
 			dirLoads = append(dirLoads, float64(session.DirLoads))
 			fetched = append(fetched, float64(session.Metrics.BytesFetched))
 			disk = append(disk, float64(session.DiskPeakBytes))
@@ -129,6 +139,8 @@ func Summarize(results []SessionResult) []Row {
 		}
 		row.FirstReadUs = statOf(firstRead)
 		row.SessionMs = statOf(sessionMs)
+		row.StartMs = statOf(startMs)
+		row.HotBytes = statOf(hotBytes)
 		row.DirLoads = statOf(dirLoads)
 		row.BytesFetched = statOf(fetched)
 		row.DiskPeakBytes = statOf(disk)
@@ -209,13 +221,14 @@ func writeSessionsCSV(path string, results []SessionResult) error {
 		return err
 	}
 	defer file.Close()
-	if _, err := fmt.Fprintln(file, "variant,workload,trace,session,rep,firstReadUs,sessionMs,dirLoads,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors"); err != nil {
+	if _, err := fmt.Fprintln(file, "variant,workload,trace,session,rep,firstReadUs,startMs,sessionMs,hotBytes,dirLoads,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors"); err != nil {
 		return err
 	}
 	for _, result := range results {
-		if _, err := fmt.Fprintf(file, "%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%.4f,%d,%d,%d,%d,%d,%d\n",
+		if _, err := fmt.Fprintf(file, "%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.4f,%d,%d,%d,%d,%d,%d\n",
 			result.Variant, result.Workload, result.TraceKind, result.Session, result.Rep,
-			result.Metrics.FirstReadUs, result.Metrics.SessionMs, result.DirLoads, result.Metrics.BytesRequested,
+			result.Metrics.FirstReadUs, result.StartMs, result.Metrics.SessionMs, result.Metrics.HotBytes,
+			result.DirLoads, result.Metrics.BytesRequested,
 			result.Metrics.BytesFetched, result.DiskPeakBytes, result.Metrics.HitRatio,
 			result.Metrics.PrefetchBytes, result.Metrics.PrefetchWasted, result.Metrics.PrefetchFailed,
 			result.Metrics.ModelSessions, result.RestoreMs, result.ReadErrors); err != nil {
@@ -241,18 +254,21 @@ func RenderMarkdown(meta Meta, rows []Row) string {
 		}
 		builder.WriteString("\n")
 	}
-	builder.WriteString("| variant | trace | session | reps | first read µs (median [min, max]) | session ms | dir loads | bytes fetched | disk peak | hit ratio | prefetch bytes | prefetch wasted |\n")
-	builder.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	builder.WriteString("| variant | trace | session | reps | first read µs (median [min, max]) | start ms | session ms | hot bytes | dir loads | bytes fetched | disk peak | hit ratio | prefetch bytes | prefetch wasted |\n")
+	builder.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	for _, row := range rows {
-		fmt.Fprintf(&builder, "| %s | %s | %d | %d | %s | %s | %s | %s | %s | %.3f | %s | %s |\n",
+		fmt.Fprintf(&builder, "| %s | %s | %d | %d | %s | %s | %s | %s | %s | %s | %s | %.3f | %s | %s |\n",
 			row.Variant, row.Trace, row.Session, row.Reps,
-			formatStat(row.FirstReadUs), formatStat(row.SessionMs), formatStat(row.DirLoads), formatStat(row.BytesFetched),
+			formatStat(row.FirstReadUs), formatStat(row.StartMs), formatStat(row.SessionMs), formatStat(row.HotBytes),
+			formatStat(row.DirLoads), formatStat(row.BytesFetched),
 			formatStat(row.DiskPeakBytes), row.HitRatio.Median, formatStat(row.PrefetchBytes), formatStat(row.PrefetchWasted))
 	}
 	builder.WriteString("\n")
 	builder.WriteString("Medians are over the repetitions; the bracket holds [min, max]. ")
 	builder.WriteString("Bytes fetched counts bytes that came from the snapshot store after cache deduplication; ")
-	builder.WriteString("a full restore fetches the whole snapshot once.\n\n")
+	builder.WriteString("a full restore fetches the whole snapshot once. Start ms is the policy start-up ")
+	builder.WriteString("(candidate lookups, plan, retention), not the whole session.\n\n")
+	builder.WriteString(renderCacheSizing(meta, rows))
 	if len(meta.Environment) > 0 {
 		builder.WriteString("## Environment\n\n")
 		keys := make([]string, 0, len(meta.Environment))
@@ -288,4 +304,43 @@ func formatStat(stat Stat) string {
 		return "-"
 	}
 	return fmt.Sprintf("%.0f [%.0f, %.0f]", stat.Median, stat.Min, stat.Max)
+}
+
+// HotSetP50 is the median hot-set size over the summarized rows that recorded
+// one. It is the number the L1 sizing rule compares against.
+func HotSetP50(rows []Row) (float64, bool) {
+	hot := make([]float64, 0, len(rows))
+	for _, row := range rows {
+		if row.HotBytes.N > 0 {
+			hot = append(hot, row.HotBytes.Median)
+		}
+	}
+	if len(hot) == 0 {
+		return 0, false
+	}
+	return statOf(hot).Median, true
+}
+
+// renderCacheSizing reports the run against the cache sizing rule: the
+// in-process cache has to hold the median hot set. A hot set that does not fit
+// L1 is served from L2 on every session, so retention and prefetch numbers from
+// such a run describe a cache the hot set overflows.
+func renderCacheSizing(meta Meta, rows []Row) string {
+	p50, ok := HotSetP50(rows)
+	if !ok {
+		return ""
+	}
+	var builder strings.Builder
+	builder.WriteString("## Cache sizing\n\n")
+	fmt.Fprintf(&builder, "L1 (in-process) = %d bytes; hot-set p50 = %.0f bytes.\n\n", meta.L1Bytes, p50)
+	switch {
+	case meta.L1Bytes <= 0:
+		builder.WriteString("The rule L1 ≥ hot-set p50 could not be checked: the run did not record its L1 quota.\n\n")
+	case float64(meta.L1Bytes) >= p50:
+		builder.WriteString("The rule L1 ≥ hot-set p50 holds.\n\n")
+	default:
+		fmt.Fprintf(&builder, "The rule L1 ≥ hot-set p50 FAILS: L1 is %d bytes short, so the hot set is served from L2.\n\n",
+			int64(p50)-meta.L1Bytes)
+	}
+	return builder.String()
 }

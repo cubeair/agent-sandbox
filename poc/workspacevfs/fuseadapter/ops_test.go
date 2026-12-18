@@ -230,6 +230,45 @@ func TestChmodReadOnlyAtOpsLayer(t *testing.T) {
 	if _, e := o.symlink(ctx, "", "l", "a.txt"); e == 0 {
 		t.Fatal("symlink succeeded on a read-only mount")
 	}
+	if e := o.unlink(ctx, "", "a.txt"); e != syscall.EROFS {
+		t.Fatalf("unlink on a read-only mount = %v, want EROFS", e)
+	}
+	if e := o.link(ctx, "", "hard", "a.txt"); e != syscall.EROFS {
+		t.Fatalf("link on a read-only mount = %v, want EROFS", e)
+	}
+}
+
+// TestUnlinkAndRmdirCheckTheKind checks the errno a POSIX caller expects: core's
+// Remove deletes either kind, so the transport has to refuse the call the
+// syscall does not name.
+func TestUnlinkAndRmdirCheckTheKind(t *testing.T) {
+	o, _ := newTestOps(t)
+	ctx := context.Background()
+
+	if e := o.unlink(ctx, "", "dir"); e != syscall.EISDIR {
+		t.Fatalf("unlink a directory = %v, want EISDIR", e)
+	}
+	if e := o.rmdir(ctx, "", "a.txt"); e != syscall.ENOTDIR {
+		t.Fatalf("rmdir a file = %v, want ENOTDIR", e)
+	}
+	if e := o.rmdir(ctx, "", "link"); e != syscall.ENOTDIR {
+		t.Fatalf("rmdir a symlink = %v, want ENOTDIR", e)
+	}
+	if e := o.rmdir(ctx, "", "dir"); e != syscall.ENOTEMPTY {
+		t.Fatalf("rmdir a non-empty directory = %v, want ENOTEMPTY", e)
+	}
+	if _, e := o.mkdir(ctx, "", "empty", 0o755); e != 0 {
+		t.Fatalf("mkdir = %v", e)
+	}
+	if e := o.rmdir(ctx, "", "empty"); e != 0 {
+		t.Fatalf("rmdir an empty directory = %v", e)
+	}
+	if e := o.unlink(ctx, "", "a.txt"); e != 0 {
+		t.Fatalf("unlink a file = %v", e)
+	}
+	if e := o.unlink(ctx, "", "link"); e != 0 {
+		t.Fatalf("unlink a symlink = %v", e)
+	}
 }
 
 func TestStatfsReportsSpoolSpace(t *testing.T) {
@@ -278,13 +317,11 @@ func TestNodeUnsupportedOperations(t *testing.T) {
 	node := &Node{state: adapter.state}
 	ctx := context.Background()
 	var out fuse.EntryOut
-	// Symlink is supported now and needs a mounted bridge to resolve n.path(),
-	// so it is covered by TestSymlinkChmodAndHardLink at the ops layer.
+	// Symlink and Link are supported through the semantics layer and need a
+	// mounted bridge to resolve n.path(), so both are covered by
+	// TestSymlinkChmodAndHardLink at the ops layer.
 	if _, e := node.Mknod(ctx, "name", 0o600, 0, &out); e != syscall.ENOTSUP {
 		t.Fatalf("Mknod = %v", e)
-	}
-	if _, e := node.Link(ctx, node, "name", &out); e != syscall.EOPNOTSUPP {
-		t.Fatalf("Link = %v, want EOPNOTSUPP", e)
 	}
 	if _, e := node.Getxattr(ctx, "user.x", nil); e != syscall.ENOTSUP {
 		t.Fatalf("Getxattr = %v", e)
