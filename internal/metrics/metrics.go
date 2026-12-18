@@ -398,6 +398,21 @@ var (
 		nil,
 	)
 
+	// AgentSandboxPodIssueDesc describes the agent_sandbox_pod_issue metric.
+	// It counts Sandboxes whose PodIssue condition is True, grouped by namespace
+	// and the bounded condition reason (Evicted / ImagePullFailed /
+	// CrashLoopBackOff / ContainerStartFailed). Series are emitted only when at
+	// least one Sandbox currently has the issue.
+	// Labels:
+	// - namespace: the namespace of the affected Sandboxes.
+	// - reason: the PodIssue condition reason.
+	AgentSandboxPodIssueDesc = prometheus.NewDesc(
+		"agent_sandbox_pod_issue",
+		"Number of Sandboxes currently reporting a PodIssue condition, labeled by namespace and bounded reason; series exist only while an issue is present.",
+		[]string{"namespace", "reason"},
+		nil,
+	)
+
 	// AgentSandboxWarmPoolCapacityLimitedDesc describes the
 	// agent_sandbox_warmpool_capacity_limited metric. It exposes the pool's
 	// CapacityLimited condition as a number, so a pool held below spec.replicas

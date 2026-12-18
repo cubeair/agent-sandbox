@@ -689,6 +689,11 @@ func (r *SandboxReconciler) reconcileChildResources(ctx context.Context, sandbox
 	for _, condition := range r.computeConditions(sandbox, conditionErrors, svc, pod, podErr) {
 		meta.SetStatusCondition(&sandbox.Status.Conditions, condition)
 	}
+	if podIssue := computePodIssueCondition(sandbox, pod); podIssue != nil {
+		meta.SetStatusCondition(&sandbox.Status.Conditions, *podIssue)
+	} else {
+		meta.RemoveStatusCondition(&sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodIssue))
+	}
 	if r.WatchTemplates {
 		r.updateTemplateUpToDateCondition(ctx, sandbox)
 	}
@@ -1076,6 +1081,71 @@ func (r *SandboxReconciler) computeReadyCondition(sandbox *sandboxv1beta1.Sandbo
 var startingWaitingReasons = map[string]bool{
 	"ContainerCreating": true,
 	"PodInitializing":   true,
+}
+
+// podImagePullFailureReasons are the kubelet waiting reasons grouped as
+// ImagePullFailed in the PodIssue condition.
+var podImagePullFailureReasons = map[string]bool{
+	"ErrImagePull":      true,
+	"ImagePullBackOff":  true,
+	"InvalidImageName":  true,
+	"ErrImageNeverPull": true,
+}
+
+// computePodIssueCondition classifies concrete backing Pod failures into a
+// bounded reason so consumers do not have to scrape Pod events or parse the
+// generic Ready message. It returns nil when the Pod is absent, not owned, or
+// healthy/starting normally.
+func computePodIssueCondition(sandbox *sandboxv1beta1.Sandbox, pod *corev1.Pod) *metav1.Condition {
+	if pod == nil || !isOwnedBySandbox(pod, sandbox) {
+		return nil
+	}
+	if pod.Status.Reason == "Evicted" {
+		message := "Pod was evicted"
+		if pod.Status.Message != "" {
+			message += ": " + pod.Status.Message
+		}
+		return newPodIssueCondition(sandbox, sandboxv1beta1.SandboxReasonPodIssueEvicted, message)
+	}
+	if issue := podIssueFromContainerStatuses("init container", pod.Status.InitContainerStatuses, sandbox); issue != nil {
+		return issue
+	}
+	return podIssueFromContainerStatuses("container", pod.Status.ContainerStatuses, sandbox)
+}
+
+func podIssueFromContainerStatuses(kind string, statuses []corev1.ContainerStatus, sandbox *sandboxv1beta1.Sandbox) *metav1.Condition {
+	for _, cs := range statuses {
+		waiting := cs.State.Waiting
+		if waiting == nil || waiting.Reason == "" || startingWaitingReasons[waiting.Reason] {
+			continue
+		}
+		switch {
+		case podImagePullFailureReasons[waiting.Reason]:
+			return newPodIssueCondition(sandbox, sandboxv1beta1.SandboxReasonPodIssueImagePullFailed,
+				fmt.Sprintf("%s %q is waiting: %s", kind, cs.Name, waiting.Reason))
+		case waiting.Reason == "CrashLoopBackOff":
+			if last := cs.LastTerminationState.Terminated; last != nil && last.Reason != "" {
+				return newPodIssueCondition(sandbox, sandboxv1beta1.SandboxReasonPodIssueCrashLoopBackOff,
+					fmt.Sprintf("%s %q is in CrashLoopBackOff (last exit: %s)", kind, cs.Name, last.Reason))
+			}
+			return newPodIssueCondition(sandbox, sandboxv1beta1.SandboxReasonPodIssueCrashLoopBackOff,
+				fmt.Sprintf("%s %q is in CrashLoopBackOff", kind, cs.Name))
+		default:
+			return newPodIssueCondition(sandbox, sandboxv1beta1.SandboxReasonPodIssueContainerStartFailed,
+				fmt.Sprintf("%s %q is waiting: %s", kind, cs.Name, waiting.Reason))
+		}
+	}
+	return nil
+}
+
+func newPodIssueCondition(sandbox *sandboxv1beta1.Sandbox, reason, message string) *metav1.Condition {
+	return &metav1.Condition{
+		Type:               string(sandboxv1beta1.SandboxConditionPodIssue),
+		Status:             metav1.ConditionTrue,
+		Reason:             reason,
+		Message:            message,
+		ObservedGeneration: sandbox.Generation,
+	}
 }
 
 // podContainerIssue describes the first container of pod that cannot start, or

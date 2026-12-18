@@ -3277,6 +3277,167 @@ func TestTemplateSpecChangedPredicate(t *testing.T) {
 	require.True(t, p.Delete(event.DeleteEvent{Object: oldTemplate}))
 }
 
+func TestComputePodIssueCondition(t *testing.T) {
+	sandbox := &sandboxv1beta1.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "sb", Namespace: "tenant-a", UID: "test-sandbox-uid"}}
+	ownedPod := func(status corev1.PodStatus) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "sb", Namespace: "tenant-a", OwnerReferences: []metav1.OwnerReference{sandboxControllerRef("sb")}},
+			Status:     status,
+		}
+	}
+	waiting := func(reason string) corev1.ContainerState {
+		return corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: reason}}
+	}
+	cases := []struct {
+		name    string
+		pod     *corev1.Pod
+		reason  string
+		message string
+	}{
+		{
+			name:    "evicted",
+			pod:     ownedPod(corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted", Message: "The node was low on resource: ephemeral-storage"}),
+			reason:  sandboxv1beta1.SandboxReasonPodIssueEvicted,
+			message: "Pod was evicted: The node was low on resource: ephemeral-storage",
+		},
+		{
+			name: "image pull backoff",
+			pod: ownedPod(corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "main", State: waiting("ImagePullBackOff"),
+			}}}),
+			reason:  sandboxv1beta1.SandboxReasonPodIssueImagePullFailed,
+			message: `container "main" is waiting: ImagePullBackOff`,
+		},
+		{
+			name: "init image pull error takes precedence",
+			pod: ownedPod(corev1.PodStatus{Phase: corev1.PodPending,
+				InitContainerStatuses: []corev1.ContainerStatus{{Name: "setup", State: waiting("ErrImagePull")}},
+				ContainerStatuses:     []corev1.ContainerStatus{{Name: "main", State: waiting("CreateContainerConfigError")}},
+			}),
+			reason:  sandboxv1beta1.SandboxReasonPodIssueImagePullFailed,
+			message: `init container "setup" is waiting: ErrImagePull`,
+		},
+		{
+			name: "crash loop backoff with last exit",
+			pod: ownedPod(corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "main", State: waiting("CrashLoopBackOff"),
+				LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Error"}},
+			}}}),
+			reason:  sandboxv1beta1.SandboxReasonPodIssueCrashLoopBackOff,
+			message: `container "main" is in CrashLoopBackOff (last exit: Error)`,
+		},
+		{
+			name: "container start failed",
+			pod: ownedPod(corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "main", State: waiting("CreateContainerConfigError"),
+			}}}),
+			reason:  sandboxv1beta1.SandboxReasonPodIssueContainerStartFailed,
+			message: `container "main" is waiting: CreateContainerConfigError`,
+		},
+		{
+			name: "starting normally has no issue",
+			pod: ownedPod(corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "main", State: waiting("ContainerCreating"),
+			}}}),
+		},
+		{name: "absent pod", pod: nil},
+		{
+			name: "unowned pod",
+			pod: &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "sb", Namespace: "tenant-a"},
+				Status:     corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted"},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := computePodIssueCondition(sandbox, tc.pod)
+			if tc.reason == "" {
+				require.Nil(t, got)
+				return
+			}
+			require.NotNil(t, got)
+			require.Equal(t, metav1.ConditionTrue, got.Status)
+			require.Equal(t, string(sandboxv1beta1.SandboxConditionPodIssue), got.Type)
+			require.Equal(t, tc.reason, got.Reason)
+			require.Equal(t, tc.message, got.Message)
+		})
+	}
+}
+
+func TestReconcilePodIssueSetAndCleared(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, sandboxv1beta1.AddToScheme(scheme))
+	sandbox := &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Name: "sb", Namespace: "tenant-a", UID: "test-sandbox-uid"},
+		Spec: sandboxv1beta1.SandboxSpec{
+			SandboxBlueprint: sandboxv1beta1.SandboxBlueprint{
+				PodTemplate: sandboxv1beta1.PodTemplate{Spec: corev1.PodSpec{
+					Containers: []corev1.Container{{Name: "main", Image: "busybox:1.36"}},
+				}},
+			},
+		},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "sb", Namespace: "tenant-a",
+			OwnerReferences: []metav1.OwnerReference{sandboxControllerRef("sb")},
+			Labels: map[string]string{
+				sandboxv1beta1.SandboxNameHashLabel: NameHash("sb"),
+				sandboxv1beta1.SandboxUIDLabel:      "test-sandbox-uid",
+			},
+		},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodPending,
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "main", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}},
+			}},
+		},
+	}
+	r := &SandboxReconciler{
+		Client: fake.NewClientBuilder().WithScheme(scheme).
+			WithStatusSubresource(sandbox).
+			WithIndex(&corev1.Pod{}, podSandboxNameHashIndex, podSandboxNameHashIndexer).
+			WithObjects(sandbox, pod).Build(),
+		Scheme:   scheme,
+		Recorder: events.NewFakeRecorder(10),
+		Tracer:   asmetrics.NewNoOp(),
+	}
+	key := types.NamespacedName{Name: "sb", Namespace: "tenant-a"}
+	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	live := &sandboxv1beta1.Sandbox{}
+	require.NoError(t, r.Get(t.Context(), key, live))
+	cond := meta.FindStatusCondition(live.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodIssue))
+	require.NotNil(t, cond)
+	require.Equal(t, sandboxv1beta1.SandboxReasonPodIssueImagePullFailed, cond.Reason)
+
+	// Resolve the issue on the Pod and reconcile again: PodIssue must disappear.
+	livePod := &corev1.Pod{}
+	require.NoError(t, r.Get(t.Context(), key, livePod))
+	livePod.Status = corev1.PodStatus{
+		Phase: corev1.PodRunning,
+		Conditions: []corev1.PodCondition{
+			{Type: corev1.PodScheduled, Status: corev1.ConditionTrue},
+			{Type: corev1.PodReady, Status: corev1.ConditionTrue},
+		},
+		PodIPs: []corev1.PodIP{{IP: "10.0.0.1"}},
+		ContainerStatuses: []corev1.ContainerStatus{{
+			Name: "main", Image: "busybox:1.36", ImageID: "digest",
+		}},
+	}
+	require.NoError(t, r.Status().Update(t.Context(), livePod))
+	updatedPod := &corev1.Pod{}
+	require.NoError(t, r.Get(t.Context(), key, updatedPod))
+	require.Equal(t, corev1.PodRunning, updatedPod.Status.Phase, "fake client should persist updated Pod status")
+	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	require.NoError(t, r.Get(t.Context(), key, live))
+	require.Nil(t, meta.FindStatusCondition(live.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodIssue)),
+		"PodIssue should be removed after the Pod becomes healthy")
+}
+
 func TestReconcilePod(t *testing.T) {
 	sandboxName := "sandbox-name"
 	sandboxNs := "sandbox-ns"

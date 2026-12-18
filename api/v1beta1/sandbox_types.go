@@ -106,6 +106,22 @@ const (
 	// suspended (i.e., intentional action by the user to suspend the Sandbox).
 	SandboxReasonSuspended = "SandboxSuspended"
 
+	// SandboxConditionPodIssue reports a concrete backing Pod problem that the
+	// generic Ready/Finished reasons do not distinguish. It is present only
+	// while the issue exists and is removed once the issue resolves.
+	SandboxConditionPodIssue ConditionType = "PodIssue"
+	// SandboxReasonPodIssueEvicted is the PodIssue=True reason when the Pod was evicted.
+	SandboxReasonPodIssueEvicted = "Evicted"
+	// SandboxReasonPodIssueImagePullFailed is the PodIssue=True reason when a
+	// container cannot pull or resolve its image.
+	SandboxReasonPodIssueImagePullFailed = "ImagePullFailed"
+	// SandboxReasonPodIssueCrashLoopBackOff is the PodIssue=True reason when a
+	// container is waiting in CrashLoopBackOff.
+	SandboxReasonPodIssueCrashLoopBackOff = "CrashLoopBackOff"
+	// SandboxReasonPodIssueContainerStartFailed is the PodIssue=True reason for
+	// other container waiting reasons that prevent a container from starting.
+	SandboxReasonPodIssueContainerStartFailed = "ContainerStartFailed"
+
 	// SandboxConditionTemplateUpToDate reports whether a Sandbox created from
 	// a SandboxTemplate still matches that template's current SandboxBlueprint.
 	// It is set only for Sandboxes carrying the SandboxTemplateRefAnnotation,

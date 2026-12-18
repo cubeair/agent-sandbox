@@ -108,6 +108,13 @@ func TestExtractControllerMetrics(t *testing.T) {
 			Labels: []string{"namespace", "sandbox_template", "owned_by", "reason"},
 		},
 		{
+			// Bare descriptor; Gauge type comes from the MustNewConstMetric
+			// call in sandbox_collector.go.
+			Name:   "agent_sandbox_pod_issue",
+			Type:   typeGauge,
+			Labels: []string{"namespace", "reason"},
+		},
+		{
 			Name:   "agent_sandbox_resume_latency_ms",
 			Type:   typeHistogram,
 			Labels: []string{"namespace", "sandbox_template", "owned_by"},
