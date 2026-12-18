@@ -1,0 +1,222 @@
+{
+  "repo": "cilium",
+  "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+  "seed": 20261217,
+  "symbol": "Endpoint",
+  "path": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/agent/cilium/session.json",
+  "rules": [
+    "the script is generated once per commit and seed and replayed byte for byte",
+    "search runs the real ripgrep binary over pkg",
+    "read opens the 8 files with the most matches, 4 KiB around the first match",
+    "edit appends a no-op comment to 2 files under pkg/option and reads it back",
+    "verify searches for the marker with ripgrep, then runs go build and go test"
+  ],
+  "actions": [
+    {
+      "seq": 1,
+      "phase": "explore",
+      "tool": "bash",
+      "command": "find . -maxdepth 2 -type d -not -path '*/.*' | sort | head -30",
+      "note": "tree shape"
+    },
+    {
+      "seq": 2,
+      "phase": "explore",
+      "tool": "bash",
+      "command": "find . -type f -name '*.go' | wc -l",
+      "note": "Go file count"
+    },
+    {
+      "seq": 3,
+      "phase": "search",
+      "tool": "grep",
+      "command": "-n --no-heading -m 1 -F Endpoint pkg | head -60",
+      "expect": "Endpoint",
+      "note": "locate the symbol"
+    },
+    {
+      "seq": 4,
+      "phase": "search",
+      "tool": "bash",
+      "command": "rg -c -F 'Endpoint' 'pkg' | sort -t: -k2,2nr | head -10",
+      "note": "which files match most"
+    },
+    {
+      "seq": 5,
+      "phase": "read",
+      "tool": "read",
+      "path": "pkg/annotation/k8s.go",
+      "offset": 3538,
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 6,
+      "phase": "read",
+      "tool": "read",
+      "path": "pkg/api/apidisable.go",
+      "offset": 160,
+      "length": 1108,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 7,
+      "phase": "read",
+      "tool": "read",
+      "path": "pkg/api/config.go",
+      "offset": 876,
+      "length": 2423,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 8,
+      "phase": "read",
+      "tool": "read",
+      "path": "pkg/api/config_test.go",
+      "offset": 281,
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 9,
+      "phase": "read",
+      "tool": "read",
+      "path": "pkg/auth/authmap_gc.go",
+      "offset": 702,
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 10,
+      "phase": "read",
+      "tool": "read",
+      "path": "pkg/auth/authmap_gc_test.go",
+      "offset": 15743,
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 11,
+      "phase": "read",
+      "tool": "read",
+      "path": "pkg/auth/cell.go",
+      "offset": 2812,
+      "length": 3958,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 12,
+      "phase": "read",
+      "tool": "read",
+      "path": "pkg/auth/mutual_authhandler.go",
+      "offset": 128,
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 13,
+      "phase": "edit",
+      "tool": "read",
+      "path": "pkg/option/config.go",
+      "length": 65536,
+      "note": "open before edit"
+    },
+    {
+      "seq": 14,
+      "phase": "edit",
+      "tool": "read",
+      "path": "pkg/option/config.go",
+      "offset": 65536,
+      "length": 65536,
+      "note": "open before edit"
+    },
+    {
+      "seq": 15,
+      "phase": "edit",
+      "tool": "read",
+      "path": "pkg/option/config.go",
+      "offset": 131072,
+      "length": 17306,
+      "note": "open before edit"
+    },
+    {
+      "seq": 16,
+      "phase": "edit",
+      "tool": "writeat",
+      "path": "pkg/option/config.go",
+      "offset": 148378,
+      "length": 35,
+      "data": "\n// wsvfs-agentbench edit 20261217\n",
+      "note": "append the marker"
+    },
+    {
+      "seq": 17,
+      "phase": "edit",
+      "tool": "read",
+      "path": "pkg/option/config.go",
+      "offset": 148378,
+      "length": 35,
+      "note": "read the edit back"
+    },
+    {
+      "seq": 18,
+      "phase": "edit",
+      "tool": "read",
+      "path": "pkg/option/config_test.go",
+      "length": 31549,
+      "note": "open before edit"
+    },
+    {
+      "seq": 19,
+      "phase": "edit",
+      "tool": "writeat",
+      "path": "pkg/option/config_test.go",
+      "offset": 31549,
+      "length": 35,
+      "data": "\n// wsvfs-agentbench edit 20261217\n",
+      "note": "append the marker"
+    },
+    {
+      "seq": 20,
+      "phase": "edit",
+      "tool": "read",
+      "path": "pkg/option/config_test.go",
+      "offset": 31549,
+      "length": 35,
+      "note": "read the edit back"
+    },
+    {
+      "seq": 21,
+      "phase": "verify",
+      "tool": "bash",
+      "command": "rg -n -F 'wsvfs-agentbench edit 20261217' 'pkg/option/config.go' 'pkg/option/config_test.go'",
+      "expect": "wsvfs-agentbench edit 20261217",
+      "note": "the edit is visible to a real search",
+      "timeoutSec": 300
+    },
+    {
+      "seq": 22,
+      "phase": "verify",
+      "tool": "bash",
+      "command": "go build -buildvcs=false ./pkg/option ./pkg/defaults",
+      "note": "repository build",
+      "timeoutSec": 900
+    },
+    {
+      "seq": 23,
+      "phase": "verify",
+      "tool": "bash",
+      "command": "go test -count=1 -buildvcs=false ./pkg/option",
+      "note": "repository tests",
+      "timeoutSec": 1200
+    }
+  ],
+  "phases": [
+    "explore",
+    "search",
+    "read",
+    "edit",
+    "verify"
+  ],
+  "filesPath": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/agent/cilium/files.jsonl"
+}

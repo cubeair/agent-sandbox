@@ -49,6 +49,12 @@ func main() {
 		err = cmdFold(os.Args[2:])
 	case "report":
 		err = cmdReport(os.Args[2:])
+	case "agent-prepare":
+		err = cmdAgentPrepare(os.Args[2:])
+	case "agent-run":
+		err = cmdAgentRun(os.Args[2:])
+	case "agent-report":
+		err = cmdAgentReport(os.Args[2:])
 	case "__fuse":
 		err = cmdFuseChild(os.Args[2:])
 	case "-h", "--help", "help":
@@ -74,6 +80,9 @@ commands:
   audit     collect CPU profiles and the prefetch interference sweep
   fold      measure the access-session close (journal fold) cost
   report    aggregate raw.csv into report.md
+  agent-prepare  extract the repositories, build snapshots, generate agent sessions
+  agent-run      run the agent matrix (A full restore, B on-demand, C adaptive, H preload)
+  agent-report   aggregate raw-agent.csv into REPORT-agent.md
   __fuse    internal: mount the snapshot inside a user namespace and run one session
 
 common flags: --data, --results, --repo-root

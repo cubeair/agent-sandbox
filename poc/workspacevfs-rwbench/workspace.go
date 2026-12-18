@@ -77,15 +77,21 @@ func prepareWorkspace(ctx context.Context, spec RepoSpec, dataDir string) (Works
 // commit hash to extract.
 func resolveSource(ctx context.Context, spec RepoSpec, dataDir string) (string, string, error) {
 	if spec.LocalGit != "" {
-		commit := spec.Commit
-		if commit == "" {
-			out, _, _, err := runCommand(spec.LocalGit, time.Minute, nil, "git", "rev-parse", "HEAD")
-			if err != nil {
-				return "", "", fmt.Errorf("resolve local commit: %w", err)
+		// The harness can be built outside the repository (a synthetic module
+		// with only the PoC packages), so a local checkout may have no .git.
+		if _, err := os.Stat(filepath.Join(spec.LocalGit, ".git")); err == nil {
+			commit := spec.Commit
+			if commit == "" {
+				out, _, _, err := runCommand(spec.LocalGit, time.Minute, nil, "git", "rev-parse", "HEAD")
+				if err != nil {
+					return "", "", fmt.Errorf("resolve local commit: %w", err)
+				}
+				commit = string(trimSpace(out))
 			}
-			commit = string(trimSpace(out))
+			if commit != "" {
+				return spec.LocalGit, commit, nil
+			}
 		}
-		return spec.LocalGit, commit, nil
 	}
 	if spec.URL == "" || spec.Ref == "" {
 		return "", "", fmt.Errorf("repository %s needs a URL and a ref", spec.Name)
@@ -96,13 +102,25 @@ func resolveSource(ctx context.Context, spec RepoSpec, dataDir string) (string, 
 			return "", "", err
 		}
 		fmt.Fprintf(os.Stderr, "prepare: cloning %s at %s\n", spec.URL, spec.Ref)
-		out, code, _, err := runCommand("", 30*time.Minute, nil, "git", "clone", "--depth", "1", "--branch", spec.Ref, spec.URL, cache)
+		out, code, _, err := runCommand("", 60*time.Minute, nil, "git", "clone", "--depth", "1", "--branch", spec.Ref, spec.URL, cache)
 		if err != nil {
 			return "", "", fmt.Errorf("clone %s: %w", spec.URL, err)
 		}
 		if code != 0 {
 			return "", "", fmt.Errorf("clone %s failed: %s", spec.URL, tail(out, 800))
 		}
+	}
+	if spec.Commit != "" {
+		// A shallow clone of a branch or tag only carries that tip. Fetch the
+		// pinned commit explicitly when the clone does not already have it.
+		if _, code, _, _ := runCommand(cache, 10*time.Minute, nil, "git", "cat-file", "-e", spec.Commit+"^{commit}"); code != 0 {
+			fmt.Fprintf(os.Stderr, "prepare: fetching %s at %s\n", spec.Name, spec.Commit)
+			out, code, _, err := runCommand(cache, 60*time.Minute, nil, "git", "fetch", "--depth", "1", "origin", spec.Commit)
+			if err != nil || code != 0 {
+				return "", "", fmt.Errorf("fetch %s %s: %v %s", spec.Name, spec.Commit, err, tail(out, 600))
+			}
+		}
+		return cache, spec.Commit, nil
 	}
 	out, code, _, err := runCommand(cache, 30*time.Minute, nil, "git", "rev-parse", "HEAD")
 	if err != nil || code != 0 {

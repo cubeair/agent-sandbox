@@ -65,6 +65,11 @@ type fuseConfig struct {
 	RunTask     bool     `json:"runTask"`
 	TimeoutSec  int      `json:"timeoutSec"`
 	Spec        RepoSpec `json:"spec"`
+	// AgentSession, when set, replaces the trace replay with the agent session
+	// stored at that path. PolicyPath selects variant H's planner.
+	AgentSession string `json:"agentSession"`
+	PolicyPath   string `json:"policyPath"`
+	Trajectory   string `json:"trajectory"`
 }
 
 // runFuseSession runs one trace through a real FUSE mount. A session is retried
@@ -139,9 +144,13 @@ func runFuseChild(ctx context.Context, cfg fuseConfig) error {
 	runtime.GOMAXPROCS(16)
 	cfg.debugf("start")
 	installDebugDump(cfg)
-	ops, err := readTrace(cfg.TracePath)
-	if err != nil {
-		return err
+	var ops []Op
+	if cfg.AgentSession == "" {
+		var err error
+		ops, err = readTrace(cfg.TracePath)
+		if err != nil {
+			return err
+		}
 	}
 	if err := mkdirAll(cfg.MountPoint); err != nil {
 		return err
@@ -203,6 +212,30 @@ func runFuseChild(ctx context.Context, cfg fuseConfig) error {
 	}()
 	mountSetupUs := time.Since(start).Microseconds()
 	cfg.debugf("mounted after %dµs", mountSetupUs)
+
+	if cfg.AgentSession != "" {
+		script, err := readAgentScript(cfg.AgentSession)
+		if err != nil {
+			return err
+		}
+		result, err := runAgentInMount(ctx, cfg, script, opened, start)
+		if err != nil {
+			return err
+		}
+		result.MountSetupUs = mountSetupUs
+		unmounting.Store(true)
+		if err := server.Unmount(); err != nil {
+			return fmt.Errorf("unmount %s: %w", cfg.MountPoint, err)
+		}
+		cfg.debugf("agent session done, unmounted")
+		if err := writeJSON(cfg.ResultPath, result); err != nil {
+			return err
+		}
+		if result.Mismatches > 0 || result.ReadErrors > 0 {
+			return fmt.Errorf("content check failed: %d mismatches, %d read errors", result.Mismatches, result.ReadErrors)
+		}
+		return nil
+	}
 
 	result := SessionResult{
 		RunID: cfg.RunID, Repo: cfg.Repo, Commit: cfg.Commit, SnapshotID: cfg.SnapshotID,

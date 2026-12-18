@@ -17,17 +17,21 @@ package main
 // defaultSeed is fixed so every trace and every run is reproducible.
 const defaultSeed int64 = 20261217
 
-// repos returns the two pinned workspaces.
+// repos returns the pinned workspaces.
 //
 // agent-sandbox is the medium repository: it is extracted from the checkout
-// that contains this harness at the commit the PoC branched from. cilium is
-// the large repository: a Go monorepo whose working tree is several hundred
-// megabytes and whose vendor directory makes the fix task runnable offline.
+// that contains this harness when that checkout is a git repository, and cloned
+// otherwise. cilium is the large repository: a Go monorepo whose working tree
+// is several hundred megabytes and whose vendor directory makes the task
+// runnable offline. client_golang is the third repository: a mid-sized library
+// with a complete `go build` and `go test` chain and no vendor directory.
 func repos(repoRoot string) []RepoSpec {
 	return []RepoSpec{
 		{
 			Name:       "agent-sandbox",
 			Kind:       "medium",
+			URL:        "https://github.com/cubeair/agent-sandbox.git",
+			Ref:        "main",
 			LocalGit:   repoRoot,
 			Commit:     "92f7e358dcd597397163041082b44fe58c90bcb2",
 			Symbol:     "SandboxClaim",
@@ -51,5 +55,28 @@ func repos(repoRoot string) []RepoSpec {
 			TestPkgs:   []string{"./pkg/option"},
 			Vendor:     true,
 		},
+		{
+			Name:       "client_golang",
+			Kind:       "medium",
+			URL:        "https://github.com/prometheus/client_golang.git",
+			Ref:        "v1.23.2",
+			Symbol:     "Collector",
+			LocateRoot: "prometheus",
+			FixDir:     "prometheus",
+			BulkRoot:   "prometheus",
+			BuildPkgs:  []string{"./prometheus"},
+			TestPkgs:   []string{"./prometheus"},
+			Vendor:     false,
+		},
 	}
+}
+
+// specByName returns the repository spec or an error.
+func specByName(specs []RepoSpec, name string) (RepoSpec, bool) {
+	for _, spec := range specs {
+		if spec.Name == name {
+			return spec, true
+		}
+	}
+	return RepoSpec{}, false
 }

@@ -20,12 +20,36 @@
 # Environment overrides:
 #   REPS=3 CLASSES=locate,fix,bulk VARIANTS=A,B,C MODES=proc,mount
 #   REPOS=agent-sandbox,cilium
+#   AGENT_REPOS=agent-sandbox,cilium,client_golang AGENT_VARIANTS=A,B,C,H
+#   AGENT_POLICY=/path/to/policy.json (variant H preload rules; empty means none)
 #   DATA=/workspace/wsvfs-rw RESULTS=<repo>/poc/workspacevfs-rwbench/results
-#   SKIP_PREPARE=1 SKIP_VERIFY=1 SKIP_AUDIT=1
+#   POC_ROOT=/path/to/tree/with/poc/workspacevfs (build tree when this harness is
+#   outside a checkout that has the PoC, e.g. the delivered repository)
+#   SKIP_PREPARE=1 SKIP_VERIFY=1 SKIP_AUDIT=1 SKIP_AGENT=1
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$here/../.." && pwd)
+
+# The delivered repository does not carry the PoC packages, so the harness can
+# live outside a checkout that has poc/workspacevfs. In that case it builds in
+# POC_ROOT, which must contain the PoC sources.
+build_dir=$here
+if [ ! -d "$repo_root/poc/workspacevfs" ]; then
+  POC_ROOT=${POC_ROOT:-/workspace/agent-bench/poc}
+  if [ ! -d "$POC_ROOT/poc/workspacevfs" ]; then
+    echo "error: found no poc/workspacevfs under $repo_root or $POC_ROOT." >&2
+    echo "       Set POC_ROOT to a tree that contains poc/workspacevfs." >&2
+    exit 1
+  fi
+  build_dir=$POC_ROOT/poc/workspacevfs-rwbench
+  mkdir -p "$build_dir"
+  cp -a "$here"/*.go "$here/go.mod" "$build_dir"/
+  cp -a "$here/go.sum" "$build_dir"/ 2>/dev/null || true
+  cp -a "$here/agent-bench" "$build_dir"/
+  repo_root=$POC_ROOT
+  echo "== building in $build_dir (POC_ROOT=$POC_ROOT) =="
+fi
 
 export GOCACHE=${GOCACHE:-/workspace/.cache/go-build}
 export GOMODCACHE=${GOMODCACHE:-/workspace/.cache/gomod}
@@ -36,6 +60,8 @@ DATA=${DATA:-/workspace/wsvfs-rw}
 RESULTS=${RESULTS:-$here/results}
 BIN=${WSVFS_RWBENCH_BIN:-$DATA/bin/rwbench}
 REPOS=${REPOS:-agent-sandbox,cilium}
+AGENT_REPOS=${AGENT_REPOS:-agent-sandbox,cilium,client_golang}
+AGENT_VARIANTS=${AGENT_VARIANTS:-A,B,C,H}
 CLASSES=${CLASSES:-locate,fix,bulk}
 VARIANTS=${VARIANTS:-A,B,C}
 MODES=${MODES:-proc,mount}
@@ -48,7 +74,7 @@ RUN_ID=${RUN_ID:-run-$(date -u +%Y%m%dT%H%M%S)}
 mkdir -p "$DATA/bin" "$RESULTS"
 
 echo "== build =="
-(cd "$here" && go build -o "$BIN" .)
+(cd "$build_dir" && go build -o "$BIN" .)
 
 if [ ! -e /dev/fuse ]; then
   echo "== /dev/fuse is missing; creating it (needs sudo) =="
@@ -92,6 +118,20 @@ if [ -z "${SKIP_BOUNDED:-}" ]; then
     --run-id "$RUN_ID-bounded64" --out "$RESULTS/report-bounded64.md" --summary "$RESULTS/summary-bounded64.csv"
 fi
 
+if [ -z "${SKIP_AGENT:-}" ]; then
+  echo "== agent benchmark =="
+  "$BIN" agent-prepare --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" \
+    --repos "$AGENT_REPOS" --seed 20261217
+  "$BIN" agent-run --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" --run-id "$RUN_ID" \
+    --repos "$AGENT_REPOS" --variants "$AGENT_VARIANTS" --reps "$REPS" \
+    --policy "${AGENT_POLICY:-}"
+  "$BIN" agent-report --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" --run-id "$RUN_ID"
+fi
+
 echo "== done =="
 echo "raw:    $RESULTS/raw.csv"
 echo "report: $RESULTS/report.md"
+if [ -z "${SKIP_AGENT:-}" ]; then
+  echo "agent raw:    $RESULTS/raw-agent.csv"
+  echo "agent report: $RESULTS/REPORT-agent.md"
+fi

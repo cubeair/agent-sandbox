@@ -14,7 +14,10 @@
 
 package main
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // RepoSpec pins one real repository and the parts of it the traces touch.
 type RepoSpec struct {
@@ -152,6 +155,83 @@ type SessionResult struct {
 	TaskResult  string `json:"taskResult"`
 	TaskDetail  string `json:"taskDetail"`
 	Notes       string `json:"notes,omitempty"`
+
+	// Agent-session fields. They stay zero for the trace matrix, which has no
+	// phases, no planner, and no scripted actions.
+	Policy string `json:"policy,omitempty"`
+	// Actions is the number of scripted tool calls that ran.
+	Actions int64 `json:"actions,omitempty"`
+	// FirstFetchUs is session start to the first byte the cache fetched from
+	// the snapshot store. For A it is the restore, which fetches everything.
+	FirstFetchUs int64 `json:"firstFetchUs,omitempty"`
+	// PreloadMs, PreloadFiles, and PreloadBytes describe variant H's cold-start
+	// warmup. They are zero when no planner preloaded anything.
+	PreloadMs    int64 `json:"preloadMs,omitempty"`
+	PreloadFiles int64 `json:"preloadFiles,omitempty"`
+	PreloadBytes int64 `json:"preloadBytes,omitempty"`
+	// Phases holds one entry per scripted phase plus preload when a planner ran.
+	Phases map[string]PhaseStat `json:"phases,omitempty"`
+}
+
+// PhaseStat is the cost of one phase of an agent session.
+type PhaseStat struct {
+	Ms             int64 `json:"ms"`
+	Actions        int64 `json:"actions"`
+	Reads          int64 `json:"reads"`
+	BytesRequested int64 `json:"bytesRequested"`
+	Failed         int64 `json:"failed"`
+}
+
+// AgentAction is one scripted tool call in an agent session. The generator
+// derives the sequence once from the pinned commit, so every variant and every
+// repetition runs the same actions in the same order.
+type AgentAction struct {
+	Seq   int    `json:"seq"`
+	Phase string `json:"phase"`
+	// Tool is the harness tool name: bash, grep, read, or edit.
+	Tool string `json:"tool"`
+	// Command is the shell command for bash and grep actions.
+	Command string `json:"command,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Offset  int64  `json:"offset,omitempty"`
+	Length  int64  `json:"length,omitempty"`
+	Data    string `json:"data,omitempty"`
+	// Expect is a substring the action's result must contain. An empty value
+	// only requires a successful exit.
+	Expect     string `json:"expect,omitempty"`
+	Note       string `json:"note,omitempty"`
+	TimeoutSec int    `json:"timeoutSec,omitempty"`
+}
+
+// AgentScript is a generated session: the manifest plus its actions.
+type AgentScript struct {
+	Repo    string        `json:"repo"`
+	Commit  string        `json:"commit"`
+	Seed    int64         `json:"seed"`
+	Symbol  string        `json:"symbol"`
+	Path    string        `json:"path"`
+	Rules   []string      `json:"rules"`
+	Actions []AgentAction `json:"actions"`
+	Phases  []string      `json:"phases"`
+	// FilesPath lists every file in the workspace with its size. A planner
+	// reads it to choose what to preload without walking the snapshot.
+	FilesPath string `json:"filesPath"`
+}
+
+// AgentEvent is one row of the session log. The event vocabulary mirrors the
+// DeepSeek Harness session log: a session opens turns, each turn issues tool
+// calls, and each call settles with a result.
+type AgentEvent struct {
+	Seq        int             `json:"seq"`
+	Event      string          `json:"event"`
+	Turn       int             `json:"turn,omitempty"`
+	Phase      string          `json:"phase,omitempty"`
+	CallID     string          `json:"callId,omitempty"`
+	Name       string          `json:"name,omitempty"`
+	Arguments  json.RawMessage `json:"arguments,omitempty"`
+	DurationUs int64           `json:"durationUs,omitempty"`
+	OK         *bool           `json:"ok,omitempty"`
+	Detail     string          `json:"detail,omitempty"`
 }
 
 // TraceManifest describes one generated trace file.
