@@ -1,0 +1,89 @@
+File: rwbench
+Build ID: 01f5f8519d3c3e9ef04283bd8c81dcf00af78df4
+Type: cpu
+Time: 2026-12-18 12:05:21 CST
+Duration: 27.94s, Total samples = 6.54s (23.41%)
+Showing nodes accounting for 5.82s, 88.99% of 6.54s total
+Dropped 171 nodes (cum <= 0.03s)
+Showing top 80 nodes out of 172
+      flat  flat%   sum%        cum   cum%
+     4.62s 70.64% 70.64%      4.62s 70.64%  internal/runtime/syscall/linux.Syscall6
+     0.26s  3.98% 74.62%      0.26s  3.98%  crypto/internal/fips140/sha256.blockSHANI
+     0.06s  0.92% 75.54%      0.06s  0.92%  internal/runtime/maps.ctrlGroup.matchH2 (inline)
+     0.06s  0.92% 76.45%      0.06s  0.92%  runtime.memmove
+     0.05s  0.76% 77.22%      0.05s  0.76%  internal/runtime/maps.memHashAES
+     0.05s  0.76% 77.98%      0.18s  2.75%  runtime.netpoll
+     0.04s  0.61% 78.59%      0.04s  0.61%  runtime.(*semTable).rootFor (inline)
+     0.04s  0.61% 79.20%      0.04s  0.61%  runtime.exitsyscall
+     0.04s  0.61% 79.82%      0.10s  1.53%  runtime.makeslicecopy
+     0.04s  0.61% 80.43%      0.04s  0.61%  runtime.memclrNoHeapPointers
+     0.04s  0.61% 81.04%      0.04s  0.61%  runtime.nextFreeFast (inline)
+     0.03s  0.46% 81.50%      0.24s  3.67%  runtime.mallocgc
+     0.03s  0.46% 81.96%      0.08s  1.22%  runtime.mallocgcSmallScanNoHeader
+     0.03s  0.46% 82.42%      0.04s  0.61%  runtime.mallocgcSmallScanNoHeaderSC5
+     0.03s  0.46% 82.87%      0.05s  0.76%  runtime.tryDeferToSpanScan
+     0.02s  0.31% 83.18%      0.11s  1.68%  encoding/json/v2.makeStructArshaler.func3
+     0.02s  0.31% 83.49%      0.26s  3.98%  os.newFile
+     0.02s  0.31% 83.79%      0.08s  1.22%  runtime.(*mcentral).cacheSpan
+     0.02s  0.31% 84.10%      0.31s  4.74%  runtime.findRunnable
+     0.02s  0.31% 84.40%      0.12s  1.83%  runtime.mapaccess2_faststr
+     0.02s  0.31% 84.71%      0.04s  0.61%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/access.(*Session).Observe
+     0.02s  0.31% 85.02%      5.15s 78.75%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).readBaseAt
+     0.02s  0.31% 85.32%      0.15s  2.29%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).resolve
+     0.01s  0.15% 85.47%      0.05s  0.76%  encoding/json/jsontext.(*decoderState).consumeObject
+     0.01s  0.15% 85.63%      0.04s  0.61%  internal/filepathlite.Clean
+     0.01s  0.15% 85.78%      0.31s  4.74%  internal/poll.(*FD).Read
+     0.01s  0.15% 85.93%      0.69s 10.55%  internal/poll.(*FD).decref
+     0.01s  0.15% 86.09%      0.68s 10.40%  internal/poll.(*FD).destroy
+     0.01s  0.15% 86.24%      6.04s 92.35%  main.(*traceExecutor).run
+     0.01s  0.15% 86.39%      0.32s  4.89%  os.(*File).Read
+     0.01s  0.15% 86.54%      0.70s 10.70%  os.(*file).close
+     0.01s  0.15% 86.70%      0.18s  2.75%  os.Stat
+     0.01s  0.15% 86.85%      1.55s 23.70%  os.open
+     0.01s  0.15% 87.00%      0.10s  1.53%  runtime.gcDrain
+     0.01s  0.15% 87.16%      0.11s  1.68%  runtime.makeslice
+     0.01s  0.15% 87.31%      0.07s  1.07%  runtime.newobject
+     0.01s  0.15% 87.46%      0.18s  2.75%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/format.DecodeFileObject
+     0.01s  0.15% 87.61%      0.28s  4.28%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/format.Sum
+     0.01s  0.15% 87.77%      2.08s 31.80%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).readSource
+     0.01s  0.15% 87.92%      3.10s 47.40%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.writeAtomic
+     0.01s  0.15% 88.07%      0.05s  0.76%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).open
+     0.01s  0.15% 88.23%      0.04s  0.61%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).openNode
+     0.01s  0.15% 88.38%      0.69s 10.55%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).readDir
+     0.01s  0.15% 88.53%      5.16s 78.90%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*Handle).readAt
+     0.01s  0.15% 88.69%      0.12s  1.83%  syscall.BytePtrFromString (inline)
+     0.01s  0.15% 88.84%      2.01s 30.73%  syscall.Syscall
+     0.01s  0.15% 88.99%      2.26s 34.56%  syscall.Syscall6
+         0     0% 88.99%      0.26s  3.98%  crypto/internal/fips140/sha256.(*Digest).Write
+         0     0% 88.99%      0.26s  3.98%  crypto/internal/fips140/sha256.block
+         0     0% 88.99%      0.26s  3.98%  crypto/sha256.Sum256
+         0     0% 88.99%      0.18s  2.75%  encoding/json.(*Decoder).Decode
+         0     0% 88.99%      0.05s  0.76%  encoding/json/jsontext.(*Decoder).ReadValue (inline)
+         0     0% 88.99%      0.07s  1.07%  encoding/json/jsontext.(*decoderState).ReadValue
+         0     0% 88.99%      0.05s  0.76%  encoding/json/jsontext.(*decoderState).consumeArray
+         0     0% 88.99%      0.06s  0.92%  encoding/json/jsontext.(*decoderState).consumeValue
+         0     0% 88.99%      0.13s  1.99%  encoding/json/v2.Unmarshal
+         0     0% 88.99%      0.07s  1.07%  encoding/json/v2.makeSliceArshaler.func3
+         0     0% 88.99%      0.12s  1.83%  encoding/json/v2.unmarshalDecode
+         0     0% 88.99%      0.69s 10.55%  internal/poll.(*FD).Close
+         0     0% 88.99%      0.22s  3.36%  internal/poll.(*FD).Init
+         0     0% 88.99%      0.37s  5.66%  internal/poll.(*FD).Write
+         0     0% 88.99%      0.54s  8.26%  internal/poll.(*SysFile).destroy (inline)
+         0     0% 88.99%      0.09s  1.38%  internal/poll.(*pollDesc).close (inline)
+         0     0% 88.99%      0.22s  3.36%  internal/poll.(*pollDesc).init
+         0     0% 88.99%      0.66s 10.09%  internal/poll.ignoringEINTRIO (inline)
+         0     0% 88.99%      0.04s  0.61%  internal/poll.runtime_Semrelease
+         0     0% 88.99%      0.09s  1.38%  internal/poll.runtime_pollClose
+         0     0% 88.99%      0.22s  3.36%  internal/poll.runtime_pollOpen
+         0     0% 88.99%      0.30s  4.59%  internal/runtime/syscall/linux.EpollCtl (inline)
+         0     0% 88.99%      0.13s  1.99%  internal/runtime/syscall/linux.EpollWait
+         0     0% 88.99%      0.04s  0.61%  main.(*observerSlot).Observe
+         0     0% 88.99%      0.69s 10.55%  main.(*vfsView).List
+         0     0% 88.99%      5.32s 81.35%  main.(*vfsView).ReadAt
+         0     0% 88.99%      0.07s  1.07%  main.(*vfsView).handle
+         0     0% 88.99%      6.05s 92.51%  main.cmdAudit
+         0     0% 88.99%      6.05s 92.51%  main.main
+         0     0% 88.99%      6.05s 92.51%  main.runProcSession
+         0     0% 88.99%      0.70s 10.70%  os.(*File).Close (partial-inline)
+         0     0% 88.99%      0.04s  0.61%  os.(*File).Stat
+         0     0% 88.99%      0.37s  5.66%  os.(*File).Write

@@ -1,0 +1,20 @@
+File: rwbench
+Build ID: 01f5f8519d3c3e9ef04283bd8c81dcf00af78df4
+Type: alloc_space
+Time: 2026-12-18 12:05:15 CST
+Showing nodes accounting for 1524.90MB, 87.49% of 1742.91MB total
+Dropped 130 nodes (cum <= 8.71MB)
+Showing top 12 nodes out of 122
+      flat  flat%   sum%        cum   cum%
+  604.02MB 34.66% 34.66%   604.02MB 34.66%  os.readFileContents
+  443.46MB 25.44% 60.10%   465.16MB 26.69%  main.(*osView).ReadAt
+  140.40MB  8.06% 68.15%   362.52MB 20.80%  main.(*vfsView).ReadAt
+   82.01MB  4.71% 72.86%    82.01MB  4.71%  syscall.ByteSliceFromString
+   57.61MB  3.31% 76.17%    57.61MB  3.31%  encoding/json/jsontext.(*decoderState).fetch
+      41MB  2.35% 78.52%       41MB  2.35%  os.splitPathInRoot
+      35MB  2.01% 80.53%       35MB  2.01%  internal/bytealg.MakeNoZero
+      31MB  1.78% 82.31%       31MB  1.78%  encoding/hex.EncodeToString (inline)
+   26.86MB  1.54% 83.85%    28.36MB  1.63%  main.readTrace
+      24MB  1.38% 85.22%       24MB  1.38%  os.(*File).Stat
+   20.51MB  1.18% 86.40%    20.51MB  1.18%  encoding/json/jsontext.NewDecoder
+   19.03MB  1.09% 87.49%    19.03MB  1.09%  reflect.growslice

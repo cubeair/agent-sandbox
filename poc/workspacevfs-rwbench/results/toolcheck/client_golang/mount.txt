@@ -52,8 +52,8 @@ ln: failed to create hard link '.toolcheck-probe/h' => '.toolcheck-probe/f': 不
 600
 === exit 0
 === truncate
-truncate: failed to truncate '.toolcheck-probe/f' at 8 bytes: 不支持的操作
-=== exit 1
+8
+=== exit 0
 === xattr
 Traceback (most recent call last):
   File "<string>", line 1, in <module>

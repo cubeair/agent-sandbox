@@ -1,0 +1,89 @@
+File: rwbench
+Build ID: 01f5f8519d3c3e9ef04283bd8c81dcf00af78df4
+Type: cpu
+Time: 2026-12-18 12:03:56 CST
+Duration: 44.02s, Total samples = 8.95s (20.33%)
+Showing nodes accounting for 7.78s, 86.93% of 8.95s total
+Dropped 187 nodes (cum <= 0.04s)
+Showing top 80 nodes out of 163
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      8.62s 96.31%  main.cmdAudit
+         0     0%     0%      8.62s 96.31%  main.main
+         0     0%     0%      8.62s 96.31%  main.runProcSession
+         0     0%     0%      8.62s 96.31%  runtime.main
+         0     0%     0%      7.63s 85.25%  main.openProcView
+         0     0%     0%      7.63s 85.25%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.Restore
+     0.01s  0.11%  0.11%      7.63s 85.25%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.restoreTree
+     7.29s 81.45% 81.56%      7.29s 81.45%  internal/runtime/syscall/linux.Syscall6
+         0     0% 81.56%      7.17s 80.11%  syscall.RawSyscall6
+     0.03s  0.34% 81.90%      6.81s 76.09%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.restoreFile
+     0.01s  0.11% 82.01%      4.29s 47.93%  syscall.Syscall6
+         0     0% 82.01%      3.90s 43.58%  os.ignoringEINTR (partial-inline)
+         0     0% 82.01%      3.23s 36.09%  os.doInRoot[go.shape.struct {}]
+         0     0% 82.01%      3.04s 33.97%  syscall.Syscall
+         0     0% 82.01%      2.53s 28.27%  syscall.Close
+         0     0% 82.01%      2.39s 26.70%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get
+         0     0% 82.01%      2.36s 26.37%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*inflight).do
+         0     0% 82.01%      2.34s 26.15%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get.func1
+         0     0% 82.01%      2.34s 26.15%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).fetch
+     0.01s  0.11% 82.12%      2.31s 25.81%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).readSource
+     0.01s  0.11% 82.23%      2.11s 23.58%  internal/syscall/unix.Openat
+         0     0% 82.23%      2.11s 23.58%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Local).Get
+         0     0% 82.23%      1.95s 21.79%  os.ReadFile
+         0     0% 82.23%      1.83s 20.45%  os.rootOpenDir (partial-inline)
+     0.01s  0.11% 82.35%      1.45s 16.20%  os.rootOpenDir.func1 (inline)
+     0.01s  0.11% 82.46%      1.27s 14.19%  os.(*Root).OpenFile
+         0     0% 82.46%      1.26s 14.08%  os.rootOpenFileNolog
+         0     0% 82.46%      1.25s 13.97%  os.OpenFile
+         0     0% 82.46%      1.25s 13.97%  os.openFileNolog
+         0     0% 82.46%      1.20s 13.41%  os.doInRoot[go.shape.int]
+         0     0% 82.46%      1.18s 13.18%  os.(*Root).Chtimes (inline)
+         0     0% 82.46%      1.18s 13.18%  os.rootChtimes
+     0.01s  0.11% 82.57%      1.17s 13.07%  os.open
+         0     0% 82.57%      1.16s 12.96%  syscall.Open (inline)
+         0     0% 82.57%      1.16s 12.96%  syscall.openat
+         0     0% 82.57%      1.14s 12.74%  os.(*Root).MkdirAll
+         0     0% 82.57%      1.14s 12.74%  os.rootMkdirAll
+     0.01s  0.11% 82.68%      1.11s 12.40%  os.openFileNolog.func1 (inline)
+         0     0% 82.68%         1s 11.17%  os.Open (inline)
+         0     0% 82.68%      0.91s 10.17%  os.(*Root).Chmod (inline)
+         0     0% 82.68%      0.91s 10.17%  os.rootChmod
+     0.01s  0.11% 82.79%      0.79s  8.83%  main.(*traceExecutor).run
+         0     0% 82.79%      0.76s  8.49%  internal/poll.(*FD).Close
+         0     0% 82.79%      0.76s  8.49%  internal/poll.(*FD).decref
+         0     0% 82.79%      0.76s  8.49%  internal/poll.(*FD).destroy
+         0     0% 82.79%      0.76s  8.49%  os.(*file).close
+         0     0% 82.79%      0.71s  7.93%  internal/poll.(*SysFile).destroy (inline)
+         0     0% 82.79%      0.64s  7.15%  os.(*File).Close (partial-inline)
+         0     0% 82.79%      0.46s  5.14%  main.(*osView).ReadAt
+         0     0% 82.79%      0.45s  5.03%  internal/poll.ignoringEINTRIO (inline)
+         0     0% 82.79%      0.43s  4.80%  os.readFileContents
+         0     0% 82.79%      0.40s  4.47%  os.(*File).Read
+     0.01s  0.11% 82.91%      0.39s  4.36%  internal/poll.(*FD).Read
+         0     0% 82.91%      0.39s  4.36%  os.(*File).read (inline)
+         0     0% 82.91%      0.38s  4.25%  os.rootMkdirAll.func1
+         0     0% 82.91%      0.38s  4.25%  os.rootOpenDir.1 (inline)
+         0     0% 82.91%      0.37s  4.13%  syscall.Read (inline)
+         0     0% 82.91%      0.37s  4.13%  syscall.read
+     0.01s  0.11% 83.02%      0.35s  3.91%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/format.Sum
+         0     0% 83.02%      0.35s  3.91%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.loadTreeObject
+         0     0% 83.02%      0.31s  3.46%  crypto/internal/fips140/sha256.(*Digest).Write
+         0     0% 83.02%      0.31s  3.46%  crypto/internal/fips140/sha256.block
+     0.31s  3.46% 86.48%      0.31s  3.46%  crypto/internal/fips140/sha256.blockSHANI
+         0     0% 86.48%      0.31s  3.46%  crypto/sha256.Sum256
+     0.01s  0.11% 86.59%      0.31s  3.46%  internal/poll.(*FD).Pwrite
+         0     0% 86.59%      0.31s  3.46%  os.(*File).WriteAt
+         0     0% 86.59%      0.31s  3.46%  os.(*File).pwrite (inline)
+         0     0% 86.59%      0.30s  3.35%  syscall.Pwrite (inline)
+         0     0% 86.59%      0.30s  3.35%  syscall.pwrite
+         0     0% 86.59%      0.29s  3.24%  os.rootOpenFileNolog.func1
+         0     0% 86.59%      0.29s  3.24%  os.rootOpenFileNolog.func1.1 (inline)
+         0     0% 86.59%      0.26s  2.91%  main.(*osView).file
+         0     0% 86.59%      0.26s  2.91%  os.doInRoot[go.shape.struct {}].func1
+         0     0% 86.59%      0.25s  2.79%  syscall.fstatat
+         0     0% 86.59%      0.23s  2.57%  os.rootMkdirAll.func2
+     0.03s  0.34% 86.93%      0.23s  2.57%  runtime.mallocgc
+         0     0% 86.93%      0.22s  2.46%  os.ReadDir
+         0     0% 86.93%      0.20s  2.23%  main.(*osView).Stat
+         0     0% 86.93%      0.20s  2.23%  main.dirSize
+         0     0% 86.93%      0.20s  2.23%  os.Stat

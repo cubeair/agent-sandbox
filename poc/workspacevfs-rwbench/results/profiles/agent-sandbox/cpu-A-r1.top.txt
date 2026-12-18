@@ -1,0 +1,88 @@
+File: rwbench
+Build ID: 01f5f8519d3c3e9ef04283bd8c81dcf00af78df4
+Type: cpu
+Time: 2026-12-18 12:16:08 CST
+Duration: 3.70s, Total samples = 700ms (18.93%)
+Showing nodes accounting for 700ms, 100% of 700ms total
+Showing top 80 nodes out of 174
+      flat  flat%   sum%        cum   cum%
+     560ms 80.00% 80.00%      560ms 80.00%  internal/runtime/syscall/linux.Syscall6
+      20ms  2.86% 82.86%       20ms  2.86%  crypto/internal/fips140/sha256.blockSHANI
+      10ms  1.43% 84.29%       10ms  1.43%  encoding/json/internal/jsonopts.GetOption[go.shape.bool]
+      10ms  1.43% 85.71%       10ms  1.43%  encoding/json/internal/jsonwire.ConsumeStringResumable.func1 (inline)
+      10ms  1.43% 87.14%       10ms  1.43%  encoding/json/jsontext.(*objectNameStack).reset (inline)
+      10ms  1.43% 88.57%       10ms  1.43%  runtime.asyncPreempt
+      10ms  1.43% 90.00%       10ms  1.43%  runtime.mallocgcSmallScanNoHeaderSC6
+      10ms  1.43% 91.43%       10ms  1.43%  runtime.mapaccess2_faststr
+      10ms  1.43% 92.86%       10ms  1.43%  runtime.mapassign_faststr
+      10ms  1.43% 94.29%       10ms  1.43%  runtime.memmove
+      10ms  1.43% 95.71%       10ms  1.43%  runtime.nextFreeFast (inline)
+      10ms  1.43% 97.14%       10ms  1.43%  runtime.notesleep
+      10ms  1.43% 98.57%       10ms  1.43%  runtime.tryDeferToSpanScan
+      10ms  1.43%   100%       10ms  1.43%  strings.ToLower
+         0     0%   100%       20ms  2.86%  crypto/internal/fips140/sha256.(*Digest).Write
+         0     0%   100%       20ms  2.86%  crypto/internal/fips140/sha256.block
+         0     0%   100%       20ms  2.86%  crypto/sha256.Sum256
+         0     0%   100%       10ms  1.43%  encoding/hex.Encode (inline)
+         0     0%   100%       10ms  1.43%  encoding/hex.EncodeToString (inline)
+         0     0%   100%       20ms  2.86%  encoding/json.(*Decoder).Decode
+         0     0%   100%       10ms  1.43%  encoding/json.(*Decoder).DisallowUnknownFields
+         0     0%   100%       10ms  1.43%  encoding/json.NewDecoder
+         0     0%   100%       10ms  1.43%  encoding/json/internal/jsonwire.ConsumeStringResumable
+         0     0%   100%       20ms  2.86%  encoding/json/jsontext.(*Decoder).ReadValue (inline)
+         0     0%   100%       10ms  1.43%  encoding/json/jsontext.(*Decoder).Reset
+         0     0%   100%       20ms  2.86%  encoding/json/jsontext.(*decoderState).ReadValue
+         0     0%   100%       20ms  2.86%  encoding/json/jsontext.(*decoderState).consumeArray
+         0     0%   100%       10ms  1.43%  encoding/json/jsontext.(*decoderState).consumeNumber
+         0     0%   100%       20ms  2.86%  encoding/json/jsontext.(*decoderState).consumeObject
+         0     0%   100%       10ms  1.43%  encoding/json/jsontext.(*decoderState).consumeString
+         0     0%   100%       20ms  2.86%  encoding/json/jsontext.(*decoderState).consumeValue
+         0     0%   100%       10ms  1.43%  encoding/json/jsontext.(*decoderState).fetch
+         0     0%   100%       10ms  1.43%  encoding/json/jsontext.(*decoderState).reset
+         0     0%   100%       10ms  1.43%  encoding/json/jsontext.(*state).reset
+         0     0%   100%       10ms  1.43%  encoding/json/jsontext.NewDecoder (inline)
+         0     0%   100%       10ms  1.43%  encoding/json/v2.GetOption[go.shape.bool] (inline)
+         0     0%   100%       70ms 10.00%  internal/poll.(*FD).Close
+         0     0%   100%       10ms  1.43%  internal/poll.(*FD).Init
+         0     0%   100%       20ms  2.86%  internal/poll.(*FD).Pread
+         0     0%   100%       20ms  2.86%  internal/poll.(*FD).Pread.func1 (inline)
+         0     0%   100%       20ms  2.86%  internal/poll.(*FD).Pwrite
+         0     0%   100%       30ms  4.29%  internal/poll.(*FD).Read
+         0     0%   100%       20ms  2.86%  internal/poll.(*FD).ReadDirent
+         0     0%   100%       70ms 10.00%  internal/poll.(*FD).decref
+         0     0%   100%       70ms 10.00%  internal/poll.(*FD).destroy
+         0     0%   100%       70ms 10.00%  internal/poll.(*SysFile).destroy (inline)
+         0     0%   100%       10ms  1.43%  internal/poll.(*pollDesc).init
+         0     0%   100%       20ms  2.86%  internal/poll.ignoringEINTR2[go.shape.int] (inline)
+         0     0%   100%       50ms  7.14%  internal/poll.ignoringEINTRIO (inline)
+         0     0%   100%       10ms  1.43%  internal/poll.runtime_pollOpen
+         0     0%   100%       10ms  1.43%  internal/runtime/syscall/linux.EpollCtl (inline)
+         0     0%   100%       10ms  1.43%  internal/syscall/unix.Fchmodat
+         0     0%   100%      180ms 25.71%  internal/syscall/unix.Openat
+         0     0%   100%       20ms  2.86%  main.(*osView).List
+         0     0%   100%       30ms  4.29%  main.(*osView).ReadAt
+         0     0%   100%       10ms  1.43%  main.(*osView).Stat
+         0     0%   100%       10ms  1.43%  main.(*osView).file
+         0     0%   100%       60ms  8.57%  main.(*traceExecutor).run
+         0     0%   100%      680ms 97.14%  main.cmdAudit
+         0     0%   100%       40ms  5.71%  main.dirSize
+         0     0%   100%       10ms  1.43%  main.dirSize.func1
+         0     0%   100%      680ms 97.14%  main.main
+         0     0%   100%      580ms 82.86%  main.openProcView
+         0     0%   100%      680ms 97.14%  main.runProcSession
+         0     0%   100%       70ms 10.00%  os.(*File).Close
+         0     0%   100%       30ms  4.29%  os.(*File).Read
+         0     0%   100%       20ms  2.86%  os.(*File).ReadAt
+         0     0%   100%       30ms  4.29%  os.(*File).ReadDir
+         0     0%   100%       20ms  2.86%  os.(*File).WriteAt
+         0     0%   100%       20ms  2.86%  os.(*File).pread (inline)
+         0     0%   100%       20ms  2.86%  os.(*File).pwrite (inline)
+         0     0%   100%       30ms  4.29%  os.(*File).read (inline)
+         0     0%   100%       30ms  4.29%  os.(*File).readdir
+         0     0%   100%       80ms 11.43%  os.(*Root).Chmod (inline)
+         0     0%   100%       80ms 11.43%  os.(*Root).Chtimes (inline)
+         0     0%   100%       30ms  4.29%  os.(*Root).MkdirAll
+         0     0%   100%       90ms 12.86%  os.(*Root).OpenFile
+         0     0%   100%       70ms 10.00%  os.(*file).close
+         0     0%   100%       10ms  1.43%  os.(*unixDirent).Info
+         0     0%   100%       10ms  1.43%  os.Lstat

@@ -64,9 +64,14 @@ type procOptions struct {
 	// CPUProfilePath, when set, records a CPU profile of the open and replay
 	// phases. Audit runs set it; the measured matrix does not.
 	CPUProfilePath string
+	// MemProfilePath, when set, writes a heap profile after the session. It
+	// answers the allocation question that a CPU profile cannot.
+	MemProfilePath string
 	// SkipVerifyDiskRead turns off the L2 re-hash. The audit uses it to price
 	// the checksum on cache hits; measured sessions keep verification on.
 	SkipVerifyDiskRead bool
+	// ReadOnly opens the volume without a write path.
+	ReadOnly bool
 }
 
 // procView is one opened view plus what must be closed after the session.
@@ -103,6 +108,16 @@ func runProcSession(ctx context.Context, opts procOptions) (SessionResult, error
 		defer func() {
 			pprof.StopCPUProfile()
 			file.Close()
+		}()
+	}
+	if opts.MemProfilePath != "" {
+		defer func() {
+			file, err := os.Create(opts.MemProfilePath)
+			if err != nil {
+				return
+			}
+			defer file.Close()
+			_ = pprof.WriteHeapProfile(file)
 		}()
 	}
 	opened, err := openProcView(ctx, opts)
@@ -253,6 +268,7 @@ func openPolicyView(ctx context.Context, opts procOptions, local *store.Local, s
 	slot := &observerSlot{}
 	volume, err := vfs.Open(ctx, vfs.Options{
 		Snapshots: local, Objects: cache, Writes: local, ID: snapshotID, SpoolDir: opts.SpoolDir, Observer: slot,
+		ReadOnly: opts.ReadOnly,
 	})
 	if err != nil {
 		cache.Close()
@@ -264,8 +280,8 @@ func openPolicyView(ctx context.Context, opts procOptions, local *store.Local, s
 		WorkspaceID:          opts.SnapshotID,
 		SessionID:            fmt.Sprintf("%s-%s-%s-r%d-s%d", opts.RunID, opts.Variant, opts.Class, opts.Rep, opts.Session),
 		BudgetBytes:          opts.CacheBytes / 4,
-		RetentionCapBytes:    opts.CacheBytes / 4,
-		MaxPrefetchFileBytes: 1 << 20,
+		CacheMaxBytes:        opts.CacheBytes,
+		MaxFiles:             512,
 		Concurrency:          opts.Concurrency,
 	}
 	session, err := access.Start(ctx, policy, policyCore{FS: volume})

@@ -1,0 +1,88 @@
+File: rwbench
+Build ID: 01f5f8519d3c3e9ef04283bd8c81dcf00af78df4
+Type: cpu
+Time: 2026-12-18 12:16:13 CST
+Duration: 3.48s, Total samples = 680ms (19.56%)
+Showing nodes accounting for 580ms, 85.29% of 680ms total
+Showing top 80 nodes out of 163
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      660ms 97.06%  main.cmdAudit
+         0     0%     0%      660ms 97.06%  main.main
+         0     0%     0%      660ms 97.06%  main.runProcSession
+         0     0%     0%      660ms 97.06%  runtime.main
+         0     0%     0%      580ms 85.29%  main.openProcView
+         0     0%     0%      580ms 85.29%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.Restore
+         0     0%     0%      580ms 85.29%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.restoreTree
+     560ms 82.35% 82.35%      560ms 82.35%  internal/runtime/syscall/linux.Syscall6
+         0     0% 82.35%      550ms 80.88%  syscall.RawSyscall6
+      10ms  1.47% 83.82%      500ms 73.53%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.restoreFile
+         0     0% 83.82%      300ms 44.12%  syscall.Syscall6
+         0     0% 83.82%      280ms 41.18%  os.ignoringEINTR (partial-inline)
+         0     0% 83.82%      260ms 38.24%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get
+         0     0% 83.82%      260ms 38.24%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get.func1
+         0     0% 83.82%      260ms 38.24%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).fetch
+         0     0% 83.82%      260ms 38.24%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).readSource
+         0     0% 83.82%      260ms 38.24%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*inflight).do
+         0     0% 83.82%      260ms 38.24%  syscall.Syscall
+         0     0% 83.82%      250ms 36.76%  os.ReadFile
+         0     0% 83.82%      250ms 36.76%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Local).Get
+         0     0% 83.82%      210ms 30.88%  os.doInRoot[go.shape.struct {}]
+         0     0% 83.82%      180ms 26.47%  syscall.Close
+         0     0% 83.82%      160ms 23.53%  os.OpenFile
+         0     0% 83.82%      160ms 23.53%  os.openFileNolog
+         0     0% 83.82%      140ms 20.59%  os.Open (inline)
+         0     0% 83.82%      140ms 20.59%  os.open
+         0     0% 83.82%      140ms 20.59%  os.openFileNolog.func1 (inline)
+         0     0% 83.82%      140ms 20.59%  syscall.Open (inline)
+         0     0% 83.82%      140ms 20.59%  syscall.openat
+         0     0% 83.82%      110ms 16.18%  internal/syscall/unix.Openat
+         0     0% 83.82%      110ms 16.18%  os.rootOpenDir (partial-inline)
+         0     0% 83.82%       90ms 13.24%  os.(*Root).Chtimes (inline)
+         0     0% 83.82%       90ms 13.24%  os.rootChtimes
+         0     0% 83.82%       80ms 11.76%  internal/poll.ignoringEINTRIO (inline)
+      10ms  1.47% 85.29%       70ms 10.29%  internal/poll.(*FD).Close
+         0     0% 85.29%       70ms 10.29%  os.(*File).Close (partial-inline)
+         0     0% 85.29%       70ms 10.29%  os.(*Root).OpenFile
+         0     0% 85.29%       70ms 10.29%  os.(*file).close
+         0     0% 85.29%       70ms 10.29%  os.doInRoot[go.shape.int]
+         0     0% 85.29%       70ms 10.29%  os.rootOpenFileNolog
+         0     0% 85.29%       60ms  8.82%  internal/poll.(*FD).Read
+         0     0% 85.29%       60ms  8.82%  internal/poll.(*FD).decref
+         0     0% 85.29%       60ms  8.82%  internal/poll.(*FD).destroy
+         0     0% 85.29%       60ms  8.82%  internal/poll.(*SysFile).destroy (inline)
+         0     0% 85.29%       60ms  8.82%  os.(*File).Read
+         0     0% 85.29%       60ms  8.82%  os.(*File).read (inline)
+         0     0% 85.29%       60ms  8.82%  os.(*Root).Chmod (inline)
+         0     0% 85.29%       60ms  8.82%  os.(*Root).MkdirAll
+         0     0% 85.29%       60ms  8.82%  os.readFileContents
+         0     0% 85.29%       60ms  8.82%  os.rootChmod
+         0     0% 85.29%       60ms  8.82%  os.rootMkdirAll
+         0     0% 85.29%       60ms  8.82%  os.rootOpenDir.func1 (inline)
+         0     0% 85.29%       60ms  8.82%  syscall.Read (inline)
+         0     0% 85.29%       60ms  8.82%  syscall.read
+         0     0% 85.29%       50ms  7.35%  main.(*traceExecutor).run
+         0     0% 85.29%       50ms  7.35%  os.rootMkdirAll.func1
+         0     0% 85.29%       50ms  7.35%  os.rootOpenDir.1 (inline)
+         0     0% 85.29%       40ms  5.88%  main.(*osView).ReadAt
+         0     0% 85.29%       40ms  5.88%  runtime.mallocgc
+         0     0% 85.29%       30ms  4.41%  main.(*osView).file
+         0     0% 85.29%       30ms  4.41%  runtime.growslice
+         0     0% 85.29%       20ms  2.94%  internal/poll.(*FD).ReadDirent
+         0     0% 85.29%       20ms  2.94%  os.(*File).ReadDir
+         0     0% 85.29%       20ms  2.94%  os.(*File).readdir
+         0     0% 85.29%       20ms  2.94%  os.ReadDir
+         0     0% 85.29%       20ms  2.94%  os.afterResolvingSymlink
+         0     0% 85.29%       20ms  2.94%  os.chtimesat (inline)
+         0     0% 85.29%       20ms  2.94%  os.chtimesat.1
+         0     0% 85.29%       20ms  2.94%  os.chtimesat.1.1
+         0     0% 85.29%       20ms  2.94%  os.doInRoot[go.shape.int].func1
+         0     0% 85.29%       20ms  2.94%  os.newFile
+         0     0% 85.29%       20ms  2.94%  os.rootChtimes.func1
+         0     0% 85.29%       20ms  2.94%  os.splitPathInRoot
+         0     0% 85.29%       20ms  2.94%  runtime.(*mcache).nextFree
+         0     0% 85.29%       20ms  2.94%  runtime.mallocgcSmallScanNoHeader
+         0     0% 85.29%       20ms  2.94%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.loadTreeObject
+         0     0% 85.29%       20ms  2.94%  syscall.Getdents
+         0     0% 85.29%       20ms  2.94%  syscall.ReadDirent (inline)
+         0     0% 85.29%       20ms  2.94%  syscall.utimensat
+         0     0% 85.29%       10ms  1.47%  crypto/internal/fips140/sha256.(*Digest).Write

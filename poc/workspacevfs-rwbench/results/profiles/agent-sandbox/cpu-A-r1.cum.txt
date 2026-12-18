@@ -1,0 +1,88 @@
+File: rwbench
+Build ID: 01f5f8519d3c3e9ef04283bd8c81dcf00af78df4
+Type: cpu
+Time: 2026-12-18 12:16:08 CST
+Duration: 3.70s, Total samples = 700ms (18.93%)
+Showing nodes accounting for 580ms, 82.86% of 700ms total
+Showing top 80 nodes out of 174
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      680ms 97.14%  main.cmdAudit
+         0     0%     0%      680ms 97.14%  main.main
+         0     0%     0%      680ms 97.14%  main.runProcSession
+         0     0%     0%      680ms 97.14%  runtime.main
+         0     0%     0%      580ms 82.86%  main.openProcView
+         0     0%     0%      580ms 82.86%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.Restore
+         0     0%     0%      580ms 82.86%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.restoreTree
+     560ms 80.00% 80.00%      560ms 80.00%  internal/runtime/syscall/linux.Syscall6
+         0     0% 80.00%      550ms 78.57%  syscall.RawSyscall6
+         0     0% 80.00%      500ms 71.43%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.restoreFile
+         0     0% 80.00%      340ms 48.57%  syscall.Syscall6
+         0     0% 80.00%      300ms 42.86%  os.ignoringEINTR (partial-inline)
+         0     0% 80.00%      220ms 31.43%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get
+         0     0% 80.00%      210ms 30.00%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get.func1
+         0     0% 80.00%      210ms 30.00%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).fetch
+         0     0% 80.00%      210ms 30.00%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*inflight).do
+         0     0% 80.00%      210ms 30.00%  syscall.Syscall
+         0     0% 80.00%      200ms 28.57%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).readSource
+         0     0% 80.00%      200ms 28.57%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Local).Get
+         0     0% 80.00%      190ms 27.14%  os.doInRoot[go.shape.struct {}]
+         0     0% 80.00%      180ms 25.71%  internal/syscall/unix.Openat
+         0     0% 80.00%      170ms 24.29%  os.ReadFile
+         0     0% 80.00%      160ms 22.86%  syscall.Close
+         0     0% 80.00%      150ms 21.43%  os.rootOpenDir
+         0     0% 80.00%      130ms 18.57%  os.rootOpenDir.func1 (inline)
+         0     0% 80.00%      100ms 14.29%  os.OpenFile
+         0     0% 80.00%      100ms 14.29%  os.openFileNolog
+         0     0% 80.00%       90ms 12.86%  os.(*Root).OpenFile
+         0     0% 80.00%       90ms 12.86%  os.Open (inline)
+         0     0% 80.00%       90ms 12.86%  os.doInRoot[go.shape.int]
+         0     0% 80.00%       90ms 12.86%  os.open
+         0     0% 80.00%       90ms 12.86%  os.openFileNolog.func1 (inline)
+         0     0% 80.00%       90ms 12.86%  os.rootOpenFileNolog
+         0     0% 80.00%       90ms 12.86%  syscall.Open (inline)
+         0     0% 80.00%       90ms 12.86%  syscall.openat
+         0     0% 80.00%       80ms 11.43%  os.(*Root).Chmod (inline)
+         0     0% 80.00%       80ms 11.43%  os.(*Root).Chtimes (inline)
+         0     0% 80.00%       80ms 11.43%  os.rootChmod
+         0     0% 80.00%       80ms 11.43%  os.rootChtimes
+         0     0% 80.00%       70ms 10.00%  internal/poll.(*FD).Close
+         0     0% 80.00%       70ms 10.00%  internal/poll.(*FD).decref
+         0     0% 80.00%       70ms 10.00%  internal/poll.(*FD).destroy
+         0     0% 80.00%       70ms 10.00%  internal/poll.(*SysFile).destroy (inline)
+         0     0% 80.00%       70ms 10.00%  os.(*File).Close (partial-inline)
+         0     0% 80.00%       70ms 10.00%  os.(*file).close
+         0     0% 80.00%       60ms  8.57%  main.(*traceExecutor).run
+         0     0% 80.00%       50ms  7.14%  internal/poll.ignoringEINTRIO (inline)
+         0     0% 80.00%       50ms  7.14%  os.ReadDir
+         0     0% 80.00%       40ms  5.71%  main.dirSize
+         0     0% 80.00%       40ms  5.71%  os.readFileContents
+         0     0% 80.00%       40ms  5.71%  path/filepath.WalkDir
+         0     0% 80.00%       40ms  5.71%  path/filepath.walkDir
+         0     0% 80.00%       40ms  5.71%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/format.DecodeFileObject
+         0     0% 80.00%       40ms  5.71%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/format.decodeStrict
+         0     0% 80.00%       30ms  4.29%  internal/poll.(*FD).Read
+         0     0% 80.00%       30ms  4.29%  main.(*osView).ReadAt
+         0     0% 80.00%       30ms  4.29%  os.(*File).Read
+         0     0% 80.00%       30ms  4.29%  os.(*File).ReadDir
+         0     0% 80.00%       30ms  4.29%  os.(*File).read (inline)
+         0     0% 80.00%       30ms  4.29%  os.(*File).readdir
+         0     0% 80.00%       30ms  4.29%  os.(*Root).MkdirAll
+         0     0% 80.00%       30ms  4.29%  os.rootMkdirAll
+         0     0% 80.00%       30ms  4.29%  os.rootOpenFileNolog.func1
+         0     0% 80.00%       30ms  4.29%  os.rootOpenFileNolog.func1.1 (inline)
+         0     0% 80.00%       30ms  4.29%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/format.Sum
+         0     0% 80.00%       30ms  4.29%  syscall.Read (inline)
+         0     0% 80.00%       30ms  4.29%  syscall.read
+         0     0% 80.00%       20ms  2.86%  crypto/internal/fips140/sha256.(*Digest).Write
+         0     0% 80.00%       20ms  2.86%  crypto/internal/fips140/sha256.block
+      20ms  2.86% 82.86%       20ms  2.86%  crypto/internal/fips140/sha256.blockSHANI
+         0     0% 82.86%       20ms  2.86%  crypto/sha256.Sum256
+         0     0% 82.86%       20ms  2.86%  encoding/json.(*Decoder).Decode
+         0     0% 82.86%       20ms  2.86%  encoding/json/jsontext.(*Decoder).ReadValue (inline)
+         0     0% 82.86%       20ms  2.86%  encoding/json/jsontext.(*decoderState).ReadValue
+         0     0% 82.86%       20ms  2.86%  encoding/json/jsontext.(*decoderState).consumeArray
+         0     0% 82.86%       20ms  2.86%  encoding/json/jsontext.(*decoderState).consumeObject
+         0     0% 82.86%       20ms  2.86%  encoding/json/jsontext.(*decoderState).consumeValue
+         0     0% 82.86%       20ms  2.86%  internal/poll.(*FD).Pread
+         0     0% 82.86%       20ms  2.86%  internal/poll.(*FD).Pread.func1 (inline)
+         0     0% 82.86%       20ms  2.86%  internal/poll.(*FD).Pwrite

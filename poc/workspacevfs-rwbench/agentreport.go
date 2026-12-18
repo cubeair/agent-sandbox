@@ -242,7 +242,8 @@ func cmdAgentReport(args []string) error {
 		*deepseek = filepath.Join(common.resultsDir, "deepseek-harness.md")
 	}
 	stateValue, _ := loadStateIfPresent(common.resultsDir)
-	report := renderAgentReport(*runID, filtered, stateValue, *deepseek, common.resultsDir)
+	provenance := readProvenance(common.resultsDir)
+	report := renderAgentReport(*runID, filtered, stateValue, *deepseek, common.resultsDir, provenance)
 	if *out == "" {
 		*out = filepath.Join(common.resultsDir, "REPORT-agent.md")
 	}
@@ -252,7 +253,7 @@ func cmdAgentReport(args []string) error {
 	if *summary == "" {
 		*summary = filepath.Join(common.resultsDir, "summary-agent.csv")
 	}
-	if err := writeAgentSummary(*summary, filtered); err != nil {
+	if err := writeAgentSummary(*summary, filtered, provenance); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "agent-report: wrote %s (%d sessions)\n", *out, len(filtered))
@@ -260,7 +261,7 @@ func cmdAgentReport(args []string) error {
 }
 
 // writeAgentSummary writes one row per repository and variant.
-func writeAgentSummary(path string, rows []SessionResult) error {
+func writeAgentSummary(path string, rows []SessionResult, provenance pocProvenance) error {
 	groups := make(map[string][]SessionResult)
 	for _, row := range rows {
 		groups[row.Repo+"|"+row.Variant] = append(groups[row.Repo+"|"+row.Variant], row)
@@ -279,7 +280,7 @@ func writeAgentSummary(path string, rows []SessionResult) error {
 	defer writer.Flush()
 	header := []string{"repo", "variant", "policy", "n", "sessionMs", "firstReadUs", "firstFetchUs",
 		"bytesFetched", "hitRatio", "diskFootprintBytes", "dirLoads", "exploreMs", "searchMs", "readMs",
-		"editMs", "verifyMs", "preloadMs", "taskResult"}
+		"editMs", "verifyMs", "preloadMs", "taskResult", "runId", "pocCommit", "pocTree"}
 	if err := writer.Write(header); err != nil {
 		return err
 	}
@@ -295,6 +296,7 @@ func writeAgentSummary(path string, rows []SessionResult) error {
 			fmt.Sprintf("%.0f", agg["searchMs"].Median), fmt.Sprintf("%.0f", agg["readMs"].Median),
 			fmt.Sprintf("%.0f", agg["editMs"].Median), fmt.Sprintf("%.0f", agg["verifyMs"].Median),
 			fmt.Sprintf("%.0f", agg["preloadMs"].Median), task,
+			group[0].RunID, provenance.Commit, provenance.Tree,
 		}
 		if err := writer.Write(row); err != nil {
 			return err
@@ -331,12 +333,52 @@ func aggregateAgent(rows []SessionResult) map[string]stat {
 	return out
 }
 
+// pocProvenance ties a report to the PoC source it measured. The values come
+// from the toolcheck verdict, which records the tree and commit it ran against.
+type pocProvenance struct {
+	Commit string
+	Tree   string
+}
+
+// readProvenance returns the tree and commit recorded by the toolcheck run.
+// An empty result means the results directory predates the provenance fields.
+func readProvenance(resultsDir string) pocProvenance {
+	matches, _ := filepath.Glob(filepath.Join(resultsDir, "toolcheck", "*", "verdict.json"))
+	sort.Strings(matches)
+	for _, match := range matches {
+		data, err := os.ReadFile(match)
+		if err != nil {
+			continue
+		}
+		var verdict struct {
+			PocCommit string `json:"pocCommit"`
+			Tree      string `json:"tree"`
+		}
+		if json.Unmarshal(data, &verdict) != nil || verdict.Tree == "" {
+			continue
+		}
+		return pocProvenance{Commit: verdict.PocCommit, Tree: verdict.Tree}
+	}
+	return pocProvenance{}
+}
+
+// orNotRecorded keeps the provenance block explicit when an older results
+// directory has no toolcheck verdict.
+func orNotRecorded(value string) string {
+	if value == "" {
+		return "not recorded"
+	}
+	return value
+}
+
 // renderAgentReport builds REPORT-agent.md.
-func renderAgentReport(runID string, rows []SessionResult, stateValue state, receiptPath, resultsDir string) string {
+func renderAgentReport(runID string, rows []SessionResult, stateValue state, receiptPath, resultsDir string, provenance pocProvenance) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Workspace VFS agent benchmark (%s)\n\n", runID)
 	fmt.Fprintf(&b, "Generated %s by `%s`. Raw rows: `raw-agent.csv`. Aggregates: `summary-agent.csv`.\n\n",
 		time.Now().UTC().Format(time.RFC3339), version)
+	fmt.Fprintf(&b, "- `runId`: `%s`\n- `pocCommit`: `%s`\n- `pocTree`: `%s`\n\n",
+		runID, orNotRecorded(provenance.Commit), orNotRecorded(provenance.Tree))
 
 	appendDeepSeekSection(&b, receiptPath)
 	appendDSHRunSection(&b, runID, resultsDir)
@@ -578,9 +620,11 @@ func appendToolcheckSection(b *strings.Builder, resultsDir string) {
 			continue
 		}
 		verdict := struct {
+			RunID        string          `json:"runID"`
 			Repo         string          `json:"repo"`
 			Commit       string          `json:"commit"`
 			Tree         string          `json:"tree"`
+			PocCommit    string          `json:"pocCommit"`
 			BaselineExit int             `json:"baselineExit"`
 			MountExit    int             `json:"mountExit"`
 			MountSetupUs int64           `json:"mountSetupUs"`
@@ -600,10 +644,10 @@ func appendToolcheckSection(b *strings.Builder, resultsDir string) {
 		if tree == "" {
 			tree = "not recorded"
 		}
-		fmt.Fprintf(b, "`%s` at `%s` (PoC tree `%s`): both paths ran the same script through the shipped "+
+		fmt.Fprintf(b, "`%s` at `%s` (PoC commit `%s`, tree `%s`, run `%s`): both paths ran the same script through the shipped "+
 			"`fuseadapter`, not the harness's own mount. %d of %d blocks are identical, "+
-			"and both runs exited %d.\n\n", verdict.Repo, short(verdict.Commit), short(tree),
-			equal, len(verdict.Blocks), verdict.MountExit)
+			"and both runs exited %d.\n\n", verdict.Repo, short(verdict.Commit), orNotRecorded(verdict.PocCommit),
+			short(tree), verdict.RunID, equal, len(verdict.Blocks), verdict.MountExit)
 		b.WriteString("| Block | Identical | Exit (source / mount) | What differs |\n| --- | --- | --- | --- |\n")
 		for _, block := range verdict.Blocks {
 			diff := block.Diff

@@ -1,0 +1,88 @@
+File: rwbench
+Build ID: 01f5f8519d3c3e9ef04283bd8c81dcf00af78df4
+Type: cpu
+Time: 2026-12-18 12:16:16 CST
+Duration: 3.39s, Total samples = 710ms (20.93%)
+Showing nodes accounting for 710ms, 100% of 710ms total
+Showing top 80 nodes out of 153
+      flat  flat%   sum%        cum   cum%
+     550ms 77.46% 77.46%      550ms 77.46%  internal/runtime/syscall/linux.Syscall6
+      20ms  2.82% 80.28%       20ms  2.82%  runtime.lock2
+      10ms  1.41% 81.69%       10ms  1.41%  crypto/internal/fips140.RecordApproved
+      10ms  1.41% 83.10%       10ms  1.41%  crypto/internal/fips140/sha256.blockSHANI
+      10ms  1.41% 84.51%       10ms  1.41%  internal/poll.(*FD).Write
+      10ms  1.41% 85.92%       10ms  1.41%  internal/runtime/maps.ctrlGroup.matchH2 (inline)
+      10ms  1.41% 87.32%       10ms  1.41%  os.fillFileStatFromSys
+      10ms  1.41% 88.73%       30ms  4.23%  os.newFile
+      10ms  1.41% 90.14%       10ms  1.41%  runtime.(*lfstack).pop
+      10ms  1.41% 91.55%       10ms  1.41%  runtime.(*spanInlineMarkBits).init
+      10ms  1.41% 92.96%       10ms  1.41%  runtime.SetFinalizer
+      10ms  1.41% 94.37%       10ms  1.41%  runtime.madvise
+      10ms  1.41% 95.77%       10ms  1.41%  runtime.memclrNoHeapPointers
+      10ms  1.41% 97.18%       10ms  1.41%  runtime.memequal
+      10ms  1.41% 98.59%       20ms  2.82%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/access.(*Session).Observe
+      10ms  1.41%   100%       10ms  1.41%  strings.ToLower
+         0     0%   100%       10ms  1.41%  crypto/internal/fips140/sha256.(*Digest).Sum
+         0     0%   100%       10ms  1.41%  crypto/internal/fips140/sha256.(*Digest).Write
+         0     0%   100%       10ms  1.41%  crypto/internal/fips140/sha256.block
+         0     0%   100%       20ms  2.82%  crypto/sha256.Sum256
+         0     0%   100%      150ms 21.13%  internal/poll.(*FD).Close
+         0     0%   100%       10ms  1.41%  internal/poll.(*FD).Init
+         0     0%   100%      110ms 15.49%  internal/poll.(*FD).Read
+         0     0%   100%      150ms 21.13%  internal/poll.(*FD).decref
+         0     0%   100%      150ms 21.13%  internal/poll.(*FD).destroy
+         0     0%   100%      150ms 21.13%  internal/poll.(*SysFile).destroy (inline)
+         0     0%   100%       10ms  1.41%  internal/poll.(*pollDesc).init
+         0     0%   100%      110ms 15.49%  internal/poll.ignoringEINTRIO (inline)
+         0     0%   100%       10ms  1.41%  internal/poll.runtime_pollOpen
+         0     0%   100%       10ms  1.41%  internal/runtime/syscall/linux.EpollCtl (inline)
+         0     0%   100%       10ms  1.41%  internal/runtime/syscall/linux.EpollWait
+         0     0%   100%       20ms  2.82%  main.(*observerSlot).Observe
+         0     0%   100%       10ms  1.41%  main.(*traceExecutor).checkRead
+         0     0%   100%      650ms 91.55%  main.(*traceExecutor).run
+         0     0%   100%       80ms 11.27%  main.(*vfsView).List
+         0     0%   100%      560ms 78.87%  main.(*vfsView).ReadAt
+         0     0%   100%      660ms 92.96%  main.cmdAudit
+         0     0%   100%      660ms 92.96%  main.main
+         0     0%   100%       10ms  1.41%  main.openPolicyView
+         0     0%   100%       10ms  1.41%  main.openProcView
+         0     0%   100%      660ms 92.96%  main.runProcSession
+         0     0%   100%      140ms 19.72%  os.(*File).Close (partial-inline)
+         0     0%   100%      110ms 15.49%  os.(*File).Read
+         0     0%   100%       10ms  1.41%  os.(*File).Write
+         0     0%   100%      110ms 15.49%  os.(*File).read (inline)
+         0     0%   100%       10ms  1.41%  os.(*File).write (inline)
+         0     0%   100%      150ms 21.13%  os.(*file).close
+         0     0%   100%       40ms  5.63%  os.Chmod
+         0     0%   100%      110ms 15.49%  os.CreateTemp
+         0     0%   100%       20ms  2.82%  os.Lstat
+         0     0%   100%       10ms  1.41%  os.MkdirAll
+         0     0%   100%       80ms 11.27%  os.Open (inline)
+         0     0%   100%      180ms 25.35%  os.OpenFile
+         0     0%   100%      250ms 35.21%  os.ReadFile
+         0     0%   100%       40ms  5.63%  os.Remove
+         0     0%   100%       20ms  2.82%  os.Remove.func1 (inline)
+         0     0%   100%       20ms  2.82%  os.Remove.func2 (inline)
+         0     0%   100%       40ms  5.63%  os.Rename (inline)
+         0     0%   100%       10ms  1.41%  os.Stat
+         0     0%   100%       40ms  5.63%  os.chmod (inline)
+         0     0%   100%       40ms  5.63%  os.chmod.func1 (inline)
+         0     0%   100%      270ms 38.03%  os.ignoringEINTR (inline)
+         0     0%   100%       20ms  2.82%  os.lstatNolog
+         0     0%   100%       20ms  2.82%  os.lstatNolog.func1 (inline)
+         0     0%   100%      150ms 21.13%  os.open
+         0     0%   100%      180ms 25.35%  os.openFileNolog
+         0     0%   100%      150ms 21.13%  os.openFileNolog.func1 (inline)
+         0     0%   100%      120ms 16.90%  os.readFileContents
+         0     0%   100%       40ms  5.63%  os.rename
+         0     0%   100%       20ms  2.82%  os.rename.func1 (inline)
+         0     0%   100%       10ms  1.41%  os.statNolog
+         0     0%   100%       20ms  2.82%  runtime.(*mcache).nextFree
+         0     0%   100%       20ms  2.82%  runtime.(*mcache).refill
+         0     0%   100%       10ms  1.41%  runtime.(*mcentral).cacheSpan
+         0     0%   100%       10ms  1.41%  runtime.(*mcentral).grow
+         0     0%   100%       10ms  1.41%  runtime.(*mcentral).uncacheSpan
+         0     0%   100%       10ms  1.41%  runtime.(*mspan).initHeapBits
+         0     0%   100%       10ms  1.41%  runtime.(*mspan).initInlineMarkBits (inline)
+         0     0%   100%       10ms  1.41%  runtime.(*pageAlloc).scavenge
+         0     0%   100%       10ms  1.41%  runtime.(*pageAlloc).scavenge.func1

@@ -1,0 +1,22 @@
+File: rwbench
+Build ID: 01f5f8519d3c3e9ef04283bd8c81dcf00af78df4
+Type: alloc_space
+Time: 2026-12-18 12:16:12 CST
+Showing nodes accounting for 39880.91kB, 91.75% of 43465.17kB total
+Showing top 15 nodes out of 103
+      flat  flat%   sum%        cum   cum%
+19725.58kB 45.38% 45.38% 20238.46kB 46.56%  os.readFileContents
+ 3695.17kB  8.50% 53.88%  4207.23kB  9.68%  main.(*osView).ReadAt
+ 2984.32kB  6.87% 60.75%  4008.37kB  9.22%  main.readTrace
+ 2560.14kB  5.89% 66.64%  2560.14kB  5.89%  encoding/json/v2.makeString
+ 2048.12kB  4.71% 71.35%  2048.12kB  4.71%  encoding/hex.EncodeToString
+ 1536.30kB  3.53% 74.89%  1536.30kB  3.53%  os.(*File).Stat
+ 1184.27kB  2.72% 77.61%  1184.27kB  2.72%  runtime/pprof.StartCPUProfile
+ 1024.56kB  2.36% 79.97%  1024.56kB  2.36%  encoding/json/jsontext.(*decoderState).fetch
+ 1024.13kB  2.36% 82.32%  1024.13kB  2.36%  os.splitPathInRoot
+ 1024.12kB  2.36% 84.68%  1024.12kB  2.36%  os.readlinkat
+ 1024.06kB  2.36% 87.04%  1024.06kB  2.36%  os.newUnixDirent
+     513kB  1.18% 88.22%      513kB  1.18%  runtime.mallocgc
+  512.88kB  1.18% 89.40%   512.88kB  1.18%  slices.Grow[go.shape.[]uint8,go.shape.uint8] (inline)
+  512.16kB  1.18% 90.58%   512.16kB  1.18%  encoding/json/jsontext.NewDecoder
+  512.08kB  1.18% 91.75%   512.08kB  1.18%  compress/gzip.NewWriterLevel

@@ -31,6 +31,8 @@ import (
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/access"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
+	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/store"
+	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
 
 // toolcheckScript is the command battery both paths run.
@@ -64,6 +66,11 @@ type mountExecConfig struct {
 	MemoryBytes int64   `json:"memoryBytes"`
 	PolicyMode string   `json:"policyMode"`
 	TimeoutSec int      `json:"timeoutSec"`
+	// ReadOnly opens the volume without a write path, so mutations return EROFS.
+	ReadOnly bool `json:"readOnly"`
+	// SnapshotAfter writes the session tree as a new snapshot when the command
+	// finishes, which lets a later mount verify persistence.
+	SnapshotAfter bool `json:"snapshotAfter"`
 }
 
 // mountExecResult reports what the command did.
@@ -77,7 +84,9 @@ type mountExecResult struct {
 	DiskPeakBytes  int64  `json:"diskPeakBytes"`
 	JournalBytes   int64  `json:"journalBytes"`
 	DiskFootprint  int64  `json:"diskFootprintBytes"`
-	Error          string `json:"error,omitempty"`
+	// SnapshotID is the snapshot written when SnapshotAfter is set.
+	SnapshotID string `json:"snapshotID,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 // cmdMountExec is the in-namespace entry point that mounts and then runs a
@@ -153,7 +162,7 @@ func runMountExec(ctx context.Context, cfg mountExecConfig) error {
 		StoreDir: cfg.StoreDir, Variant: variantOnDemand, Class: "toolcheck", Session: 1,
 		WorkDir: cfg.WorkDir, CacheDir: cfg.CacheDir, StateDir: cfg.StateDir, SpoolDir: cfg.SpoolDir,
 		CacheBytes: cfg.CacheBytes, MemoryBytes: cfg.MemoryBytes, Concurrency: 1,
-		PolicyMode: access.Mode(cfg.PolicyMode),
+		PolicyMode: access.Mode(cfg.PolicyMode), ReadOnly: cfg.ReadOnly,
 	}, mustLocal(cfg.StoreDir), format.Digest(cfg.SnapshotID))
 	if err != nil {
 		return err
@@ -182,6 +191,13 @@ func runMountExec(ctx context.Context, cfg mountExecConfig) error {
 		ExitCode: code, DurationMs: elapsed.Milliseconds(), MountSetupUs: mounted.setupUs,
 		LogPath: cfg.LogPath, DirLoads: opened.volume.DirLoads(),
 		DiskPeakBytes: sampler.finish(),
+	}
+	if cfg.SnapshotAfter {
+		snapped, err := opened.volume.Snapshot(ctx)
+		if err != nil {
+			return fmt.Errorf("snapshot after command: %w", err)
+		}
+		result.SnapshotID = string(snapped.ID)
 	}
 	if runErr != nil {
 		result.Error = runErr.Error()
@@ -464,20 +480,27 @@ func decompressZstd(source, target string) error {
 }
 
 // cmdToolcheck compares real tool output on a mount with the same tool output on
-// the source tree.
+// the source tree, then checks filesystem semantics across a snapshot.
 func cmdToolcheck(args []string) error {
 	fs := flag.NewFlagSet("toolcheck", flag.ContinueOnError)
 	common := addCommon(fs)
 	repo := fs.String("repo", "client_golang", "repository to check")
 	runID := fs.String("run-id", "", "run identifier")
 	timeoutSec := fs.Int("timeout", 1800, "command timeout in seconds")
+	mountTool := fs.String("mount-tool", "mountcheck", "mount helper built from the fuseadapter package")
+	pocTreeFlag := fs.String("poc-tree", "", "tree of the PoC source under test (default: git tree of --repo-root)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	_, specs, err := common.resolve()
+	repoRoot, specs, err := common.resolve()
 	if err != nil {
 		return err
 	}
+	pocTree := *pocTreeFlag
+	if pocTree == "" {
+		pocTree = treeOf(repoRoot)
+	}
+	pocCommit := commitOf(repoRoot)
 	spec, ok := specByName(specs, *repo)
 	if !ok {
 		return fmt.Errorf("unknown repository %q", *repo)
@@ -503,11 +526,40 @@ func cmdToolcheck(args []string) error {
 	if err != nil {
 		return err
 	}
-	script, err := filepath.Abs(filepath.Join(common.dataDir, "toolcheck", "toolcheck.sh"))
-	if err != nil {
+	scriptDir := filepath.Join(common.dataDir, "toolcheck")
+	if err := mkdirAll(scriptDir); err != nil {
 		return err
 	}
+	script := filepath.Join(scriptDir, "toolcheck.sh")
 	if err := writeText(script, toolcheckScript); err != nil {
+		return err
+	}
+	metaSet := filepath.Join(scriptDir, "metadata_set.py")
+	metaVerify := filepath.Join(scriptDir, "metadata_verify.py")
+	errnoProbe := filepath.Join(scriptDir, "errno_probe.py")
+	for path, body := range map[string]string{metaSet: metadataSetScript, metaVerify: metadataVerifyScript, errnoProbe: errnoProbeScript} {
+		if err := writeText(path, body); err != nil {
+			return err
+		}
+	}
+	verifyScript := filepath.Join(scriptDir, "verify.sh")
+	readOnlyScript := filepath.Join(scriptDir, "readonly.sh")
+	if err := writeText(verifyScript, "python3 "+metaVerify+"\n"); err != nil {
+		return err
+	}
+	if err := writeText(readOnlyScript, "python3 "+errnoProbe+"\n"); err != nil {
+		return err
+	}
+	mmapProbe := filepath.Join(scriptDir, "mmap_probe.py")
+	if err := writeText(mmapProbe, mmapProbeScript); err != nil {
+		return err
+	}
+	baselineScript := filepath.Join(scriptDir, "toolcheck-baseline.sh")
+	if err := writeText(baselineScript, toolcheckScript+"\npython3 "+mmapProbe+"\n"); err != nil {
+		return err
+	}
+	phase1 := filepath.Join(scriptDir, "toolcheck-phase1.sh")
+	if err := writeText(phase1, toolcheckScript+"\npython3 "+mmapProbe+"\npython3 "+metaSet+"\n"); err != nil {
 		return err
 	}
 	env := append(taskEnv(spec), "TOOLCHECK_SYMBOL="+spec.Symbol)
@@ -515,11 +567,10 @@ func cmdToolcheck(args []string) error {
 		env = append(env, "TOOLCHECK_TEST_PKG="+spec.TestPkgs[0])
 	}
 	baselineOut := filepath.Join(common.resultsDir, "toolcheck", *repo, "baseline.txt")
-	mountOut := filepath.Join(common.resultsDir, "toolcheck", *repo, "mount.txt")
 	if err := mkdirAll(filepath.Dir(baselineOut)); err != nil {
 		return err
 	}
-	out, code, elapsed, err := runCommand(work, time.Duration(*timeoutSec)*time.Second, env, "sh", script)
+	out, code, elapsed, err := runCommand(work, time.Duration(*timeoutSec)*time.Second, env, "sh", baselineScript)
 	if err != nil {
 		return err
 	}
@@ -527,40 +578,123 @@ func cmdToolcheck(args []string) error {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "toolcheck: baseline exit=%d in %s\n", code, elapsed.Round(time.Millisecond))
+
 	base := filepath.Join(common.dataDir, "toolcheck-runs", *runID, *repo)
-	mountLog := filepath.Join(base, "mount.raw.log")
-	result, err := runMountCommand(context.Background(), mountExecConfig{
-		RunID: *runID, Repo: *repo, Commit: ws.Commit, SnapshotID: snapshot.SnapshotID, StoreDir: snapshot.StoreDir,
-		WorkDir: base, CacheDir: filepath.Join(base, "cache"), StateDir: filepath.Join(base, "state"),
-		SpoolDir: filepath.Join(base, "spool"), MountPoint: filepath.Join(base, "mnt"),
-		ResultPath: filepath.Join(base, "result.json"), LogPath: mountLog,
-		CacheBytes: 512 << 20, MemoryBytes: 256 << 20, PolicyMode: string(access.ModeOff), TimeoutSec: *timeoutSec,
-		Command: []string{"sh", script}, Env: env,
-	})
+	runPhase := func(name, scriptPath, snapshotID string, readOnly, snapshotAfter bool, logName string) (int, string, string, error) {
+		dir := filepath.Join(base, name)
+		if err := os.RemoveAll(dir); err != nil {
+			return 0, "", "", err
+		}
+		for _, sub := range []string{"mnt", "spool", "cache"} {
+			if err := mkdirAll(filepath.Join(dir, sub)); err != nil {
+				return 0, "", "", err
+			}
+		}
+		resultPath := filepath.Join(dir, "result.json")
+		args := []string{"-Urm", *mountTool,
+			"--store", snapshot.StoreDir, "--snapshot", snapshotID,
+			"--mount", filepath.Join(dir, "mnt"), "--spool", filepath.Join(dir, "spool"),
+			"--cache", filepath.Join(dir, "cache"), "--result", resultPath}
+		if readOnly {
+			args = append(args, "--read-only")
+		}
+		if snapshotAfter {
+			args = append(args, "--snapshot-after")
+		}
+		args = append(args, "--", "sh", scriptPath)
+		out, code, _, err := runCommand("", time.Duration(*timeoutSec)*time.Second, env, "unshare", args...)
+		if err != nil {
+			return 0, "", "", err
+		}
+		if err := writeText(filepath.Join(common.resultsDir, "toolcheck", *repo, logName), out); err != nil {
+			return 0, "", "", err
+		}
+		snapshotOut := ""
+		if data, err := os.ReadFile(resultPath); err == nil {
+			var parsed struct {
+				SnapshotID string `json:"snapshotID"`
+			}
+			if json.Unmarshal(data, &parsed) == nil {
+				snapshotOut = parsed.SnapshotID
+			}
+		}
+		return code, out, snapshotOut, nil
+	}
+
+	phase1Code, phase1Out, afterWrite, err := runPhase("phase1", phase1, snapshot.SnapshotID, false, true, "mount.txt")
 	if err != nil {
 		return err
 	}
-	mounted, err := os.ReadFile(mountLog)
+	fmt.Fprintf(os.Stderr, "toolcheck: phase1 exit=%d snapshot=%s\n", phase1Code, short(afterWrite))
+	if afterWrite == "" {
+		return fmt.Errorf("phase1 wrote no snapshot")
+	}
+	_, phase2Out, _, err := runPhase("phase2", verifyScript, afterWrite, false, false, "phase2-verify.txt")
 	if err != nil {
 		return err
 	}
-	if err := writeText(mountOut, string(mounted)); err != nil {
+	_, phase3Out, _, err := runPhase("phase3", readOnlyScript, afterWrite, true, false, "phase3-readonly.txt")
+	if err != nil {
 		return err
 	}
-	verdict := compareToolOutput(string(out), string(mounted))
+
+	// Restore the same snapshot into a plain directory. This is the PoC's
+	// restore path, not a mount, so it answers a different question: does the
+	// snapshot keep the link and the mode when materialized.
+	restoreDir := filepath.Join(base, "restore")
+	if err := os.RemoveAll(restoreDir); err != nil {
+		return err
+	}
+	local, err := store.OpenLocal(snapshot.StoreDir)
+	if err != nil {
+		return err
+	}
+	cache, err := store.OpenCache(store.CacheOptions{Source: local, MemoryBytes: 256 << 20})
+	if err != nil {
+		return err
+	}
+	restored, err := vfs.Restore(context.Background(), local, cache, format.Digest(afterWrite), vfs.RestoreOptions{Target: restoreDir})
+	closeErr := cache.Close()
+	if err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	restoreOut, restoreCode, _, err := runCommand(restoreDir, time.Minute, nil, "python3", metaVerify)
+	if err != nil {
+		return err
+	}
+
+	regression := compareToolOutput(string(out), stripMetadata(string(phase1Out)))
+	first := parseMetaProbe(string(phase1Out))
+	second := parseMetaProbe(string(phase2Out))
+	third := parseErrnoProbe(string(phase3Out))
+	fourth := parseMetaProbe(restoreOut)
+	semantics := []toolSemantic{
+		symlinkSemantic(first, second, fourth),
+		chmodSemantic(first, second, fourth),
+		readOnlySemantic(third),
+		hardlinkSemantic(second),
+		xattrSemantic(second),
+	}
 	verdictPath := filepath.Join(common.resultsDir, "toolcheck", *repo, "verdict.json")
 	if err := writeJSON(verdictPath, map[string]any{
-		"runID": *runID, "repo": *repo, "commit": ws.Commit, "snapshotID": snapshot.SnapshotID,
-		"baselineExit": code, "mountExit": result.ExitCode,
-		"mountSetupUs": result.MountSetupUs, "bytesFetched": result.BytesFetched,
-		"diskFootprintBytes": result.DiskFootprint, "blocks": verdict,
+		"runID": *runID, "repo": *repo, "commit": ws.Commit, "tree": pocTree, "pocCommit": pocCommit,
+		"snapshotID": snapshot.SnapshotID, "snapshotAfterWrite": afterWrite,
+		"baselineExit": code, "mountExit": phase1Code,
+		"blocks": regression,
+		"semantics": semantics, "restoreCode": restoreCode, "restored": restored,
 	}); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "toolcheck: mount exit=%d; comparison at %s\n", result.ExitCode, verdictPath)
-	for _, block := range verdict {
+	fmt.Fprintf(os.Stderr, "toolcheck: mount exit=%d; comparison at %s\n", phase1Code, verdictPath)
+	for _, block := range regression {
 		fmt.Fprintf(os.Stderr, "toolcheck: %-22s equal=%v baselineExit=%d mountExit=%d\n",
 			block.Name, block.Equal, block.BaselineExit, block.MountExit)
+	}
+	for _, item := range semantics {
+		fmt.Fprintf(os.Stderr, "toolcheck: %-22s pass=%v observed=%s\n", item.Name, item.Pass, item.Observed)
 	}
 	return nil
 }
@@ -592,6 +726,11 @@ func prepareGitWorktree(source, target string) error {
 	}
 	if out, code, _, err := runCommand("", 10*time.Minute, nil, "cp", "-a", source, target); err != nil || code != 0 {
 		return fmt.Errorf("copy workspace: %v %s", err, tail(out, 400))
+	}
+	// The copy carries the upstream .git directory. Drop it so the worktree
+	// gets its own single-commit history and a deterministic `git status`.
+	if err := os.RemoveAll(filepath.Join(target, ".git")); err != nil {
+		return err
 	}
 	env := []string{
 		"GIT_AUTHOR_NAME=benchmark", "GIT_AUTHOR_EMAIL=benchmark@example.com",
@@ -725,3 +864,221 @@ type toolSemantic struct {
 	Pass     bool   `json:"pass"`
 	Detail   string `json:"detail,omitempty"`
 }
+
+// toolMeta is the output of the metadata probes.
+type toolMeta struct {
+	Readlink string
+	IsLink   bool
+	Mode     string
+	Content  string
+	Follows  string
+	Errno    map[string]string
+}
+
+// parseMetaProbe reads the key=value lines the probes print.
+func parseMetaProbe(out string) toolMeta {
+	meta := toolMeta{Errno: map[string]string{}}
+	for _, line := range strings.Split(out, "\n") {
+		name, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		switch name {
+		case "readlink":
+			meta.Readlink = value
+		case "lstat_islink":
+			meta.IsLink = value == "True"
+		case "mode":
+			meta.Mode = value
+		case "content":
+			meta.Content = value
+		case "link_follows":
+			meta.Follows = value
+		case "chmod", "hardlink", "xattr", "unlink":
+			meta.Errno[name] = value
+		}
+	}
+	return meta
+}
+
+// parseErrnoProbe reads the errno lines from the read-only probe.
+func parseErrnoProbe(out string) map[string]string {
+	result := map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		name, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		if name == "chmod" || name == "hardlink" || name == "xattr" || name == "unlink" {
+			result[name] = value
+		}
+	}
+	return result
+}
+
+// stripMetadata drops the probe block so the regression comparison sees the
+// same blocks as the baseline script.
+func stripMetadata(out string) string {
+	if index := strings.Index(out, "=== metadata"); index >= 0 {
+		return out[:index]
+	}
+	return out
+}
+
+// treeOf reports the git tree of a worktree, or "" when git is unavailable.
+func treeOf(dir string) string {
+	out, code, _, err := runCommand(dir, 30*time.Second, nil, "git", "rev-parse", "HEAD^{tree}")
+	if err != nil || code != 0 {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// commitOf returns the short commit of the checkout under test.
+func commitOf(dir string) string {
+	out, code, _, err := runCommand(dir, 30*time.Second, nil, "git", "rev-parse", "--short=8", "HEAD")
+	if err != nil || code != 0 {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// symlinkSemantic checks create, readlink, Lstat, snapshot, remount, restore.
+func symlinkSemantic(first, second, restored toolMeta) toolSemantic {
+	pass := first.IsLink && first.Readlink == "meta" &&
+		second.IsLink && second.Readlink == "meta" && second.Follows == "mode-data" &&
+		restored.IsLink && restored.Readlink == "meta"
+	return toolSemantic{
+		Name:     "symlink-roundtrip",
+		Expected: "link -> meta; Lstat reports a link; survives snapshot, remount, and restore",
+		Observed: fmt.Sprintf("mount: readlink=%s lstat_islink=%v; after snapshot: readlink=%s lstat_islink=%v follow=%s; restore: readlink=%s lstat_islink=%v",
+			first.Readlink, first.IsLink, second.Readlink, second.IsLink, second.Follows, restored.Readlink, restored.IsLink),
+		Pass: pass,
+	}
+}
+
+// chmodSemantic checks that a mode survives a snapshot and a remount.
+func chmodSemantic(first, second, restored toolMeta) toolSemantic {
+	pass := first.Mode == "644" && second.Mode == "644" && restored.Mode == "644"
+	return toolSemantic{
+		Name:     "chmod-persist",
+		Expected: "644 survives snapshot, remount, and restore",
+		Observed: fmt.Sprintf("mount=%s; after snapshot=%s; restore=%s", first.Mode, second.Mode, restored.Mode),
+		Pass:     pass,
+	}
+}
+
+// readOnlySemantic checks that a read-only volume answers EROFS.
+func readOnlySemantic(errno map[string]string) toolSemantic {
+	value := errno["chmod"]
+	pass := strings.Contains(value, "ERRNO:30")
+	return toolSemantic{
+		Name:     "readonly-chmod",
+		Expected: "EROFS (errno 30) on a read-only volume",
+		Observed: value,
+		Pass:     pass,
+	}
+}
+
+// hardlinkSemantic records the hard-link limitation.
+func hardlinkSemantic(writable toolMeta) toolSemantic {
+	value := writable.Errno["hardlink"]
+	pass := strings.Contains(value, "ERRNO:95")
+	return toolSemantic{
+		Name:     "hardlink",
+		Expected: "EOPNOTSUPP (errno 95)",
+		Observed: value,
+		Pass:     pass,
+		Detail:   "hard links are not implemented; the error is explicit",
+	}
+}
+
+// xattrSemantic records the extended-attribute limitation. It is never a
+// compatibility pass: neither transport stores xattrs.
+func xattrSemantic(writable toolMeta) toolSemantic {
+	value := writable.Errno["xattr"]
+	return toolSemantic{
+		Name:     "xattr",
+		Expected: "ENOTSUP (errno 95), documented limitation",
+		Observed: value,
+		Pass:     strings.Contains(value, "ERRNO:95") && false,
+		Detail:   "neither transport stores extended attributes, so this is a limitation, not compatibility",
+	}
+}
+
+// metadataSetScript creates the link and changes the mode inside the mount.
+const metadataSetScript = `import os, stat
+root = '.toolcheck-probe'
+os.makedirs(root, exist_ok=True)
+target = os.path.join(root, 'meta')
+with open(target, 'w') as handle:
+    handle.write('mode-data\n')
+link = os.path.join(root, 'meta-link')
+if os.path.islink(link) or os.path.exists(link):
+    os.remove(link)
+os.symlink('meta', link)
+os.chmod(target, 0o600)
+os.chmod(target, 0o644)
+print('readlink=%s' % os.readlink(link))
+print('lstat_islink=%s' % stat.S_ISLNK(os.lstat(link).st_mode))
+print('mode=%o' % stat.S_IMODE(os.stat(target).st_mode))
+`
+
+// metadataVerifyScript reads the link and the mode back after a remount.
+const metadataVerifyScript = `import os, stat, errno
+root = '.toolcheck-probe'
+link = os.path.join(root, 'meta-link')
+target = os.path.join(root, 'meta')
+print('readlink=%s' % os.readlink(link))
+print('lstat_islink=%s' % stat.S_ISLNK(os.lstat(link).st_mode))
+print('mode=%o' % stat.S_IMODE(os.stat(target).st_mode))
+try:
+    with open(link) as handle:
+        print('link_follows=%s' % handle.read().strip())
+except OSError as error:
+    print('link_follows=ERRNO:%d' % error.errno)
+
+def probe(name, fn):
+    try:
+        fn()
+        print('%s=OK' % name)
+    except OSError as error:
+        print('%s=ERRNO:%d:%s' % (name, error.errno, errno.errorcode.get(error.errno, '?')))
+
+probe('hardlink', lambda: os.link(target, os.path.join(root, 'meta-hard')))
+probe('xattr', lambda: os.setxattr(target, 'user.bench', b'1'))
+`
+
+// errnoProbeScript checks mutations on a read-only volume.
+const errnoProbeScript = `import os, errno
+root = '.toolcheck-probe'
+target = os.path.join(root, 'meta')
+link = os.path.join(root, 'meta-link')
+
+def probe(name, fn):
+    try:
+        fn()
+        print('%s=OK' % name)
+    except OSError as error:
+        print('%s=ERRNO:%d:%s' % (name, error.errno, errno.errorcode.get(error.errno, '?')))
+
+probe('chmod', lambda: os.chmod(target, 0o600))
+probe('unlink', lambda: os.unlink(link))
+`
+
+// mmapProbeScript reports whether a writable handle can be mapped.
+const mmapProbeScript = `import mmap, errno, os
+print('=== mmap')
+os.makedirs('.toolcheck-probe', exist_ok=True)
+target = '.toolcheck-probe/mmap.bin'
+with open(target, 'wb') as seed:
+    seed.write(b'x')
+try:
+    with open(target, 'r+b') as handle:
+        mapped = mmap.mmap(handle.fileno(), 0)
+        print('mmap=OK:%s' % mapped[:1].decode())
+        mapped.close()
+except OSError as error:
+    print('mmap=ERRNO:%d:%s' % (error.errno, errno.errorcode.get(error.errno, '?')))
+print('=== exit 0')
+`

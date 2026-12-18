@@ -83,6 +83,7 @@ func cmdAudit(args []string) error {
 		for rep := 1; rep <= *reps; rep++ {
 			base := filepath.Join(common.dataDir, "audit", runID, variant, fmt.Sprintf("rep%d", rep))
 			profile := filepath.Join(auditDir, fmt.Sprintf("cpu-%s-r%d.pprof", variant, rep))
+			heap := filepath.Join(auditDir, fmt.Sprintf("mem-%s-r%d.pprof", variant, rep))
 			ioBefore := readProcIO()
 			result, err := runProcSession(ctx, procOptions{
 				RunID: runID, Repo: *repo, Commit: ws.Commit, SnapshotID: snap.SnapshotID,
@@ -92,6 +93,7 @@ func cmdAudit(args []string) error {
 				SpoolDir: filepath.Join(base, "spool"), CacheBytes: *cacheBytes, MemoryBytes: *memoryBytes,
 				PolicyMode: access.ModeOff, Spec: specs[*repo],
 				CPUProfilePath: profile,
+				MemProfilePath: heap,
 			})
 			measured := readProcIO().sub(ioBefore)
 			if err != nil {

@@ -1,0 +1,88 @@
+File: rwbench
+Build ID: 01f5f8519d3c3e9ef04283bd8c81dcf00af78df4
+Type: cpu
+Time: 2026-12-18 12:16:20 CST
+Duration: 3.56s, Total samples = 750ms (21.07%)
+Showing nodes accounting for 600ms, 80.00% of 750ms total
+Showing top 80 nodes out of 168
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      670ms 89.33%  main.cmdAudit
+         0     0%     0%      670ms 89.33%  main.main
+         0     0%     0%      670ms 89.33%  main.runProcSession
+         0     0%     0%      670ms 89.33%  runtime.main
+         0     0%     0%      660ms 88.00%  main.(*traceExecutor).run
+         0     0%     0%      640ms 85.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get
+         0     0%     0%      640ms 85.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).Get.func1
+         0     0%     0%      640ms 85.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).fetch
+         0     0%     0%      640ms 85.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*inflight).do
+     550ms 73.33% 73.33%      550ms 73.33%  internal/runtime/syscall/linux.Syscall6
+         0     0% 73.33%      550ms 73.33%  main.(*vfsView).ReadAt
+         0     0% 73.33%      550ms 73.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).readBaseAt
+         0     0% 73.33%      550ms 73.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*Handle).ReadAt
+         0     0% 73.33%      550ms 73.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*Handle).readAt
+      10ms  1.33% 74.67%      540ms 72.00%  syscall.RawSyscall6
+         0     0% 74.67%      430ms 57.33%  os.ignoringEINTR (inline)
+         0     0% 74.67%      410ms 54.67%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*l2).put
+      10ms  1.33% 76.00%      350ms 46.67%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.writeAtomic
+         0     0% 76.00%      340ms 45.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).loadMeta
+         0     0% 76.00%      340ms 45.33%  syscall.Syscall6
+         0     0% 76.00%      240ms 32.00%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).fileChunks
+         0     0% 76.00%      220ms 29.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Cache).readSource
+         0     0% 76.00%      210ms 28.00%  syscall.Syscall
+         0     0% 76.00%      200ms 26.67%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*Local).Get
+         0     0% 76.00%      190ms 25.33%  os.OpenFile
+         0     0% 76.00%      190ms 25.33%  os.openFileNolog
+         0     0% 76.00%      180ms 24.00%  os.ReadFile
+         0     0% 76.00%      180ms 24.00%  os.open
+         0     0% 76.00%      180ms 24.00%  os.openFileNolog.func1 (inline)
+         0     0% 76.00%      180ms 24.00%  syscall.Open (inline)
+         0     0% 76.00%      180ms 24.00%  syscall.openat
+         0     0% 76.00%      130ms 17.33%  os.Open (inline)
+         0     0% 76.00%      120ms 16.00%  os.Rename (inline)
+         0     0% 76.00%      120ms 16.00%  os.rename
+         0     0% 76.00%      100ms 13.33%  main.(*vfsView).List
+         0     0% 76.00%      100ms 13.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).ReadDir
+         0     0% 76.00%      100ms 13.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).decodeDir
+         0     0% 76.00%      100ms 13.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).loadDir
+         0     0% 76.00%      100ms 13.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs.(*FS).readDir
+         0     0% 76.00%       90ms 12.00%  syscall.fstatat
+         0     0% 76.00%       80ms 10.67%  internal/poll.(*FD).Close
+         0     0% 76.00%       80ms 10.67%  internal/poll.(*FD).decref
+         0     0% 76.00%       80ms 10.67%  internal/poll.(*FD).destroy
+         0     0% 76.00%       80ms 10.67%  internal/poll.(*SysFile).destroy (inline)
+         0     0% 76.00%       80ms 10.67%  os.(*File).Close (partial-inline)
+         0     0% 76.00%       80ms 10.67%  os.(*file).close
+         0     0% 76.00%       80ms 10.67%  syscall.Close
+         0     0% 76.00%       70ms  9.33%  os.rename.func1 (inline)
+         0     0% 76.00%       70ms  9.33%  syscall.Rename (inline)
+         0     0% 76.00%       70ms  9.33%  syscall.Renameat
+         0     0% 76.00%       60ms  8.00%  os.CreateTemp
+         0     0% 76.00%       50ms  6.67%  os.Lstat
+         0     0% 76.00%       50ms  6.67%  os.MkdirAll
+         0     0% 76.00%       50ms  6.67%  os.Remove
+         0     0% 76.00%       50ms  6.67%  os.Stat
+         0     0% 76.00%       50ms  6.67%  os.lstatNolog
+         0     0% 76.00%       50ms  6.67%  os.lstatNolog.func1 (inline)
+         0     0% 76.00%       50ms  6.67%  os.statNolog
+         0     0% 76.00%       50ms  6.67%  runtime.mallocgc
+         0     0% 76.00%       50ms  6.67%  syscall.Lstat (inline)
+         0     0% 76.00%       50ms  6.67%  syscall.unlinkat
+         0     0% 76.00%       40ms  5.33%  os.Chmod
+         0     0% 76.00%       40ms  5.33%  os.chmod (inline)
+         0     0% 76.00%       40ms  5.33%  os.chmod.func1 (inline)
+         0     0% 76.00%       40ms  5.33%  os.statNolog.func1 (inline)
+         0     0% 76.00%       40ms  5.33%  runtime.findRunnable
+         0     0% 76.00%       40ms  5.33%  runtime.mcall
+         0     0% 76.00%       40ms  5.33%  runtime.park_m
+         0     0% 76.00%       40ms  5.33%  runtime.schedule
+         0     0% 76.00%       40ms  5.33%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/format.Sum
+         0     0% 76.00%       40ms  5.33%  syscall.Chmod (inline)
+         0     0% 76.00%       40ms  5.33%  syscall.Fchmodat
+         0     0% 76.00%       40ms  5.33%  syscall.Stat (inline)
+         0     0% 76.00%       40ms  5.33%  syscall.fchmodat
+         0     0% 76.00%       30ms  4.00%  crypto/internal/fips140/sha256.(*Digest).Write
+         0     0% 76.00%       30ms  4.00%  crypto/internal/fips140/sha256.block
+      30ms  4.00% 80.00%       30ms  4.00%  crypto/internal/fips140/sha256.blockSHANI
+         0     0% 80.00%       30ms  4.00%  crypto/sha256.Sum256
+         0     0% 80.00%       30ms  4.00%  internal/poll.(*FD).Write
+         0     0% 80.00%       30ms  4.00%  internal/poll.ignoringEINTRIO (inline)

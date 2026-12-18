@@ -1,0 +1,23 @@
+File: rwbench
+Build ID: 01f5f8519d3c3e9ef04283bd8c81dcf00af78df4
+Type: alloc_space
+Time: 2026-12-18 12:16:20 CST
+Showing nodes accounting for 149.23MB, 87.32% of 170.90MB total
+Dropped 37 nodes (cum <= 0.85MB)
+Showing top 15 nodes out of 152
+      flat  flat%   sum%        cum   cum%
+   50.44MB 29.52% 29.52%    53.46MB 31.28%  main.(*osView).ReadAt
+   49.83MB 29.16% 58.68%    50.34MB 29.45%  os.readFileContents
+    9.87MB  5.78% 64.45%    27.82MB 16.28%  main.(*vfsView).ReadAt
+    6.50MB  3.80% 68.26%     6.50MB  3.80%  syscall.ByteSliceFromString
+    4.50MB  2.63% 70.89%     4.50MB  2.63%  encoding/json/jsontext.(*decoderState).fetch
+    3.50MB  2.05% 72.94%        5MB  2.93%  os.lstatNolog
+    3.50MB  2.05% 74.99%     3.50MB  2.05%  internal/bytealg.MakeNoZero
+    3.47MB  2.03% 77.02%     3.47MB  2.03%  runtime/pprof.StartCPUProfile
+       3MB  1.76% 78.77%        3MB  1.76%  encoding/hex.EncodeToString (inline)
+    2.91MB  1.71% 80.48%     3.91MB  2.29%  main.readTrace
+    2.69MB  1.57% 82.05%     2.69MB  1.57%  compress/flate.(*fastGen).addBlock
+    2.50MB  1.46% 83.51%    66.84MB 39.11%  sigs.k8s.io/agent-sandbox/poc/workspacevfs/store.(*inflight).do
+    2.50MB  1.46% 84.98%     2.50MB  1.46%  encoding/json/v2.makeString
+       2MB  1.17% 86.15%        2MB  1.17%  os.(*File).Stat
+       2MB  1.17% 87.32%        4MB  2.34%  os.(*File).readdir

@@ -1,0 +1,15 @@
+variant,category,flatPercent
+A,syscall-io,81.91
+A,sha256,2.17
+A,dir-walk,0.73
+A,vfs,0.73
+A,json,2.15
+A,other,7.23
+A,gc,4.37
+A,copy,0.71
+B,copy,2.04
+B,policy,0.70
+B,syscall-io,76.76
+B,other,15.74
+B,sha256,2.71
+B,gc,2.04
