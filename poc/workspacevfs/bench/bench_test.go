@@ -169,7 +169,34 @@ func TestCacheSizingRule(t *testing.T) {
 		t.Fatalf("overfull L1 was not reported as failing:\n%s", fail)
 	}
 	if _, ok := HotSetP50([]Row{{Variant: "B"}}); ok {
-		t.Fatal("a row without hot bytes produced a p50")
+		t.Fatal("a row without a model produced a p50")
+	}
+}
+
+// TestHotSetP50IgnoresVariantsWithoutAModel is the regression for a rule that
+// could never fail: A and B report zero hot bytes, so averaging them in pulled
+// the p50 below any L1 and the check always held.
+func TestHotSetP50IgnoresVariantsWithoutAModel(t *testing.T) {
+	rows := []Row{
+		{Variant: "A", HotBytes: Stat{Median: 0, N: 3}},
+		{Variant: "B", HotBytes: Stat{Median: 0, N: 3}},
+		{Variant: "B", HotBytes: Stat{Median: 0, N: 3}},
+		{Variant: "C", HotBytes: Stat{Median: 3000, N: 3}},
+	}
+	p50, ok := HotSetP50(rows)
+	if !ok || p50 != 3000 {
+		t.Fatalf("hot-set p50 = %v (%v), want the C row only", p50, ok)
+	}
+	report := RenderMarkdown(Meta{L1Bytes: 1024}, rows)
+	if !strings.Contains(report, "FAILS") {
+		t.Fatalf("an L1 below the C hot set was not reported as failing:\n%s", report)
+	}
+	onlyModelLess := []Row{
+		{Variant: "A", HotBytes: Stat{Median: 0, N: 3}},
+		{Variant: "B", HotBytes: Stat{Median: 0, N: 3}},
+	}
+	if _, ok := HotSetP50(onlyModelLess); ok {
+		t.Fatal("rows without a model produced a p50")
 	}
 }
 

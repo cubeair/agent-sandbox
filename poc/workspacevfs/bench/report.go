@@ -314,11 +314,15 @@ func formatStat(stat Stat) string {
 	return fmt.Sprintf("%.0f [%.0f, %.0f]", stat.Median, stat.Min, stat.Max)
 }
 
-// HotSetP50 is the median hot-set size over the summarized rows that recorded
-// one. It is the number the L1 sizing rule compares against.
+// HotSetP50 is the median hot-set size over the rows whose variant runs the
+// policy, C and H. A and B never load a model, so their zero would drag the
+// median down and hide a hot set that does not fit L1.
 func HotSetP50(rows []Row) (float64, bool) {
 	hot := make([]float64, 0, len(rows))
 	for _, row := range rows {
+		if row.Variant != string(VariantAdaptive) && row.Variant != string(VariantColdstart) {
+			continue
+		}
 		if row.HotBytes.N > 0 {
 			hot = append(hot, row.HotBytes.Median)
 		}

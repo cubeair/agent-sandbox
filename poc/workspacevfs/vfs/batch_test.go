@@ -93,6 +93,37 @@ func TestSetRetentionBatchMatchesSingular(t *testing.T) {
 	}
 }
 
+// TestLookupBatchFollowsATerminalSymlink covers the batch's fallback: a link in
+// the last component is resolved, so the batch reports the target's size and
+// digest. A symlink to a directory still reports no file, as Lookup does.
+func TestLookupBatchFollowsATerminalSymlink(t *testing.T) {
+	f := lazyFixture(t, 3)
+	f.symlink("file-link", "d00/a.txt")
+	f.build()
+	volume := f.open(Options{ReadOnly: true})
+	t.Cleanup(func() { volume.Close() })
+
+	paths := []string{"file-link", "link", "d00/a.txt"}
+	sizes, hashes, ok, err := volume.LookupBatch(paths)
+	if err != nil {
+		t.Fatalf("LookupBatch: %v", err)
+	}
+	wantSize, wantHash, wantOK := volume.Lookup("d00/a.txt")
+	if !wantOK {
+		t.Fatal("Lookup(d00/a.txt) did not resolve")
+	}
+	if !ok[0] || sizes[0] != wantSize || hashes[0] != wantHash.String() {
+		t.Fatalf("terminal symlink = (%d, %q, %v), want the target (%d, %q)",
+			sizes[0], hashes[0], ok[0], wantSize, wantHash)
+	}
+	if ok[1] {
+		t.Fatalf("symlink to a directory resolved as a file of %d bytes", sizes[1])
+	}
+	if !ok[2] || sizes[2] != wantSize || hashes[2] != wantHash.String() {
+		t.Fatalf("direct path = (%d, %q, %v), want (%d, %q)", sizes[2], hashes[2], ok[2], wantSize, wantHash)
+	}
+}
+
 // TestReadDirBatchMatchesReadDir checks the batched listing returns the same
 // entries as the single-directory call and reports a missing directory in place.
 func TestReadDirBatchMatchesReadDir(t *testing.T) {
