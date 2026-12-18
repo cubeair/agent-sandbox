@@ -187,7 +187,7 @@ func WriteReport(dir string, meta Meta, results []SessionResult, rows []Row) err
 	if err := os.WriteFile(filepath.Join(dir, "results.json"), append(data, '\n'), 0o644); err != nil {
 		return err
 	}
-	if err := writeSessionsCSV(filepath.Join(dir, "sessions.csv"), results); err != nil {
+	if err := writeSessionsCSV(filepath.Join(dir, "sessions.csv"), meta, results); err != nil {
 		return err
 	}
 	markdown := RenderMarkdown(meta, rows) + renderIsolation(results)
@@ -219,18 +219,21 @@ func renderIsolation(results []SessionResult) string {
 	return builder.String()
 }
 
-// writeSessionsCSV writes the raw per-session numbers.
-func writeSessionsCSV(path string, results []SessionResult) error {
+// writeSessionsCSV writes the raw per-session numbers. Every row repeats the
+// commit and tree it was measured on, so a file copied out of its directory
+// still says which code produced it.
+func writeSessionsCSV(path string, meta Meta, results []SessionResult) error {
 	file, err := os.Create(path)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	if _, err := fmt.Fprintln(file, "variant,workload,trace,session,rep,firstReadUs,startMs,sessionMs,hotBytes,dirLoads,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors"); err != nil {
+	if _, err := fmt.Fprintln(file, "pocCommit,pocTree,variant,workload,trace,session,rep,firstReadUs,startMs,sessionMs,hotBytes,dirLoads,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors"); err != nil {
 		return err
 	}
 	for _, result := range results {
-		if _, err := fmt.Fprintf(file, "%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.4f,%d,%d,%d,%d,%d,%d\n",
+		if _, err := fmt.Fprintf(file, "%s,%s,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.4f,%d,%d,%d,%d,%d,%d\n",
+			meta.PocCommit, meta.PocTree,
 			result.Variant, result.Workload, result.TraceKind, result.Session, result.Rep,
 			result.Metrics.FirstReadUs, result.StartMs, result.Metrics.SessionMs, result.Metrics.HotBytes,
 			result.DirLoads, result.Metrics.BytesRequested,

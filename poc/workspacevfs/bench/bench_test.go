@@ -148,6 +148,38 @@ func metricsWith(firstReadUs, sessionMs int64) SessionResult {
 	return SessionResult{Metrics: access.Metrics{FirstReadUs: firstReadUs, SessionMs: sessionMs}}
 }
 
+// TestSessionsCSVCarriesSource checks that every artifact names the commit and
+// tree it was measured on, so a file copied elsewhere still says which code
+// produced it.
+func TestSessionsCSVCarriesSource(t *testing.T) {
+	dir := t.TempDir()
+	meta := Meta{PocCommit: "abc1234", PocTree: "def5678"}
+	results := []SessionResult{
+		{Variant: "C", Workload: "W1", TraceKind: "T3", Session: 1, Rep: 1},
+		{Variant: "H", Workload: "W1", TraceKind: "T3", Session: 2, Rep: 1},
+	}
+	if err := WriteReport(dir, meta, results, nil); err != nil {
+		t.Fatalf("WriteReport: %v", err)
+	}
+	csv, err := os.ReadFile(filepath.Join(dir, "sessions.csv"))
+	if err != nil {
+		t.Fatalf("read sessions.csv: %v", err)
+	}
+	if !strings.HasPrefix(string(csv), "pocCommit,pocTree,") {
+		t.Fatalf("sessions.csv does not start with the source columns:\n%s", csv)
+	}
+	if got := strings.Count(string(csv), "abc1234,def5678,"); got != len(results) {
+		t.Fatalf("source columns appear %d times, want %d", got, len(results))
+	}
+	markdown, err := os.ReadFile(filepath.Join(dir, "report.md"))
+	if err != nil {
+		t.Fatalf("read report.md: %v", err)
+	}
+	if !strings.Contains(string(markdown), "Source: commit `abc1234`, tree `def5678`.") {
+		t.Fatalf("report.md does not name the source:\n%s", markdown)
+	}
+}
+
 // TestCacheSizingRule checks the L1 ≥ hot-set p50 rule and the report line it
 // renders. A hot set that does not fit L1 is served from L2 every session.
 func TestCacheSizingRule(t *testing.T) {
