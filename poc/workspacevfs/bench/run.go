@@ -546,6 +546,7 @@ func runAuto(ctx context.Context, opts RunOptions, ops []Op, result SessionResul
 	if snapshot.Stats.Bytes > 0 {
 		auto.SessionRatio = clampRatio(float64(run.Metrics.BytesRequested) / float64(snapshot.Stats.Bytes))
 	}
+	chooser.ObserveCache(opts.CacheDir, run.CacheBytes)
 	chooser.Observe(auto.SessionRatio)
 	return run, nil
 }

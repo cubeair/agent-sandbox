@@ -31,7 +31,7 @@ import (
 // mib is one mebibyte as the chooser sees it.
 const mib = int64(1 << 20)
 
-// chooserWith returns a chooser whose estimate is already known.
+// chooserWith returns a chooser whose read estimate is already known.
 func chooserWith(ratio float64) *AutoChooser {
 	c := NewAutoChooser()
 	c.ratio = ratio
@@ -41,31 +41,36 @@ func chooserWith(ratio float64) *AutoChooser {
 
 func TestAutoHardRules(t *testing.T) {
 	cases := []struct {
-		name  string
-		stats ManifestStats
-		ratio float64
-		known bool
-		want  AutoMode
-		text  string
+		name       string
+		stats      ManifestStats
+		ratio      float64
+		known      bool
+		cacheBytes int64
+		want       AutoMode
+		text       string
 	}{
-		{"tiny manifest", ManifestStats{Bytes: mib, Files: 5000, Dirs: 100}, 0.01, true, AutoWarm, "<= 4194304"},
-		{"tiny boundary", ManifestStats{Bytes: 4 * mib, Files: 5000, Dirs: 100}, 0.01, true, AutoWarm, "<= 4194304"},
-		{"just above tiny", ManifestStats{Bytes: 4*mib + 1, Files: 5000, Dirs: 100}, 0.01, true, AutoOnDemand, "read ratio"},
-		{"huge manifest", ManifestStats{Bytes: 600 * mib, Files: 5000, Dirs: 100}, 0, false, AutoOnDemand, ">= 536870912"},
-		{"huge boundary", ManifestStats{Bytes: 512 * mib, Files: 5000, Dirs: 100}, 0.9, true, AutoOnDemand, ">= 536870912"},
-		{"unknown ratio", ManifestStats{Bytes: 8 * mib, Files: 5000, Dirs: 100}, 0, false, AutoWarm, "unknown"},
-		{"medium high ratio", ManifestStats{Bytes: 32 * mib, Files: 5000, Dirs: 100}, 0.7, true, AutoWarm, "read ratio"},
-		{"small tree", ManifestStats{Bytes: 20 * mib, Files: 1200, Dirs: 100}, 0.2, true, AutoWarm, "files"},
-		{"large tree low ratio", ManifestStats{Bytes: 20 * mib, Files: 1201, Dirs: 100}, 0.2, true, AutoOnDemand, "read ratio"},
-		{"low ratio", ManifestStats{Bytes: 100 * mib, Files: 5000, Dirs: 100}, 0.35, true, AutoOnDemand, "read ratio"},
-		{"cost model chooses on demand", ManifestStats{Bytes: 100 * mib, Files: 5000, Dirs: 100}, 0.5, true, AutoOnDemand, "cost model"},
-		{"cost model chooses warm", ManifestStats{Bytes: 100 * mib, Files: 50000, Dirs: 100}, 0.4, true, AutoWarm, "cost model"},
+		{"tiny manifest", ManifestStats{Bytes: mib, Files: 5000, Dirs: 100}, 0.01, true, 0, AutoWarm, "<= 4194304"},
+		{"tiny unknown starts on demand", ManifestStats{Bytes: mib, Files: 5000, Dirs: 100}, 0, false, 0, AutoOnDemand, "unknown"},
+		{"tiny boundary", ManifestStats{Bytes: 4 * mib, Files: 5000, Dirs: 100}, 0.01, true, 0, AutoWarm, "<= 4194304"},
+		{"just above tiny is on demand", ManifestStats{Bytes: 4*mib + 1, Files: 5000, Dirs: 100}, 0, false, 0, AutoOnDemand, "unknown"},
+		{"unknown ratio starts on demand", ManifestStats{Bytes: 8 * mib, Files: 5000, Dirs: 100}, 0, false, 0, AutoOnDemand, "unknown"},
+		{"above the warm ceiling", ManifestStats{Bytes: 65 * mib, Files: 5000, Dirs: 100}, 0.9, true, 0, AutoOnDemand, "> 67108864"},
+		{"shadow ceiling boundary", ManifestStats{Bytes: 512 * mib, Files: 5000, Dirs: 100}, 0.9, true, 0, AutoOnDemand, "> 67108864"},
+		{"medium high ratio", ManifestStats{Bytes: 32 * mib, Files: 5000, Dirs: 100}, 0.7, true, 0, AutoWarm, "read ratio"},
+		{"small tree", ManifestStats{Bytes: 20 * mib, Files: 1200, Dirs: 100}, 0.2, true, 0, AutoWarm, "files"},
+		{"larger tree low ratio", ManifestStats{Bytes: 20 * mib, Files: 1201, Dirs: 100}, 0.2, true, 0, AutoOnDemand, "read ratio"},
+		{"low ratio", ManifestStats{Bytes: 48 * mib, Files: 5000, Dirs: 100}, 0.35, true, 0, AutoOnDemand, "read ratio"},
+		{"cost model chooses on demand", ManifestStats{Bytes: 48 * mib, Files: 2000, Dirs: 100}, 0.5, true, 0, AutoOnDemand, "cost model"},
+		{"cost model chooses warm", ManifestStats{Bytes: 48 * mib, Files: 20000, Dirs: 100}, 0.5, true, 0, AutoWarm, "cost model"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c := NewAutoChooser()
 			if tc.known {
 				c.ratio, c.known = tc.ratio, true
+			}
+			if tc.cacheBytes > 0 {
+				c.ObserveCache("cache", tc.cacheBytes)
 			}
 			decision := c.Choose(AutoInput{Stats: tc.stats, SnapshotID: "snap", CacheID: "cache"})
 			if decision.Mode != tc.want {
@@ -78,6 +83,65 @@ func TestAutoHardRules(t *testing.T) {
 				t.Fatalf("decision lost its inputs: %+v", decision.Stats)
 			}
 		})
+	}
+}
+
+func TestAutoWarmShareSkipsWarm(t *testing.T) {
+	stats := ManifestStats{Bytes: 48 * mib, Files: 20000, Dirs: 100}
+	c := chooserWith(0.7)
+	c.ObserveCache("cache", int64(0.83*float64(stats.Bytes)))
+	decision := c.Choose(AutoInput{Stats: stats, SnapshotID: "snap", CacheID: "cache"})
+	if decision.Mode != AutoOnDemand {
+		t.Fatalf("mode = %s, want on demand when the cache already covers the snapshot", decision.Mode)
+	}
+	if !strings.Contains(decision.Reason, "warm share") {
+		t.Fatalf("reason = %q", decision.Reason)
+	}
+
+	// Half-covered is not enough: the rule must not suppress a useful warm.
+	c = chooserWith(0.7)
+	c.ObserveCache("cache", stats.Bytes/2)
+	decision = c.Choose(AutoInput{Stats: stats, SnapshotID: "snap", CacheID: "cache"})
+	if decision.Mode != AutoWarm {
+		t.Fatalf("mode = %s, want warm at 50%% coverage", decision.Mode)
+	}
+	// A cache under a different ID says nothing about this session.
+	c = chooserWith(0.7)
+	c.ObserveCache("other-cache", stats.Bytes)
+	decision = c.Choose(AutoInput{Stats: stats, SnapshotID: "snap", CacheID: "cache"})
+	if decision.Mode != AutoWarm || decision.WarmKnown {
+		t.Fatalf("decision = %+v, want warm with no coverage signal", decision)
+	}
+
+	// A fully cached tiny snapshot is on demand too: another warm would only
+	// walk the tree again.
+	tiny := ManifestStats{Bytes: mib, Files: 100, Dirs: 10}
+	c = chooserWith(0.1)
+	c.ObserveCache("cache", tiny.Bytes)
+	decision = c.Choose(AutoInput{Stats: tiny, SnapshotID: "snap", CacheID: "cache"})
+	if decision.Mode != AutoOnDemand {
+		t.Fatalf("tiny mode = %s, want on demand at full coverage", decision.Mode)
+	}
+}
+
+func TestAutoLargeSnapshotRecordsShadowOnly(t *testing.T) {
+	stats := ManifestStats{Bytes: 100 * mib, Files: 20000, Dirs: 100}
+	decision := chooserWith(0.7).Choose(AutoInput{Stats: stats, SnapshotID: "snap", CacheID: "cache"})
+	if decision.Mode != AutoOnDemand {
+		t.Fatalf("mode = %s, want on demand", decision.Mode)
+	}
+	if decision.ShadowMode != AutoWarm {
+		t.Fatalf("shadow = %s, want warm for a 100 MiB snapshot at ratio 0.7", decision.ShadowMode)
+	}
+	if !strings.Contains(decision.ShadowReason, "cost model") {
+		t.Fatalf("shadow reason = %q", decision.ShadowReason)
+	}
+
+	// Beyond the shadow ceiling there is no useful comparison to record.
+	stats.Bytes = 600 * mib
+	decision = chooserWith(0.7).Choose(AutoInput{Stats: stats, SnapshotID: "snap", CacheID: "cache"})
+	if decision.Mode != AutoOnDemand || decision.ShadowMode != "" {
+		t.Fatalf("decision = %+v", decision)
 	}
 }
 
@@ -109,83 +173,80 @@ func TestAutoRatioIsAHalfLifeTwoEWMA(t *testing.T) {
 func TestAutoHysteresisNeedsResidenceAndConfirmation(t *testing.T) {
 	c := NewAutoChooser()
 	input := AutoInput{
-		Stats:      ManifestStats{Bytes: 100 * mib, Files: 30000, Dirs: 100},
+		Stats:      ManifestStats{Bytes: 48 * mib, Files: 20000, Dirs: 100},
 		SnapshotID: "snap",
 		CacheID:    "cache",
 	}
-	if decision := c.Choose(input); decision.Mode != AutoWarm {
-		t.Fatalf("first decision = %s, want warm because the ratio is unknown", decision.Mode)
+	if decision := c.Choose(input); decision.Mode != AutoOnDemand {
+		t.Fatalf("first decision = %s, want on demand because the ratio is unknown", decision.Mode)
 	}
 
-	// At 0.5 the cost model still prefers warming this tree.
+	// At 0.5 the cost model prefers warming this tree, but not immediately.
 	c.ratio, c.known = 0.5, true
-	for range 2 {
-		if decision := c.Choose(input); decision.Mode != AutoWarm {
-			t.Fatalf("decision = %s, want warm at ratio 0.5", decision.Mode)
-		}
-	}
-	// At 0.4 on demand is 14% cheaper, but a switch needs confirmation.
-	c.ratio = 0.4
 	first := c.Choose(input)
-	if first.Mode != AutoWarm {
+	if first.Mode != AutoOnDemand {
 		t.Fatalf("switched without confirmation: %s", first)
 	}
-	if first.Target != AutoOnDemand || first.Streak != 1 {
+	if first.Target != AutoWarm || first.Streak != 1 {
 		t.Fatalf("first hold = %+v", first)
 	}
 	if !strings.Contains(first.Reason, "hold") {
 		t.Fatalf("reason = %q", first.Reason)
 	}
 	second := c.Choose(input)
-	if second.Mode != AutoOnDemand || second.Forced {
-		t.Fatalf("second decision = %+v, want the switch", second)
+	if second.Mode != AutoOnDemand || second.Streak != 2 {
+		t.Fatalf("second decision = %+v, want a second hold", second)
+	}
+	third := c.Choose(input)
+	if third.Mode != AutoWarm || third.Forced {
+		t.Fatalf("third decision = %+v, want the switch", third)
 	}
 }
 
 func TestAutoHysteresisHonorsMinimumResidence(t *testing.T) {
 	c := NewAutoChooser()
 	input := AutoInput{
-		Stats:      ManifestStats{Bytes: 100 * mib, Files: 50000, Dirs: 100},
+		Stats:      ManifestStats{Bytes: 48 * mib, Files: 19000, Dirs: 100},
 		SnapshotID: "snap",
 		CacheID:    "cache",
 	}
-	// A hard rule switches immediately, so the switch is at session one.
+	// A hard rule switches immediately: session one is on demand, session two
+	// warms at a high ratio.
 	c.Choose(input)
-	c.ratio, c.known = 0.2, true
-	switched := c.Choose(input)
-	if switched.Mode != AutoOnDemand {
-		t.Fatalf("hard rule did not switch: %+v", switched)
+	c.ratio, c.known = 0.7, true
+	if decision := c.Choose(input); decision.Mode != AutoWarm {
+		t.Fatalf("hard rule did not switch: %+v", decision)
 	}
-	// A cost-model switch back to warm must wait three sessions.
-	c.ratio = 0.5
-	for session := 2; session <= 3; session++ {
-		decision := c.Choose(input)
-		if decision.Mode != AutoOnDemand {
+	// A cost-model switch back must wait three sessions. At 0.36 on demand is
+	// about 11% cheaper, just outside the dead zone.
+	c.ratio = 0.36
+	for session := 3; session <= 4; session++ {
+		if decision := c.Choose(input); decision.Mode != AutoWarm {
 			t.Fatalf("session %d switched inside the residence window: %+v", session, decision)
 		}
 	}
-	switchedBack := c.Choose(input)
-	if switchedBack.Mode != AutoWarm {
-		t.Fatalf("after the residence window = %+v, want the switch", switchedBack)
+	if decision := c.Choose(input); decision.Mode != AutoOnDemand {
+		t.Fatalf("after the residence window = %+v, want the switch", decision)
 	}
 }
 
 func TestAutoDeadZoneKeepsTheCurrentPath(t *testing.T) {
 	c := NewAutoChooser()
 	input := AutoInput{
-		Stats:      ManifestStats{Bytes: 100 * mib, Files: 42000, Dirs: 100},
+		Stats:      ManifestStats{Bytes: 48 * mib, Files: 19000, Dirs: 100},
 		SnapshotID: "snap",
 		CacheID:    "cache",
 	}
 	c.Choose(input)
-	c.ratio, c.known = 0.3, true
-	if decision := c.Choose(input); decision.Mode != AutoOnDemand {
-		t.Fatalf("low ratio did not switch: %+v", decision)
+	c.ratio, c.known = 0.7, true
+	if decision := c.Choose(input); decision.Mode != AutoWarm {
+		t.Fatalf("high ratio did not switch: %+v", decision)
 	}
-	// At 0.4 the costs are within 5%, inside the dead zone.
+	// At 0.4 warm costs 49.9 MiB and on demand 48.9 MiB: within 2%, inside the
+	// dead zone, so the current path stays.
 	c.ratio = 0.4
 	decision := c.Choose(input)
-	if decision.Target != AutoOnDemand {
+	if decision.Target != AutoWarm {
 		t.Fatalf("target = %s, want the current path inside the dead zone", decision.Target)
 	}
 	if !strings.Contains(decision.TargetReason, "dead zone") {
@@ -196,7 +257,7 @@ func TestAutoDeadZoneKeepsTheCurrentPath(t *testing.T) {
 func TestAutoForcedRecompute(t *testing.T) {
 	c := NewAutoChooser()
 	input := AutoInput{
-		Stats:      ManifestStats{Bytes: 50 * mib, Files: 15000, Dirs: 100},
+		Stats:      ManifestStats{Bytes: 48 * mib, Files: 20000, Dirs: 100},
 		SnapshotID: "snap-a",
 		CacheID:    "cache-a",
 	}
@@ -204,10 +265,10 @@ func TestAutoForcedRecompute(t *testing.T) {
 	c.ratio, c.known = 0.5, true
 	c.Choose(input)
 
-	// A twofold manifest change decides immediately.
-	input.Stats = ManifestStats{Bytes: 100 * mib, Files: 30000, Dirs: 200}
-	if decision := c.Choose(input); !decision.Forced {
-		t.Fatalf("a twofold change did not force a decision: %+v", decision)
+	// A twofold file count decides immediately.
+	input.Stats.Files = 40000
+	if decision := c.Choose(input); !decision.Forced || decision.Mode != AutoWarm {
+		t.Fatalf("a twofold change did not force the decision: %+v", decision)
 	}
 
 	// Get into on demand, then make on demand expensive again.
@@ -248,6 +309,7 @@ func TestAutoWarmTimeoutFallsBack(t *testing.T) {
 		CacheBytes:      8 * mib,
 		MemoryBytes:     8 * mib,
 		SessionID:       "auto-timeout",
+		Auto:            chooserWith(0.1),
 		AutoWarmTimeout: time.Nanosecond,
 	})
 	if err != nil {

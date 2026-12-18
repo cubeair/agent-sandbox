@@ -397,6 +397,33 @@ func TestCacheRespectsCancellation(t *testing.T) {
 	}
 }
 
+func TestCacheContainsDoesNotFetch(t *testing.T) {
+	ctx := context.Background()
+	source := NewMemory()
+	data := []byte("present")
+	digest := format.Sum(data)
+	if _, err := source.Put(ctx, digest, data); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	cache, err := OpenCache(CacheOptions{Source: source, MemoryBytes: 1 << 20})
+	if err != nil {
+		t.Fatalf("OpenCache: %v", err)
+	}
+	defer cache.Close()
+	if cache.Contains(digest) {
+		t.Fatal("Contains reported an object before it was read")
+	}
+	if _, _, err := cache.Get(ctx, digest); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if !cache.Contains(digest) {
+		t.Fatal("Contains missed an object in L1")
+	}
+	if cache.Contains(format.Sum([]byte("absent"))) {
+		t.Fatal("Contains reported an absent object")
+	}
+}
+
 func TestCacheGetBatchRespectsBudget(t *testing.T) {
 	ctx := context.Background()
 	source := NewMemory()

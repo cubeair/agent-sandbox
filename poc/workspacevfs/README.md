@@ -75,12 +75,14 @@ the cold-start variant H. The summary tables are also printed to stdout.
 
 `--auto` adds an opt-in fourth arm that chooses between a bounded warm (A) and
 on demand (B) for every session. It is off by default, so an existing report is
-unchanged. It decides from the manifest byte, file, and directory counts and an
-EWMA of the share each session reads; paths and trace contents never enter the
-decision. A warm is capped by the cache quota and an 8 s deadline, and a warm
-that times out or fails falls back to on-demand reads without failing the
-session. The decision, its reason, and its inputs are printed to stderr and
-recorded in `sessions.csv`.
+unchanged. It decides from the manifest byte, file, and directory counts, the
+share already cached, and an EWMA of the share each session reads; paths and
+trace contents never enter the decision. An unknown ratio starts on demand, a
+manifest above 64 MiB is never warmed, and a cached share of 0.8 or more skips
+the warm. A warm is capped by the cache quota and an 8 s deadline, skips chunks
+already cached, and falls back to on-demand reads without failing the session.
+The decision, its reason, and its inputs are printed to stderr and recorded in
+`sessions.csv`.
 
 `--bundle` loads directory tree objects in batches of at most 512 KiB and 256
 objects when a VFS opens. It fetches metadata only, and turning it off keeps the

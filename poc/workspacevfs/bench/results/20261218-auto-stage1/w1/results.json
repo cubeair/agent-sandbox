@@ -1,6 +1,6 @@
 {
   "meta": {
-    "startedAt": "2026-12-18T06:07:19.182335013Z",
+    "startedAt": "2026-12-18T06:42:07.496597896Z",
     "scale": 0.2,
     "repeats": 1,
     "workload": {
@@ -13,7 +13,7 @@
         "largeFileBytes": 0,
         "seed": 20261217
       },
-      "root": "/workspace/wsvfs-stage1/wsvfs-bench-3733827151/w1/src",
+      "root": "/workspace/rb1/wsvfs-bench-1831022524/w1/src",
       "files": [
         {
           "path": "docs/module01/file-00001.txt",
@@ -6420,7 +6420,7 @@
       "dirs": 104
     },
     "build": {
-      "ID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+      "ID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
       "Stats": {
         "files": 1600,
         "dirs": 105,
@@ -6434,14 +6434,14 @@
       "ReusedObjects": 0,
       "ReusedBytes": 0,
       "MetaBytes": 501567,
-      "Duration": 2354571495
+      "Duration": 2541921517
     },
-    "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+    "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
     "traces": [
       {
         "kind": "T1",
         "session": 1,
-        "path": "/workspace/wsvfs-stage1/wsvfs-bench-3733827151/w1/traces/T1/t1-s1.jsonl",
+        "path": "/workspace/rb1/wsvfs-bench-1831022524/w1/traces/T1/t1-s1.jsonl",
         "ops": 42,
         "files": 36,
         "bytes": 142945
@@ -6449,7 +6449,7 @@
       {
         "kind": "T2",
         "session": 1,
-        "path": "/workspace/wsvfs-stage1/wsvfs-bench-3733827151/w1/traces/T2/t2-s1.jsonl",
+        "path": "/workspace/rb1/wsvfs-bench-1831022524/w1/traces/T2/t2-s1.jsonl",
         "ops": 1700,
         "files": 1700,
         "bytes": 33276896
@@ -6457,7 +6457,7 @@
       {
         "kind": "T3",
         "session": 1,
-        "path": "/workspace/wsvfs-stage1/wsvfs-bench-3733827151/w1/traces/T3/t3-s1.jsonl",
+        "path": "/workspace/rb1/wsvfs-bench-1831022524/w1/traces/T3/t3-s1.jsonl",
         "ops": 203,
         "files": 203,
         "bytes": 1540955
@@ -6465,7 +6465,7 @@
       {
         "kind": "T3",
         "session": 2,
-        "path": "/workspace/wsvfs-stage1/wsvfs-bench-3733827151/w1/traces/T3/t3-s2.jsonl",
+        "path": "/workspace/rb1/wsvfs-bench-1831022524/w1/traces/T3/t3-s2.jsonl",
         "ops": 203,
         "files": 202,
         "bytes": 1556197,
@@ -6474,7 +6474,7 @@
       {
         "kind": "T3",
         "session": 3,
-        "path": "/workspace/wsvfs-stage1/wsvfs-bench-3733827151/w1/traces/T3/t3-s3.jsonl",
+        "path": "/workspace/rb1/wsvfs-bench-1831022524/w1/traces/T3/t3-s3.jsonl",
         "ops": 203,
         "files": 202,
         "bytes": 1562623,
@@ -6483,7 +6483,7 @@
       {
         "kind": "T3",
         "session": 4,
-        "path": "/workspace/wsvfs-stage1/wsvfs-bench-3733827151/w1/traces/T3/t3-s4.jsonl",
+        "path": "/workspace/rb1/wsvfs-bench-1831022524/w1/traces/T3/t3-s4.jsonl",
         "ops": 203,
         "files": 203,
         "bytes": 1547872,
@@ -6492,7 +6492,7 @@
       {
         "kind": "T3",
         "session": 5,
-        "path": "/workspace/wsvfs-stage1/wsvfs-bench-3733827151/w1/traces/T3/t3-s5.jsonl",
+        "path": "/workspace/rb1/wsvfs-bench-1831022524/w1/traces/T3/t3-s5.jsonl",
         "ops": 203,
         "files": 203,
         "bytes": 1556307,
@@ -6509,7 +6509,7 @@
       "memoryBytes": "268435456"
     },
     "commands": [
-      "/tmp/sandbox-workspace-vfs bench --work /workspace/wsvfs-stage1 --workload all --trace all --repeats 1 --scale 0.2 --auto --out /workspace/wsvfs-stage1/report"
+      "/tmp/swvfs3 bench --work /workspace/rb1 --workload all --trace all --repeats 1 --scale 0.2 --auto --out /workspace/rb1/report"
     ],
     "notes": [
       "A restores the whole snapshot before its first read, so its first-read latency includes the restore.",
@@ -6529,15 +6529,15 @@
       "session": 1,
       "reps": 1,
       "firstReadUs": {
-        "median": 2036258,
-        "min": 2036258,
-        "max": 2036258,
+        "median": 2080048,
+        "min": 2080048,
+        "max": 2080048,
         "n": 1
       },
       "sessionMs": {
-        "median": 2041,
-        "min": 2041,
-        "max": 2041,
+        "median": 2085,
+        "min": 2085,
+        "max": 2085,
         "n": 1
       },
       "bytesFetched": {
@@ -6570,7 +6570,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "A",
@@ -6578,15 +6596,15 @@
       "session": 1,
       "reps": 1,
       "firstReadUs": {
-        "median": 1774415,
-        "min": 1774415,
-        "max": 1774415,
+        "median": 1982532,
+        "min": 1982532,
+        "max": 1982532,
         "n": 1
       },
       "sessionMs": {
-        "median": 1927,
-        "min": 1927,
-        "max": 1927,
+        "median": 2190,
+        "min": 2190,
+        "max": 2190,
         "n": 1
       },
       "bytesFetched": {
@@ -6619,7 +6637,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "A",
@@ -6627,15 +6663,15 @@
       "session": 1,
       "reps": 1,
       "firstReadUs": {
-        "median": 1372859,
-        "min": 1372859,
-        "max": 1372859,
+        "median": 2183157,
+        "min": 2183157,
+        "max": 2183157,
         "n": 1
       },
       "sessionMs": {
-        "median": 1396,
-        "min": 1396,
-        "max": 1396,
+        "median": 2211,
+        "min": 2211,
+        "max": 2211,
         "n": 1
       },
       "bytesFetched": {
@@ -6668,7 +6704,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "A",
@@ -6676,15 +6730,15 @@
       "session": 2,
       "reps": 1,
       "firstReadUs": {
-        "median": 1381505,
-        "min": 1381505,
-        "max": 1381505,
+        "median": 2019943,
+        "min": 2019943,
+        "max": 2019943,
         "n": 1
       },
       "sessionMs": {
-        "median": 1402,
-        "min": 1402,
-        "max": 1402,
+        "median": 2044,
+        "min": 2044,
+        "max": 2044,
         "n": 1
       },
       "bytesFetched": {
@@ -6717,7 +6771,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "A",
@@ -6725,15 +6797,15 @@
       "session": 3,
       "reps": 1,
       "firstReadUs": {
-        "median": 1581191,
-        "min": 1581191,
-        "max": 1581191,
+        "median": 2037955,
+        "min": 2037955,
+        "max": 2037955,
         "n": 1
       },
       "sessionMs": {
-        "median": 1599,
-        "min": 1599,
-        "max": 1599,
+        "median": 2066,
+        "min": 2066,
+        "max": 2066,
         "n": 1
       },
       "bytesFetched": {
@@ -6766,7 +6838,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "A",
@@ -6774,15 +6864,15 @@
       "session": 4,
       "reps": 1,
       "firstReadUs": {
-        "median": 1505987,
-        "min": 1505987,
-        "max": 1505987,
+        "median": 1873449,
+        "min": 1873449,
+        "max": 1873449,
         "n": 1
       },
       "sessionMs": {
-        "median": 1525,
-        "min": 1525,
-        "max": 1525,
+        "median": 1895,
+        "min": 1895,
+        "max": 1895,
         "n": 1
       },
       "bytesFetched": {
@@ -6815,7 +6905,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "A",
@@ -6823,15 +6931,15 @@
       "session": 5,
       "reps": 1,
       "firstReadUs": {
-        "median": 1573207,
-        "min": 1573207,
-        "max": 1573207,
+        "median": 2069726,
+        "min": 2069726,
+        "max": 2069726,
         "n": 1
       },
       "sessionMs": {
-        "median": 1592,
-        "min": 1592,
-        "max": 1592,
+        "median": 2101,
+        "min": 2101,
+        "max": 2101,
         "n": 1
       },
       "bytesFetched": {
@@ -6864,7 +6972,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "B",
@@ -6872,15 +6998,15 @@
       "session": 1,
       "reps": 1,
       "firstReadUs": {
-        "median": 3524,
-        "min": 3524,
-        "max": 3524,
+        "median": 3562,
+        "min": 3562,
+        "max": 3562,
         "n": 1
       },
       "sessionMs": {
-        "median": 166,
-        "min": 166,
-        "max": 166,
+        "median": 262,
+        "min": 262,
+        "max": 262,
         "n": 1
       },
       "bytesFetched": {
@@ -6913,7 +7039,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "B",
@@ -6921,15 +7065,15 @@
       "session": 1,
       "reps": 1,
       "firstReadUs": {
-        "median": 5401,
-        "min": 5401,
-        "max": 5401,
+        "median": 3056,
+        "min": 3056,
+        "max": 3056,
         "n": 1
       },
       "sessionMs": {
-        "median": 2563,
-        "min": 2563,
-        "max": 2563,
+        "median": 3023,
+        "min": 3023,
+        "max": 3023,
         "n": 1
       },
       "bytesFetched": {
@@ -6962,7 +7106,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "B",
@@ -6970,15 +7132,15 @@
       "session": 1,
       "reps": 1,
       "firstReadUs": {
-        "median": 2230,
-        "min": 2230,
-        "max": 2230,
+        "median": 2834,
+        "min": 2834,
+        "max": 2834,
         "n": 1
       },
       "sessionMs": {
-        "median": 447,
-        "min": 447,
-        "max": 447,
+        "median": 537,
+        "min": 537,
+        "max": 537,
         "n": 1
       },
       "bytesFetched": {
@@ -7011,7 +7173,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "B",
@@ -7019,15 +7199,15 @@
       "session": 2,
       "reps": 1,
       "firstReadUs": {
-        "median": 439,
-        "min": 439,
-        "max": 439,
+        "median": 1189,
+        "min": 1189,
+        "max": 1189,
         "n": 1
       },
       "sessionMs": {
-        "median": 222,
-        "min": 222,
-        "max": 222,
+        "median": 299,
+        "min": 299,
+        "max": 299,
         "n": 1
       },
       "bytesFetched": {
@@ -7060,7 +7240,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "B",
@@ -7068,15 +7266,15 @@
       "session": 3,
       "reps": 1,
       "firstReadUs": {
-        "median": 570,
-        "min": 570,
-        "max": 570,
+        "median": 535,
+        "min": 535,
+        "max": 535,
         "n": 1
       },
       "sessionMs": {
-        "median": 213,
-        "min": 213,
-        "max": 213,
+        "median": 290,
+        "min": 290,
+        "max": 290,
         "n": 1
       },
       "bytesFetched": {
@@ -7109,7 +7307,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "B",
@@ -7117,15 +7333,15 @@
       "session": 4,
       "reps": 1,
       "firstReadUs": {
-        "median": 749,
-        "min": 749,
-        "max": 749,
+        "median": 502,
+        "min": 502,
+        "max": 502,
         "n": 1
       },
       "sessionMs": {
-        "median": 175,
-        "min": 175,
-        "max": 175,
+        "median": 306,
+        "min": 306,
+        "max": 306,
         "n": 1
       },
       "bytesFetched": {
@@ -7158,7 +7374,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "B",
@@ -7166,15 +7400,15 @@
       "session": 5,
       "reps": 1,
       "firstReadUs": {
-        "median": 424,
-        "min": 424,
-        "max": 424,
+        "median": 1025,
+        "min": 1025,
+        "max": 1025,
         "n": 1
       },
       "sessionMs": {
-        "median": 176,
-        "min": 176,
-        "max": 176,
+        "median": 404,
+        "min": 404,
+        "max": 404,
         "n": 1
       },
       "bytesFetched": {
@@ -7207,7 +7441,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "C",
@@ -7215,15 +7467,15 @@
       "session": 1,
       "reps": 1,
       "firstReadUs": {
-        "median": 2862,
-        "min": 2862,
-        "max": 2862,
+        "median": 2768,
+        "min": 2768,
+        "max": 2768,
         "n": 1
       },
       "sessionMs": {
-        "median": 168,
-        "min": 168,
-        "max": 168,
+        "median": 193,
+        "min": 193,
+        "max": 193,
         "n": 1
       },
       "bytesFetched": {
@@ -7239,9 +7491,9 @@
         "n": 1
       },
       "hitRatio": {
-        "median": 0.75,
-        "min": 0.75,
-        "max": 0.75,
+        "median": 0.6944444444444444,
+        "min": 0.6944444444444444,
+        "max": 0.6944444444444444,
         "n": 1
       },
       "prefetchBytes": {
@@ -7256,7 +7508,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "C",
@@ -7264,15 +7534,15 @@
       "session": 1,
       "reps": 1,
       "firstReadUs": {
-        "median": 4826,
-        "min": 4826,
-        "max": 4826,
+        "median": 5083,
+        "min": 5083,
+        "max": 5083,
         "n": 1
       },
       "sessionMs": {
-        "median": 3045,
-        "min": 3045,
-        "max": 3045,
+        "median": 2663,
+        "min": 2663,
+        "max": 2663,
         "n": 1
       },
       "bytesFetched": {
@@ -7288,9 +7558,9 @@
         "n": 1
       },
       "hitRatio": {
-        "median": 0.039375,
-        "min": 0.039375,
-        "max": 0.039375,
+        "median": 0.04,
+        "min": 0.04,
+        "max": 0.04,
         "n": 1
       },
       "prefetchBytes": {
@@ -7305,7 +7575,25 @@
         "max": 0,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "C",
@@ -7313,15 +7601,15 @@
       "session": 4,
       "reps": 1,
       "firstReadUs": {
-        "median": 2327,
-        "min": 2327,
-        "max": 2327,
+        "median": 2495,
+        "min": 2495,
+        "max": 2495,
         "n": 1
       },
       "sessionMs": {
-        "median": 295,
-        "min": 295,
-        "max": 295,
+        "median": 205,
+        "min": 205,
+        "max": 205,
         "n": 1
       },
       "bytesFetched": {
@@ -7354,7 +7642,25 @@
         "max": 426899,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "C",
@@ -7362,15 +7668,15 @@
       "session": 5,
       "reps": 1,
       "firstReadUs": {
-        "median": 2448,
-        "min": 2448,
-        "max": 2448,
+        "median": 2461,
+        "min": 2461,
+        "max": 2461,
         "n": 1
       },
       "sessionMs": {
-        "median": 216,
-        "min": 216,
-        "max": 216,
+        "median": 212,
+        "min": 212,
+        "max": 212,
         "n": 1
       },
       "bytesFetched": {
@@ -7403,7 +7709,25 @@
         "max": 440061,
         "n": 1
       },
-      "readErrors": 0
+      "readErrors": 0,
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "auto",
@@ -7411,33 +7735,33 @@
       "session": 1,
       "reps": 1,
       "firstReadUs": {
-        "median": 2607222,
-        "min": 2607222,
-        "max": 2607222,
+        "median": 2790,
+        "min": 2790,
+        "max": 2790,
         "n": 1
       },
       "sessionMs": {
-        "median": 2893,
-        "min": 2893,
-        "max": 2893,
+        "median": 183,
+        "min": 183,
+        "max": 183,
         "n": 1
       },
       "bytesFetched": {
-        "median": 33778463,
-        "min": 33778463,
-        "max": 33778463,
+        "median": 998471,
+        "min": 998471,
+        "max": 998471,
         "n": 1
       },
       "diskPeakBytes": {
-        "median": 33778463,
-        "min": 33778463,
-        "max": 33778463,
+        "median": 998471,
+        "min": 998471,
+        "max": 998471,
         "n": 1
       },
       "hitRatio": {
-        "median": 1,
-        "min": 1,
-        "max": 1,
+        "median": 0,
+        "min": 0,
+        "max": 0,
         "n": 1
       },
       "prefetchBytes": {
@@ -7453,7 +7777,25 @@
         "n": 1
       },
       "readErrors": 0,
-      "autoModes": "A"
+      "autoModes": "B",
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "auto",
@@ -7461,15 +7803,15 @@
       "session": 1,
       "reps": 1,
       "firstReadUs": {
-        "median": 3423,
-        "min": 3423,
-        "max": 3423,
+        "median": 4075,
+        "min": 4075,
+        "max": 4075,
         "n": 1
       },
       "sessionMs": {
-        "median": 2870,
-        "min": 2870,
-        "max": 2870,
+        "median": 2886,
+        "min": 2886,
+        "max": 2886,
         "n": 1
       },
       "bytesFetched": {
@@ -7503,7 +7845,25 @@
         "n": 1
       },
       "readErrors": 0,
-      "autoModes": "B"
+      "autoModes": "B",
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "auto",
@@ -7511,15 +7871,15 @@
       "session": 1,
       "reps": 1,
       "firstReadUs": {
-        "median": 1730,
-        "min": 1730,
-        "max": 1730,
+        "median": 2522,
+        "min": 2522,
+        "max": 2522,
         "n": 1
       },
       "sessionMs": {
-        "median": 468,
-        "min": 468,
-        "max": 468,
+        "median": 518,
+        "min": 518,
+        "max": 518,
         "n": 1
       },
       "bytesFetched": {
@@ -7553,7 +7913,25 @@
         "n": 1
       },
       "readErrors": 0,
-      "autoModes": "B"
+      "autoModes": "B",
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "auto",
@@ -7561,15 +7939,15 @@
       "session": 2,
       "reps": 1,
       "firstReadUs": {
-        "median": 655,
-        "min": 655,
-        "max": 655,
+        "median": 2134,
+        "min": 2134,
+        "max": 2134,
         "n": 1
       },
       "sessionMs": {
-        "median": 257,
-        "min": 257,
-        "max": 257,
+        "median": 323,
+        "min": 323,
+        "max": 323,
         "n": 1
       },
       "bytesFetched": {
@@ -7603,7 +7981,25 @@
         "n": 1
       },
       "readErrors": 0,
-      "autoModes": "B"
+      "autoModes": "B",
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "auto",
@@ -7611,15 +8007,15 @@
       "session": 3,
       "reps": 1,
       "firstReadUs": {
-        "median": 461,
-        "min": 461,
-        "max": 461,
+        "median": 669,
+        "min": 669,
+        "max": 669,
         "n": 1
       },
       "sessionMs": {
-        "median": 251,
-        "min": 251,
-        "max": 251,
+        "median": 266,
+        "min": 266,
+        "max": 266,
         "n": 1
       },
       "bytesFetched": {
@@ -7653,7 +8049,25 @@
         "n": 1
       },
       "readErrors": 0,
-      "autoModes": "B"
+      "autoModes": "B",
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "auto",
@@ -7661,15 +8075,15 @@
       "session": 4,
       "reps": 1,
       "firstReadUs": {
-        "median": 570,
-        "min": 570,
-        "max": 570,
+        "median": 546,
+        "min": 546,
+        "max": 546,
         "n": 1
       },
       "sessionMs": {
-        "median": 299,
-        "min": 299,
-        "max": 299,
+        "median": 265,
+        "min": 265,
+        "max": 265,
         "n": 1
       },
       "bytesFetched": {
@@ -7703,7 +8117,25 @@
         "n": 1
       },
       "readErrors": 0,
-      "autoModes": "B"
+      "autoModes": "B",
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     },
     {
       "variant": "auto",
@@ -7711,15 +8143,15 @@
       "session": 5,
       "reps": 1,
       "firstReadUs": {
-        "median": 646,
-        "min": 646,
-        "max": 646,
+        "median": 546,
+        "min": 546,
+        "max": 546,
         "n": 1
       },
       "sessionMs": {
-        "median": 223,
-        "min": 223,
-        "max": 223,
+        "median": 202,
+        "min": 202,
+        "max": 202,
         "n": 1
       },
       "bytesFetched": {
@@ -7753,7 +8185,25 @@
         "n": 1
       },
       "readErrors": 0,
-      "autoModes": "B"
+      "autoModes": "B",
+      "bundleBatches": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleObjects": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "bundleBytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      }
     }
   ],
   "sessions": [
@@ -7766,7 +8216,7 @@
       "metrics": {
         "sessionID": "W1-A-r1-s1",
         "workspaceID": "",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "full",
         "ops": 0,
         "reads": 36,
@@ -7774,9 +8224,9 @@
         "hitRatio": 0,
         "bytesRequested": 142945,
         "bytesFetched": 33276896,
-        "firstReadUs": 2036258,
-        "sessionMs": 2041,
-        "activeMs": 2041,
+        "firstReadUs": 2080048,
+        "sessionMs": 2085,
+        "activeMs": 2085,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -7792,10 +8242,15 @@
       "diskPeakBytes": 33276896,
       "cacheBytes": 0,
       "spoolBytes": 33276896,
-      "restoreMs": 2035,
+      "restoreMs": 2079,
       "readErrors": 0,
       "restoreBytes": 33276896,
-      "traceOps": 42
+      "traceOps": 42,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "A",
@@ -7806,7 +8261,7 @@
       "metrics": {
         "sessionID": "W1-A-r1-s1",
         "workspaceID": "",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "full",
         "ops": 0,
         "reads": 1600,
@@ -7814,9 +8269,9 @@
         "hitRatio": 0,
         "bytesRequested": 33276896,
         "bytesFetched": 33276896,
-        "firstReadUs": 1774415,
-        "sessionMs": 1927,
-        "activeMs": 1927,
+        "firstReadUs": 1982532,
+        "sessionMs": 2190,
+        "activeMs": 2190,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -7832,10 +8287,15 @@
       "diskPeakBytes": 33276896,
       "cacheBytes": 0,
       "spoolBytes": 33276896,
-      "restoreMs": 1741,
+      "restoreMs": 1952,
       "readErrors": 0,
       "restoreBytes": 33276896,
-      "traceOps": 1700
+      "traceOps": 1700,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "A",
@@ -7846,7 +8306,7 @@
       "metrics": {
         "sessionID": "W1-A-r1-s1",
         "workspaceID": "",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "full",
         "ops": 0,
         "reads": 203,
@@ -7854,9 +8314,9 @@
         "hitRatio": 0,
         "bytesRequested": 1540955,
         "bytesFetched": 33276896,
-        "firstReadUs": 1372859,
-        "sessionMs": 1396,
-        "activeMs": 1396,
+        "firstReadUs": 2183157,
+        "sessionMs": 2211,
+        "activeMs": 2211,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -7872,10 +8332,15 @@
       "diskPeakBytes": 33276896,
       "cacheBytes": 0,
       "spoolBytes": 33276896,
-      "restoreMs": 1372,
+      "restoreMs": 2182,
       "readErrors": 0,
       "restoreBytes": 33276896,
-      "traceOps": 203
+      "traceOps": 203,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "A",
@@ -7886,7 +8351,7 @@
       "metrics": {
         "sessionID": "W1-A-r1-s2",
         "workspaceID": "",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "full",
         "ops": 0,
         "reads": 203,
@@ -7894,9 +8359,9 @@
         "hitRatio": 0,
         "bytesRequested": 1556197,
         "bytesFetched": 33276896,
-        "firstReadUs": 1381505,
-        "sessionMs": 1402,
-        "activeMs": 1402,
+        "firstReadUs": 2019943,
+        "sessionMs": 2044,
+        "activeMs": 2044,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -7912,10 +8377,15 @@
       "diskPeakBytes": 33276896,
       "cacheBytes": 0,
       "spoolBytes": 33276896,
-      "restoreMs": 1381,
+      "restoreMs": 2019,
       "readErrors": 0,
       "restoreBytes": 33276896,
-      "traceOps": 203
+      "traceOps": 203,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "A",
@@ -7926,7 +8396,7 @@
       "metrics": {
         "sessionID": "W1-A-r1-s3",
         "workspaceID": "",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "full",
         "ops": 0,
         "reads": 203,
@@ -7934,9 +8404,9 @@
         "hitRatio": 0,
         "bytesRequested": 1562623,
         "bytesFetched": 33276896,
-        "firstReadUs": 1581191,
-        "sessionMs": 1599,
-        "activeMs": 1599,
+        "firstReadUs": 2037955,
+        "sessionMs": 2066,
+        "activeMs": 2066,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -7952,10 +8422,15 @@
       "diskPeakBytes": 33276896,
       "cacheBytes": 0,
       "spoolBytes": 33276896,
-      "restoreMs": 1580,
+      "restoreMs": 2037,
       "readErrors": 0,
       "restoreBytes": 33276896,
-      "traceOps": 203
+      "traceOps": 203,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "A",
@@ -7966,7 +8441,7 @@
       "metrics": {
         "sessionID": "W1-A-r1-s4",
         "workspaceID": "",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "full",
         "ops": 0,
         "reads": 203,
@@ -7974,9 +8449,9 @@
         "hitRatio": 0,
         "bytesRequested": 1547872,
         "bytesFetched": 33276896,
-        "firstReadUs": 1505987,
-        "sessionMs": 1525,
-        "activeMs": 1525,
+        "firstReadUs": 1873449,
+        "sessionMs": 1895,
+        "activeMs": 1895,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -7992,10 +8467,15 @@
       "diskPeakBytes": 33276896,
       "cacheBytes": 0,
       "spoolBytes": 33276896,
-      "restoreMs": 1505,
+      "restoreMs": 1873,
       "readErrors": 0,
       "restoreBytes": 33276896,
-      "traceOps": 203
+      "traceOps": 203,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "A",
@@ -8006,7 +8486,7 @@
       "metrics": {
         "sessionID": "W1-A-r1-s5",
         "workspaceID": "",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "full",
         "ops": 0,
         "reads": 203,
@@ -8014,9 +8494,9 @@
         "hitRatio": 0,
         "bytesRequested": 1556307,
         "bytesFetched": 33276896,
-        "firstReadUs": 1573207,
-        "sessionMs": 1592,
-        "activeMs": 1592,
+        "firstReadUs": 2069726,
+        "sessionMs": 2101,
+        "activeMs": 2101,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8032,10 +8512,15 @@
       "diskPeakBytes": 33276896,
       "cacheBytes": 0,
       "spoolBytes": 33276896,
-      "restoreMs": 1572,
+      "restoreMs": 2069,
       "readErrors": 0,
       "restoreBytes": 33276896,
-      "traceOps": 203
+      "traceOps": 203,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "B",
@@ -8045,8 +8530,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-B-r1-s1",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 78,
         "reads": 36,
@@ -8054,9 +8539,9 @@
         "hitRatio": 0,
         "bytesRequested": 142945,
         "bytesFetched": 998471,
-        "firstReadUs": 3524,
-        "sessionMs": 166,
-        "activeMs": 54,
+        "firstReadUs": 3562,
+        "sessionMs": 262,
+        "activeMs": 89,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8075,7 +8560,12 @@
       "restoreMs": 0,
       "readErrors": 0,
       "restoreBytes": 0,
-      "traceOps": 42
+      "traceOps": 42,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "B",
@@ -8085,8 +8575,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-B-r1-s1",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 3300,
         "reads": 1600,
@@ -8094,9 +8584,9 @@
         "hitRatio": 0,
         "bytesRequested": 33276896,
         "bytesFetched": 33778463,
-        "firstReadUs": 5401,
-        "sessionMs": 2563,
-        "activeMs": 2354,
+        "firstReadUs": 3056,
+        "sessionMs": 3023,
+        "activeMs": 2799,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8115,7 +8605,12 @@
       "restoreMs": 0,
       "readErrors": 0,
       "restoreBytes": 0,
-      "traceOps": 1700
+      "traceOps": 1700,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "B",
@@ -8125,8 +8620,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-B-r1-s1",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 406,
         "reads": 203,
@@ -8134,9 +8629,9 @@
         "hitRatio": 0,
         "bytesRequested": 1540955,
         "bytesFetched": 4675042,
-        "firstReadUs": 2230,
-        "sessionMs": 447,
-        "activeMs": 296,
+        "firstReadUs": 2834,
+        "sessionMs": 537,
+        "activeMs": 388,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8155,7 +8650,12 @@
       "restoreMs": 0,
       "readErrors": 0,
       "restoreBytes": 0,
-      "traceOps": 203
+      "traceOps": 203,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "B",
@@ -8165,8 +8665,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-B-r1-s2",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 405,
         "reads": 203,
@@ -8174,9 +8674,9 @@
         "hitRatio": 0.6748768472906403,
         "bytesRequested": 1556197,
         "bytesFetched": 1397779,
-        "firstReadUs": 439,
-        "sessionMs": 222,
-        "activeMs": 123,
+        "firstReadUs": 1189,
+        "sessionMs": 299,
+        "activeMs": 185,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8195,7 +8695,12 @@
       "restoreMs": 0,
       "readErrors": 0,
       "restoreBytes": 0,
-      "traceOps": 203
+      "traceOps": 203,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "B",
@@ -8205,8 +8710,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-B-r1-s3",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 405,
         "reads": 203,
@@ -8214,9 +8719,9 @@
         "hitRatio": 0.7881773399014779,
         "bytesRequested": 1562623,
         "bytesFetched": 858219,
-        "firstReadUs": 570,
-        "sessionMs": 213,
-        "activeMs": 86,
+        "firstReadUs": 535,
+        "sessionMs": 290,
+        "activeMs": 106,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8235,7 +8740,12 @@
       "restoreMs": 0,
       "readErrors": 0,
       "restoreBytes": 0,
-      "traceOps": 203
+      "traceOps": 203,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "B",
@@ -8245,8 +8755,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-B-r1-s4",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 406,
         "reads": 203,
@@ -8254,9 +8764,9 @@
         "hitRatio": 0.8472906403940886,
         "bytesRequested": 1547872,
         "bytesFetched": 597833,
-        "firstReadUs": 749,
-        "sessionMs": 175,
-        "activeMs": 73,
+        "firstReadUs": 502,
+        "sessionMs": 306,
+        "activeMs": 111,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8275,7 +8785,12 @@
       "restoreMs": 0,
       "readErrors": 0,
       "restoreBytes": 0,
-      "traceOps": 203
+      "traceOps": 203,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "B",
@@ -8285,8 +8800,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-B-r1-s5",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 406,
         "reads": 203,
@@ -8294,9 +8809,9 @@
         "hitRatio": 0.9310344827586207,
         "bytesRequested": 1556307,
         "bytesFetched": 293659,
-        "firstReadUs": 424,
-        "sessionMs": 176,
-        "activeMs": 64,
+        "firstReadUs": 1025,
+        "sessionMs": 404,
+        "activeMs": 216,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8315,7 +8830,12 @@
       "restoreMs": 0,
       "readErrors": 0,
       "restoreBytes": 0,
-      "traceOps": 203
+      "traceOps": 203,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "C",
@@ -8325,18 +8845,18 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-C-r1-s1",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "auto",
         "ops": 78,
         "reads": 36,
-        "hits": 27,
-        "hitRatio": 0.75,
+        "hits": 25,
+        "hitRatio": 0.6944444444444444,
         "bytesRequested": 142945,
         "bytesFetched": 998471,
-        "firstReadUs": 2862,
-        "sessionMs": 168,
-        "activeMs": 28,
+        "firstReadUs": 2768,
+        "sessionMs": 193,
+        "activeMs": 27,
         "recordsDropped": 0,
         "modelSessions": 3,
         "modelCorrupt": false,
@@ -8355,7 +8875,12 @@
       "restoreMs": 0,
       "readErrors": 0,
       "restoreBytes": 0,
-      "traceOps": 42
+      "traceOps": 42,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "C",
@@ -8365,18 +8890,18 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-C-r1-s1",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "auto",
         "ops": 3300,
         "reads": 1600,
-        "hits": 63,
-        "hitRatio": 0.039375,
+        "hits": 64,
+        "hitRatio": 0.04,
         "bytesRequested": 33276896,
         "bytesFetched": 33778463,
-        "firstReadUs": 4826,
-        "sessionMs": 3045,
-        "activeMs": 2700,
+        "firstReadUs": 5083,
+        "sessionMs": 2663,
+        "activeMs": 2396,
         "recordsDropped": 0,
         "modelSessions": 3,
         "modelCorrupt": false,
@@ -8395,7 +8920,12 @@
       "restoreMs": 0,
       "readErrors": 0,
       "restoreBytes": 0,
-      "traceOps": 1700
+      "traceOps": 1700,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "C",
@@ -8405,8 +8935,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-C-r1-s4",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "auto",
         "ops": 406,
         "reads": 203,
@@ -8414,9 +8944,9 @@
         "hitRatio": 0.8472906403940886,
         "bytesRequested": 1547872,
         "bytesFetched": 597833,
-        "firstReadUs": 2327,
-        "sessionMs": 295,
-        "activeMs": 106,
+        "firstReadUs": 2495,
+        "sessionMs": 205,
+        "activeMs": 81,
         "recordsDropped": 0,
         "modelSessions": 4,
         "modelCorrupt": false,
@@ -8435,7 +8965,12 @@
       "restoreMs": 0,
       "readErrors": 0,
       "restoreBytes": 0,
-      "traceOps": 203
+      "traceOps": 203,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "C",
@@ -8445,8 +8980,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-C-r1-s5",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "auto",
         "ops": 406,
         "reads": 203,
@@ -8454,9 +8989,9 @@
         "hitRatio": 0.9310344827586207,
         "bytesRequested": 1556307,
         "bytesFetched": 293659,
-        "firstReadUs": 2448,
-        "sessionMs": 216,
-        "activeMs": 76,
+        "firstReadUs": 2461,
+        "sessionMs": 212,
+        "activeMs": 88,
         "recordsDropped": 0,
         "modelSessions": 5,
         "modelCorrupt": false,
@@ -8475,7 +9010,12 @@
       "restoreMs": 0,
       "readErrors": 0,
       "restoreBytes": 0,
-      "traceOps": 203
+      "traceOps": 203,
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
+      }
     },
     {
       "variant": "auto",
@@ -8485,18 +9025,18 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-auto-r1-s1",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 78,
         "reads": 36,
-        "hits": 36,
-        "hitRatio": 1,
+        "hits": 0,
+        "hitRatio": 0,
         "bytesRequested": 142945,
-        "bytesFetched": 33778463,
-        "firstReadUs": 2607222,
-        "sessionMs": 2893,
-        "activeMs": 1,
+        "bytesFetched": 998471,
+        "firstReadUs": 2790,
+        "sessionMs": 183,
+        "activeMs": 62,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8507,10 +9047,10 @@
         "prefetchWasted": 0,
         "prefetchFailed": 0,
         "prefetchDropped": 0,
-        "diskPeakBytes": 33778463
+        "diskPeakBytes": 998471
       },
-      "diskPeakBytes": 33778463,
-      "cacheBytes": 33778463,
+      "diskPeakBytes": 998471,
+      "cacheBytes": 998471,
       "spoolBytes": 0,
       "restoreMs": 0,
       "readErrors": 0,
@@ -8518,10 +9058,10 @@
       "traceOps": 42,
       "auto": {
         "decision": {
-          "mode": "A",
-          "reason": "read ratio unknown",
-          "target": "A",
-          "targetReason": "read ratio unknown",
+          "mode": "B",
+          "reason": "read ratio unknown; start on demand",
+          "target": "B",
+          "targetReason": "read ratio unknown; start on demand",
           "stats": {
             "bytes": 33276896,
             "files": 1600,
@@ -8529,19 +9069,26 @@
           },
           "ratio": 0,
           "ratioKnown": false,
+          "warmShare": 0,
+          "warmKnown": false,
           "forced": true,
           "streak": 0,
           "residence": 1
         },
         "sessionRatio": 0.004295623005222603,
         "warm": {
-          "attempted": true,
-          "files": 1600,
-          "bytes": 33276896,
-          "ms": 2606,
-          "complete": true,
+          "attempted": false,
+          "files": 0,
+          "bytes": 0,
+          "ms": 0,
+          "complete": false,
           "budgetHit": false
         }
+      },
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
       }
     },
     {
@@ -8552,8 +9099,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-auto-r1-s1",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 3300,
         "reads": 1600,
@@ -8561,9 +9108,9 @@
         "hitRatio": 0,
         "bytesRequested": 33276896,
         "bytesFetched": 33778463,
-        "firstReadUs": 3423,
-        "sessionMs": 2870,
-        "activeMs": 2634,
+        "firstReadUs": 4075,
+        "sessionMs": 2886,
+        "activeMs": 2600,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8596,6 +9143,8 @@
           },
           "ratio": 0.004295623005222603,
           "ratioKnown": true,
+          "warmShare": 0,
+          "warmKnown": false,
           "forced": true,
           "streak": 0,
           "residence": 1
@@ -8609,6 +9158,11 @@
           "complete": false,
           "budgetHit": false
         }
+      },
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
       }
     },
     {
@@ -8619,8 +9173,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-auto-r1-s1",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 406,
         "reads": 203,
@@ -8628,9 +9182,9 @@
         "hitRatio": 0,
         "bytesRequested": 1540955,
         "bytesFetched": 4675042,
-        "firstReadUs": 1730,
-        "sessionMs": 468,
-        "activeMs": 302,
+        "firstReadUs": 2522,
+        "sessionMs": 518,
+        "activeMs": 348,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8663,6 +9217,8 @@
           },
           "ratio": 0.29593068296986624,
           "ratioKnown": true,
+          "warmShare": 0,
+          "warmKnown": false,
           "forced": true,
           "streak": 0,
           "residence": 1
@@ -8676,6 +9232,11 @@
           "complete": false,
           "budgetHit": false
         }
+      },
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
       }
     },
     {
@@ -8686,8 +9247,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-auto-r1-s2",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 405,
         "reads": 203,
@@ -8695,9 +9256,9 @@
         "hitRatio": 0.6748768472906403,
         "bytesRequested": 1556197,
         "bytesFetched": 1397779,
-        "firstReadUs": 655,
-        "sessionMs": 257,
-        "activeMs": 123,
+        "firstReadUs": 2134,
+        "sessionMs": 323,
+        "activeMs": 182,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8730,6 +9291,8 @@
           },
           "ratio": 0.22281761461273855,
           "ratioKnown": true,
+          "warmShare": 0.14048912494723065,
+          "warmKnown": true,
           "forced": false,
           "streak": 0,
           "residence": 2
@@ -8743,6 +9306,11 @@
           "complete": false,
           "budgetHit": false
         }
+      },
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
       }
     },
     {
@@ -8753,8 +9321,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-auto-r1-s3",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 405,
         "reads": 203,
@@ -8762,9 +9330,9 @@
         "hitRatio": 0.7881773399014779,
         "bytesRequested": 1562623,
         "bytesFetched": 858219,
-        "firstReadUs": 461,
-        "sessionMs": 251,
-        "activeMs": 119,
+        "firstReadUs": 669,
+        "sessionMs": 266,
+        "activeMs": 124,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8797,6 +9365,8 @@
           },
           "ratio": 0.1712530236786436,
           "ratioKnown": true,
+          "warmShare": 0.18249361358703647,
+          "warmKnown": true,
           "forced": false,
           "streak": 0,
           "residence": 3
@@ -8810,6 +9380,11 @@
           "complete": false,
           "budgetHit": false
         }
+      },
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
       }
     },
     {
@@ -8820,8 +9395,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-auto-r1-s4",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 406,
         "reads": 203,
@@ -8829,9 +9404,9 @@
         "hitRatio": 0.8472906403940886,
         "bytesRequested": 1547872,
         "bytesFetched": 597833,
-        "firstReadUs": 570,
-        "sessionMs": 299,
-        "activeMs": 135,
+        "firstReadUs": 546,
+        "sessionMs": 265,
+        "activeMs": 105,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8864,6 +9439,8 @@
           },
           "ratio": 0.13484791147714575,
           "ratioKnown": true,
+          "warmShare": 0.20828384955135237,
+          "warmKnown": true,
           "forced": false,
           "streak": 0,
           "residence": 4
@@ -8877,6 +9454,11 @@
           "complete": false,
           "budgetHit": false
         }
+      },
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
       }
     },
     {
@@ -8887,8 +9469,8 @@
       "rep": 1,
       "metrics": {
         "sessionID": "W1-auto-r1-s5",
-        "workspaceID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
-        "snapshotID": "442b2747123786c82e892a2e3da39f68d5c2db7605a9542ead0a95baed7d4089",
+        "workspaceID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
+        "snapshotID": "45b8965e5ab84083506798fc2ab44d31ac232cd7216a48aaeedf297368cab386",
         "mode": "off",
         "ops": 406,
         "reads": 203,
@@ -8896,9 +9478,9 @@
         "hitRatio": 0.9310344827586207,
         "bytesRequested": 1556307,
         "bytesFetched": 293659,
-        "firstReadUs": 646,
-        "sessionMs": 223,
-        "activeMs": 95,
+        "firstReadUs": 546,
+        "sessionMs": 202,
+        "activeMs": 75,
         "recordsDropped": 0,
         "modelSessions": 0,
         "modelCorrupt": false,
@@ -8931,6 +9513,8 @@
           },
           "ratio": 0.10897577590918224,
           "ratioKnown": true,
+          "warmShare": 0.2262492571422527,
+          "warmKnown": true,
           "forced": false,
           "streak": 0,
           "residence": 5
@@ -8944,6 +9528,11 @@
           "complete": false,
           "budgetHit": false
         }
+      },
+      "bundle": {
+        "batches": 0,
+        "objects": 0,
+        "bytes": 0
       }
     }
   ]

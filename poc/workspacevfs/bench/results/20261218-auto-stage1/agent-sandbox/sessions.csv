@@ -1,26 +1,26 @@
-variant,workload,trace,session,rep,firstReadUs,sessionMs,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors,autoMode,autoReason,autoTarget,autoRatio,autoKnown,warmAttempted,warmFiles,warmBytes,warmMs,warmComplete,warmFallback
-A,agent-sandbox,T1,1,1,3181595,3190,113754,20715934,20715951,0.0000,0,0,0,0,3180,0,,,,0.0000,false,false,0,0,0,false,
-A,agent-sandbox,T2,1,1,3274711,3437,20715934,20715934,20715951,0.0000,0,0,0,0,3165,0,,,,0.0000,false,false,0,0,0,false,
-A,agent-sandbox,T3,1,1,2288716,2311,788380,20715934,20715951,0.0000,0,0,0,0,2287,0,,,,0.0000,false,false,0,0,0,false,
-A,agent-sandbox,T3,2,1,2697149,2718,825566,20715934,20715951,0.0000,0,0,0,0,2696,0,,,,0.0000,false,false,0,0,0,false,
-A,agent-sandbox,T3,3,1,2366634,2400,815408,20715934,20715951,0.0000,0,0,0,0,2365,0,,,,0.0000,false,false,0,0,0,false,
-A,agent-sandbox,T3,4,1,2804876,2836,795432,20715934,20715951,0.0000,0,0,0,0,2804,0,,,,0.0000,false,false,0,0,0,false,
-A,agent-sandbox,T3,5,1,3307348,3339,783841,20715934,20715951,0.0000,0,0,0,0,3306,0,,,,0.0000,false,false,0,0,0,false,
-B,agent-sandbox,T1,1,1,2388,642,113754,907059,907059,0.0000,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-B,agent-sandbox,T2,1,1,4052,4383,20715934,20552013,20552013,0.0666,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-B,agent-sandbox,T3,1,1,2934,975,788380,3588752,3588752,0.0099,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-B,agent-sandbox,T3,2,1,632,406,825566,948976,4537728,0.6749,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-B,agent-sandbox,T3,3,1,1718,388,815408,481825,5019553,0.7833,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-B,agent-sandbox,T3,4,1,2466,402,795432,122618,5142171,0.8818,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-B,agent-sandbox,T3,5,1,2694,413,783841,156142,5298313,0.8621,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-C,agent-sandbox,T1,1,1,2991,612,113754,907059,907059,0.6957,434452,0,0,3,0,0,,,,0.0000,false,false,0,0,0,false,
-C,agent-sandbox,T2,1,1,8115,3982,20715934,20552013,20552013,0.0960,498553,0,0,3,0,0,,,,0.0000,false,false,0,0,0,false,
-C,agent-sandbox,T3,4,1,2777,348,795432,122618,5142171,0.8818,1750805,163423,0,4,0,0,,,,0.0000,false,false,0,0,0,false,
-C,agent-sandbox,T3,5,1,3347,349,783841,156142,5298313,0.8621,592156,189766,0,5,0,0,,,,0.0000,false,false,0,0,0,false,
-auto,agent-sandbox,T1,1,1,3322302,4049,113754,20552059,20552059,1.0000,0,0,0,0,0,0,A,read ratio unknown,A,0.0000,false,true,2086,20715934,3321,true,
-auto,agent-sandbox,T2,1,1,5142,3892,20715934,20552013,20552013,0.0666,0,0,0,0,0,0,B,read ratio 0.01 <= 0.35,B,0.0055,true,false,0,0,0,false,
-auto,agent-sandbox,T3,1,1,2474,787,788380,3588752,3588752,0.0099,0,0,0,0,0,0,B,read ratio 0.30 <= 0.35,B,0.2968,true,false,0,0,0,false,
-auto,agent-sandbox,T3,2,1,1222,333,825566,948976,4537728,0.6749,0,0,0,0,0,0,B,read ratio 0.22 <= 0.35,B,0.2210,true,false,0,0,0,false,
-auto,agent-sandbox,T3,3,1,450,308,815408,481825,5019553,0.7833,0,0,0,0,0,0,B,read ratio 0.17 <= 0.35,B,0.1679,true,false,0,0,0,false,
-auto,agent-sandbox,T3,4,1,901,268,795432,122618,5142171,0.8818,0,0,0,0,0,0,B,read ratio 0.13 <= 0.35,B,0.1303,true,false,0,0,0,false,
-auto,agent-sandbox,T3,5,1,544,280,783841,156142,5298313,0.8621,0,0,0,0,0,0,B,read ratio 0.10 <= 0.35,B,0.1034,true,false,0,0,0,false,
+variant,workload,trace,session,rep,firstReadUs,sessionMs,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors,autoMode,autoReason,autoTarget,autoRatio,autoKnown,warmAttempted,warmFiles,warmBytes,warmMs,warmComplete,warmFallback,bundleBatches,bundleObjects,bundleBytes
+A,agent-sandbox,T1,1,1,2742342,2749,113754,20715934,20715951,0.0000,0,0,0,0,2741,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+A,agent-sandbox,T2,1,1,3204064,3395,20715934,20715934,20715951,0.0000,0,0,0,0,3109,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+A,agent-sandbox,T3,1,1,3077815,3105,788380,20715934,20715951,0.0000,0,0,0,0,3077,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+A,agent-sandbox,T3,2,1,3059085,3086,825566,20715934,20715951,0.0000,0,0,0,0,3058,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+A,agent-sandbox,T3,3,1,3228668,3264,815408,20715934,20715951,0.0000,0,0,0,0,3227,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+A,agent-sandbox,T3,4,1,3077299,3128,795432,20715934,20715951,0.0000,0,0,0,0,3076,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+A,agent-sandbox,T3,5,1,3305265,3339,783841,20715934,20715951,0.0000,0,0,0,0,3304,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,agent-sandbox,T1,1,1,2421,622,113754,907059,907059,0.0000,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,agent-sandbox,T2,1,1,8954,3815,20715934,20552013,20552013,0.0666,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,agent-sandbox,T3,1,1,1816,711,788380,3588752,3588752,0.0099,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,agent-sandbox,T3,2,1,636,320,825566,948976,4537728,0.6749,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,agent-sandbox,T3,3,1,1238,363,815408,481825,5019553,0.7833,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,agent-sandbox,T3,4,1,637,312,795432,122618,5142171,0.8818,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,agent-sandbox,T3,5,1,1210,274,783841,156142,5298313,0.8621,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+C,agent-sandbox,T1,1,1,2690,611,113754,907059,907059,0.6739,434452,0,0,3,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+C,agent-sandbox,T2,1,1,9551,4072,20715934,20552013,20552013,0.0964,520320,0,0,3,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+C,agent-sandbox,T3,4,1,2762,310,795432,122618,5142171,0.8818,1750805,163423,0,4,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+C,agent-sandbox,T3,5,1,2949,401,783841,156142,5298313,0.8621,592156,189766,0,5,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+auto,agent-sandbox,T1,1,1,2049,654,113754,907059,907059,0.0000,0,0,0,0,0,0,B,read ratio unknown; start on demand,B,0.0000,false,false,0,0,0,false,,0,0,0
+auto,agent-sandbox,T2,1,1,4136,4267,20715934,20552013,20552013,0.0666,0,0,0,0,0,0,B,read ratio 0.01 <= 0.35,B,0.0055,true,false,0,0,0,false,,0,0,0
+auto,agent-sandbox,T3,1,1,2790,886,788380,3588752,3588752,0.0099,0,0,0,0,0,0,B,read ratio 0.30 <= 0.35,B,0.2968,true,false,0,0,0,false,,0,0,0
+auto,agent-sandbox,T3,2,1,580,373,825566,948976,4537728,0.6749,0,0,0,0,0,0,B,read ratio 0.22 <= 0.35,B,0.2210,true,false,0,0,0,false,,0,0,0
+auto,agent-sandbox,T3,3,1,904,396,815408,481825,5019553,0.7833,0,0,0,0,0,0,B,read ratio 0.17 <= 0.35,B,0.1679,true,false,0,0,0,false,,0,0,0
+auto,agent-sandbox,T3,4,1,659,332,795432,122618,5142171,0.8818,0,0,0,0,0,0,B,read ratio 0.13 <= 0.35,B,0.1303,true,false,0,0,0,false,,0,0,0
+auto,agent-sandbox,T3,5,1,2868,355,783841,156142,5298313,0.8621,0,0,0,0,0,0,B,read ratio 0.10 <= 0.35,B,0.1034,true,false,0,0,0,false,,0,0,0

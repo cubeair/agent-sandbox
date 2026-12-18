@@ -115,6 +115,52 @@ func TestBundleFetchesMetadataOnly(t *testing.T) {
 	}
 }
 
+// TestPrefetchIsIdempotent checks that a second warm does not read or verify
+// chunks the cache already holds. L1 is disabled for the test so the second
+// call would otherwise hit L2 and count an L2Hit for every chunk.
+func TestPrefetchIsIdempotent(t *testing.T) {
+	f := newFixture(t)
+	f.write("a/big.txt", strings.Repeat("x", 200<<10))
+	f.build()
+
+	cache, err := store.OpenCache(store.CacheOptions{
+		Source:         f.objects,
+		MemoryBytes:    1,
+		DiskDir:        t.TempDir(),
+		DiskBytes:      64 << 20,
+		VerifyDiskRead: true,
+	})
+	if err != nil {
+		t.Fatalf("OpenCache: %v", err)
+	}
+	defer cache.Close()
+	volume, err := Open(context.Background(), Options{
+		Snapshots: f.snaps,
+		Objects:   cache,
+		Writes:    f.objects,
+		ID:        f.id,
+	})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer volume.Close()
+
+	if err := volume.Prefetch(context.Background(), "a/big.txt"); err != nil {
+		t.Fatalf("first Prefetch: %v", err)
+	}
+	first := cache.Stats()
+	if first.Misses == 0 {
+		t.Fatalf("the first prefetch read nothing: %+v", first)
+	}
+	if err := volume.Prefetch(context.Background(), "a/big.txt"); err != nil {
+		t.Fatalf("second Prefetch: %v", err)
+	}
+	second := cache.Stats()
+	if second.L2Hits != first.L2Hits || second.Misses != first.Misses || second.FetchedObjects != first.FetchedObjects {
+		t.Fatalf("the second prefetch touched the cache again: before %+v, after %+v", first, second)
+	}
+}
+
 // compareTrees checks that two volumes expose the same names and metadata.
 func compareTrees(t *testing.T, left, right *FS, dir string) {
 	t.Helper()

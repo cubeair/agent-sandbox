@@ -1,26 +1,26 @@
-variant,workload,trace,session,rep,firstReadUs,sessionMs,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors,autoMode,autoReason,autoTarget,autoRatio,autoKnown,warmAttempted,warmFiles,warmBytes,warmMs,warmComplete,warmFallback
-A,client_golang,T1,1,1,277983,278,11548,2922712,2922712,0.0000,0,0,0,0,277,0,,,,0.0000,false,false,0,0,0,false,
-A,client_golang,T2,1,1,288778,311,2922712,2922712,2922712,0.0000,0,0,0,0,281,0,,,,0.0000,false,false,0,0,0,false,
-A,client_golang,T3,1,1,291041,310,854219,2922712,2922712,0.0000,0,0,0,0,290,0,,,,0.0000,false,false,0,0,0,false,
-A,client_golang,T3,2,1,267840,285,849478,2922712,2922712,0.0000,0,0,0,0,267,0,,,,0.0000,false,false,0,0,0,false,
-A,client_golang,T3,3,1,282453,298,852526,2922712,2922712,0.0000,0,0,0,0,282,0,,,,0.0000,false,false,0,0,0,false,
-A,client_golang,T3,4,1,262138,278,863521,2922712,2922712,0.0000,0,0,0,0,261,0,,,,0.0000,false,false,0,0,0,false,
-A,client_golang,T3,5,1,248475,263,858682,2922712,2922712,0.0000,0,0,0,0,248,0,,,,0.0000,false,false,0,0,0,false,
-B,client_golang,T1,1,1,2839,82,11548,59997,59997,0.0000,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-B,client_golang,T2,1,1,3694,501,2922712,2998527,2998527,0.0720,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-B,client_golang,T3,1,1,3610,518,854219,2778155,2778155,0.0148,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-B,client_golang,T3,2,1,773,185,849478,207260,2985415,0.9113,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-B,client_golang,T3,3,1,365,171,852526,0,2985415,1.0000,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-B,client_golang,T3,4,1,580,197,863521,13112,2998527,0.9951,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-B,client_golang,T3,5,1,865,176,858682,0,2998527,1.0000,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,
-C,client_golang,T1,1,1,3128,101,11548,59997,59997,0.8889,11548,0,0,3,0,0,,,,0.0000,false,false,0,0,0,false,
-C,client_golang,T2,1,1,3833,461,2922712,2998527,2998527,0.2839,292208,0,0,3,0,0,,,,0.0000,false,false,0,0,0,false,
-C,client_golang,T3,4,1,1857,189,863521,13112,2998527,0.9951,292250,8811,0,4,0,0,,,,0.0000,false,false,0,0,0,false,
-C,client_golang,T3,5,1,1547,200,858682,0,2998527,1.0000,292247,8890,0,5,0,0,,,,0.0000,false,false,0,0,0,false,
-auto,client_golang,T1,1,1,414324,540,11548,2998527,2998527,1.0000,0,0,0,0,0,0,A,manifest 2922712 bytes <= 4194304,A,0.0000,false,true,219,2922712,413,true,
-auto,client_golang,T2,1,1,343161,438,2922712,2998527,2998527,1.0000,0,0,0,0,0,0,A,manifest 2922712 bytes <= 4194304,A,0.0040,true,true,219,2922712,342,true,
-auto,client_golang,T3,1,1,387625,482,854219,2998527,2998527,1.0000,0,0,0,0,0,0,A,manifest 2922712 bytes <= 4194304,A,0.2957,true,true,219,2922712,386,true,
-auto,client_golang,T3,2,1,70176,160,849478,0,2998527,1.0000,0,0,0,0,0,0,A,manifest 2922712 bytes <= 4194304,A,0.2947,true,true,219,2922712,69,true,
-auto,client_golang,T3,3,1,46844,150,852526,0,2998527,1.0000,0,0,0,0,0,0,A,manifest 2922712 bytes <= 4194304,A,0.2935,true,true,219,2922712,46,true,
-auto,client_golang,T3,4,1,47683,133,863521,0,2998527,1.0000,0,0,0,0,0,0,A,manifest 2922712 bytes <= 4194304,A,0.2930,true,true,219,2922712,47,true,
-auto,client_golang,T3,5,1,59690,177,858682,0,2998527,1.0000,0,0,0,0,0,0,A,manifest 2922712 bytes <= 4194304,A,0.2937,true,true,219,2922712,59,true,
+variant,workload,trace,session,rep,firstReadUs,sessionMs,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors,autoMode,autoReason,autoTarget,autoRatio,autoKnown,warmAttempted,warmFiles,warmBytes,warmMs,warmComplete,warmFallback,bundleBatches,bundleObjects,bundleBytes
+A,client_golang,T1,1,1,300435,301,11548,2922712,2922712,0.0000,0,0,0,0,299,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+A,client_golang,T2,1,1,334604,358,2922712,2922712,2922712,0.0000,0,0,0,0,326,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+A,client_golang,T3,1,1,326564,345,854219,2922712,2922712,0.0000,0,0,0,0,326,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+A,client_golang,T3,2,1,298771,322,849478,2922712,2922712,0.0000,0,0,0,0,298,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+A,client_golang,T3,3,1,302035,318,852526,2922712,2922712,0.0000,0,0,0,0,301,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+A,client_golang,T3,4,1,244999,260,863521,2922712,2922712,0.0000,0,0,0,0,244,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+A,client_golang,T3,5,1,252990,270,858682,2922712,2922712,0.0000,0,0,0,0,252,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,client_golang,T1,1,1,2775,76,11548,59997,59997,0.0000,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,client_golang,T2,1,1,3231,447,2922712,2998527,2998527,0.0720,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,client_golang,T3,1,1,2312,432,854219,2778155,2778155,0.0148,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,client_golang,T3,2,1,950,209,849478,207260,2985415,0.9113,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,client_golang,T3,3,1,533,146,852526,0,2985415,1.0000,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,client_golang,T3,4,1,380,161,863521,13112,2998527,0.9951,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+B,client_golang,T3,5,1,835,193,858682,0,2998527,1.0000,0,0,0,0,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+C,client_golang,T1,1,1,2537,93,11548,59997,59997,0.8889,11548,0,0,3,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+C,client_golang,T2,1,1,3859,554,2922712,2998527,2998527,0.2839,292208,0,0,3,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+C,client_golang,T3,4,1,3266,231,863521,13112,2998527,0.9951,292250,8811,0,4,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+C,client_golang,T3,5,1,2732,221,858682,0,2998527,1.0000,292247,8890,0,5,0,0,,,,0.0000,false,false,0,0,0,false,,0,0,0
+auto,client_golang,T1,1,1,3198,125,11548,59997,59997,0.0000,0,0,0,0,0,0,B,read ratio unknown; start on demand,B,0.0000,false,false,0,0,0,false,,0,0,0
+auto,client_golang,T2,1,1,406266,580,2922712,2998527,2998527,1.0000,0,0,0,0,0,0,A,manifest 2922712 bytes <= 4194304,A,0.0040,true,true,219,2922712,405,true,,0,0,0
+auto,client_golang,T3,1,1,390173,523,854219,2998527,2998527,1.0000,0,0,0,0,0,0,A,manifest 2922712 bytes <= 4194304,A,0.2957,true,true,219,2922712,388,true,,0,0,0
+auto,client_golang,T3,2,1,582,231,849478,0,2998527,1.0000,0,0,0,0,0,0,B,warm share 1.00 >= 0.80,B,0.2947,true,false,0,0,0,false,,0,0,0
+auto,client_golang,T3,3,1,503,178,852526,0,2998527,1.0000,0,0,0,0,0,0,B,warm share 1.00 >= 0.80,B,0.2935,true,false,0,0,0,false,,0,0,0
+auto,client_golang,T3,4,1,1418,278,863521,0,2998527,1.0000,0,0,0,0,0,0,B,warm share 1.00 >= 0.80,B,0.2930,true,false,0,0,0,false,,0,0,0
+auto,client_golang,T3,5,1,1049,182,858682,0,2998527,1.0000,0,0,0,0,0,0,B,warm share 1.00 >= 0.80,B,0.2937,true,false,0,0,0,false,,0,0,0
