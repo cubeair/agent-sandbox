@@ -224,7 +224,7 @@ func RunSession(ctx context.Context, opts RunOptions) (SessionResult, error) {
 func runFull(ctx context.Context, opts RunOptions, ops []Op, result SessionResult) (SessionResult, error) {
 	start := time.Now()
 	result.IsolationOK = true
-	result.IsolationNote = "full restore: no cache or spool is read"
+	result.IsolationNote = "full restore: reads the snapshot source; the arm's VFS cache and spool are unused"
 	target := filepath.Join(opts.WorkDir, "restore")
 	if err := os.RemoveAll(target); err != nil {
 		return result, fmt.Errorf("clear restore target: %w", err)

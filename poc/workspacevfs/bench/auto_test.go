@@ -510,6 +510,38 @@ func TestAutoShortCircuitSkipsTheModel(t *testing.T) {
 	}
 }
 
+func TestAutoShortCircuitHandsOffToTheModel(t *testing.T) {
+	medium := ManifestStats{Bytes: 8 * mib, Files: 5000, Dirs: 100}
+	cases := []struct {
+		name    string
+		stats   ManifestStats
+		chooser *AutoChooser
+	}{
+		{"above the ceiling", ManifestStats{Bytes: 65 * mib, Files: 100, Dirs: 4}, chooserWith(0.5)},
+		{"tiny manifest", ManifestStats{Bytes: 2 * mib, Files: 100, Dirs: 4}, chooserWith(0.5)},
+		{"first session", medium, NewAutoChooser()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, short := shortCircuit(tc.stats, tc.chooser); !short {
+				t.Fatal("the first session did not short circuit")
+			}
+			// The short-circuited session still feeds the model.
+			tc.chooser.Observe(0.5)
+			if decision, short := shortCircuit(medium, tc.chooser); short {
+				t.Fatalf("a medium manifest was short-circuited: %+v", decision)
+			}
+			decision := tc.chooser.Choose(AutoInput{Stats: medium, SnapshotID: "snap", CacheID: "cache"})
+			if decision.Mode == "" || decision.Reason == "" || decision.ShortCircuit {
+				t.Fatalf("Choose returned no model decision: %+v", decision)
+			}
+			if decision.Stats != medium {
+				t.Fatalf("decision lost its inputs: %+v", decision.Stats)
+			}
+		})
+	}
+}
+
 func TestAutoFirstSessionRunsOnDemandWithoutRestore(t *testing.T) {
 	spec := sparseSpec()
 	info, local, build := buildTestSnapshot(t, spec)
@@ -608,13 +640,19 @@ func TestPrewarmDensityGate(t *testing.T) {
 	if allowed, _ := AllowPrewarm(ManifestStats{Bytes: mib, Files: 1}); allowed {
 		t.Fatal("a 1 MiB manifest allowed a prewarm")
 	}
+}
 
-	// 101*8-119 = 689 at 8 MiB.
+func TestPrewarmDensityGateAtEightMiB(t *testing.T) {
+	// 101*8-119 = 689 at 8 MiB: 688 files pass and 689 do not.
 	if allowed, reason := AllowPrewarm(ManifestStats{Bytes: 8 * mib, Files: 688}); !allowed {
 		t.Fatalf("688 files at 8 MiB refused: %s", reason)
 	}
-	if allowed, _ := AllowPrewarm(ManifestStats{Bytes: 8 * mib, Files: 689}); allowed {
+	allowed, reason := AllowPrewarm(ManifestStats{Bytes: 8 * mib, Files: 689})
+	if allowed {
 		t.Fatal("689 files at 8 MiB allowed, want a refusal")
+	}
+	if !strings.Contains(reason, "density") {
+		t.Fatalf("reason = %q, want it to name the density", reason)
 	}
 }
 
