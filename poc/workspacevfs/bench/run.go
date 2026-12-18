@@ -110,6 +110,7 @@ type SessionResult struct {
 	RestoreBytes  int64          `json:"restoreBytes"`
 	TraceOps      int            `json:"traceOps"`
 	DirLoads      int64          `json:"dirLoads"`
+	StartMs       int64          `json:"startMs"`
 
 	// Isolation records what the arm looked like before the session ran. A
 	// group whose first session starts with a non-empty cache or spool, or with
@@ -331,10 +332,12 @@ func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult
 	if policyCfg.CacheMaxBytes <= 0 {
 		policyCfg.CacheMaxBytes = opts.CacheBytes
 	}
+	started := time.Now()
 	session, err := access.Start(ctx, policyCfg, access.VFSCore{FS: volume})
 	if err != nil {
 		return result, err
 	}
+	result.StartMs = time.Since(started).Milliseconds()
 	slot.set(session)
 
 	var readErrors atomic.Int64

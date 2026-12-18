@@ -87,6 +87,25 @@ type Lister interface {
 	List(ctx context.Context, dir string) ([]ListEntry, error)
 }
 
+// BatchCore is an optional extension of Core for metadata work that touches
+// hundreds of paths at once. Without it the policy falls back to a per-path
+// Lookup and SetRetention, which is correct but costs one resolve per file.
+type BatchCore interface {
+	// LookupBatch reports size, hash, and existence, aligned with paths.
+	LookupBatch(paths []string) (sizes []int64, hashes []string, ok []bool, err error)
+
+	// SetRetentionBatch applies one grade to every path and returns per-path
+	// errors in the same order.
+	SetRetentionBatch(ctx context.Context, paths []string, grade uint8) []error
+}
+
+// BatchLister is an optional extension of Core that lists many directories in
+// one call, so the cold-start metadata walk does not run one round trip at a
+// time. Entries and errors are aligned with dirs.
+type BatchLister interface {
+	ListMany(ctx context.Context, dirs []string) ([][]ListEntry, []error)
+}
+
 // chunkConfiger is an optional extension of Core reporting the block layout.
 // A model written under another layout is discarded, because its block indices
 // would address different bytes.
@@ -255,7 +274,13 @@ type Session struct {
 	retainedBytes  int64
 	retentionPaths []string
 	gateNotes      []string
-	closeOnce      sync.Once
+
+	// candidatesReady caches the hot candidates for one Start: buildPlan and
+	// applyRetention both need them, and resolving hundreds of paths twice is
+	// pure waste.
+	candidatesReady bool
+	candidateList   []candidate
+	closeOnce       sync.Once
 }
 
 // Start opens a session. It never fails because of policy state: an unreadable
@@ -546,6 +571,7 @@ func (s *Session) applyRetention(ctx context.Context) {
 	}
 	budget := s.retentionBudget()
 	keep := make(map[string]struct{})
+	var selected []candidate
 	var bytes int64
 	for _, item := range s.candidates() {
 		// Byte budget, not prefix: skip an entry that does not fit so smaller
@@ -554,26 +580,61 @@ func (s *Session) applyRetention(ctx context.Context) {
 		if bytes+item.size > budget {
 			continue
 		}
-		// A failed hint only changes which cache entry eviction prefers.
-		if err := s.core.SetRetention(ctx, item.path, 2); err != nil {
-			continue
-		}
-		keep[item.path] = struct{}{}
+		selected = append(selected, item)
 		bytes += item.size
-		s.retainedFiles++
 	}
+	if len(selected) > 0 {
+		paths := make([]string, len(selected))
+		for i, item := range selected {
+			paths[i] = item.path
+		}
+		if batch, ok := s.core.(BatchCore); ok {
+			errs := batch.SetRetentionBatch(ctx, paths, 2)
+			for i, err := range errs {
+				if err != nil {
+					continue
+				}
+				keep[paths[i]] = struct{}{}
+				s.retainedFiles++
+			}
+		} else {
+			for _, path := range paths {
+				// A failed hint only changes which cache entry eviction prefers.
+				if err := s.core.SetRetention(ctx, path, 2); err != nil {
+					continue
+				}
+				keep[path] = struct{}{}
+				s.retainedFiles++
+			}
+		}
+	}
+	release := make([]string, 0, len(s.model.Retention.Paths))
 	for _, path := range s.model.Retention.Paths {
 		if _, ok := keep[path]; ok {
 			continue
 		}
-		_ = s.core.SetRetention(ctx, path, 0)
+		release = append(release, path)
+	}
+	if len(release) > 0 {
+		if batch, ok := s.core.(BatchCore); ok {
+			batch.SetRetentionBatch(ctx, release, 0)
+		} else {
+			for _, path := range release {
+				_ = s.core.SetRetention(ctx, path, 0)
+			}
+		}
 	}
 	s.retentionPaths = make([]string, 0, len(keep))
-	for path := range keep {
-		s.retentionPaths = append(s.retentionPaths, path)
+	var retained int64
+	for _, item := range selected {
+		if _, ok := keep[item.path]; !ok {
+			continue
+		}
+		s.retentionPaths = append(s.retentionPaths, item.path)
+		retained += item.size
 	}
 	slices.Sort(s.retentionPaths)
-	s.retainedBytes = bytes
+	s.retainedBytes = retained
 }
 
 // retentionBudget is the smaller of the hot-set cap and a quarter of the cache.
@@ -588,6 +649,9 @@ func (s *Session) retentionBudget() int64 {
 // candidates lists files the model believes are hot, in deterministic order,
 // with sizes checked against the current snapshot.
 func (s *Session) candidates() []candidate {
+	if s.candidatesReady {
+		return s.candidateList
+	}
 	hot := make([]HotEntry, len(s.model.Hot))
 	copy(hot, s.model.Hot)
 	slices.SortFunc(hot, func(a, b HotEntry) int {
@@ -597,11 +661,44 @@ func (s *Session) candidates() []candidate {
 		return cmp.Compare(a.Path, b.Path)
 	})
 	var out []candidate
-	for _, entry := range hot {
+	lookup := func(_ int, path string) (int64, string, bool) {
+		return s.core.Lookup(path)
+	}
+	if batch, ok := s.core.(BatchCore); ok {
+		paths := make([]string, 0, len(hot))
+		index := make([]int, 0, len(hot))
+		for i, entry := range hot {
+			if entry.Score < s.cfg.MinScore {
+				continue
+			}
+			paths = append(paths, entry.Path)
+			index = append(index, i)
+		}
+		sizes, hashes, exists, err := batch.LookupBatch(paths)
+		if err == nil && len(sizes) == len(paths) && len(hashes) == len(paths) && len(exists) == len(paths) {
+			cached := make(map[int]struct {
+				size int64
+				hash string
+				ok   bool
+			}, len(index))
+			for j, i := range index {
+				cached[i] = struct {
+					size int64
+					hash string
+					ok   bool
+				}{sizes[j], hashes[j], exists[j]}
+			}
+			lookup = func(i int, _ string) (int64, string, bool) {
+				entry := cached[i]
+				return entry.size, entry.hash, entry.ok
+			}
+		}
+	}
+	for i, entry := range hot {
 		if entry.Score < s.cfg.MinScore {
 			continue
 		}
-		size, hash, ok := s.core.Lookup(entry.Path)
+		size, hash, ok := lookup(i, entry.Path)
 		if !ok {
 			continue
 		}
@@ -621,6 +718,8 @@ func (s *Session) candidates() []candidate {
 		}
 		out = append(out, item)
 	}
+	s.candidateList = out
+	s.candidatesReady = true
 	return out
 }
 

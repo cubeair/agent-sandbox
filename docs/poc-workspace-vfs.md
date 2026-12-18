@@ -436,10 +436,18 @@ Current values: `model_version=1`, `stat_version=2`, `feature_version=1`.
 - **Retention.** In auto mode the hot set is recomputed at every session start
   and sent to the cache as a mask (`retention: {cap_bytes, paths}`). Paths the
   previous session pinned and this one does not need are released, so a cooling
-  file cannot leak its pin. Retention changes eviction preference only.
+  file cannot leak its pin. Retention changes eviction preference only. The
+  policy resolves the hot paths in one batch, reads their file objects with
+  bounded parallelism, and updates the mask once; a per-path call would copy
+  the whole protected set every time and cost O(N²). The byte budget and
+  per-entry hint rules are unchanged: an entry that does not fit is skipped,
+  not a stop condition.
 - **Cold start.** When a snapshot has no exact model, `--coldstart` scores the
   root and **two** levels of subdirectories from metadata alone, using nine
-  features and a per-workspace weight table. A workspace fallback model does not
+  features and a per-workspace weight table. Each level is listed in one batched
+  call with bounded parallelism, so a few hundred directories do not cost one
+  round trip each. A core without the batch extension falls back to
+  per-directory `List`. A workspace fallback model does not
   suppress the plan: it describes another snapshot, so it only feeds the
   `history` feature; the heuristic stops as soon as the snapshot has its own
   model. `off` does nothing; `shadow` (the default) records the plan and settles

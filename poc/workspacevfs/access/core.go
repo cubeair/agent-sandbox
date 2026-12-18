@@ -52,6 +52,39 @@ func (c VFSCore) List(ctx context.Context, dir string) ([]ListEntry, error) {
 	return out, nil
 }
 
+// LookupBatch resolves many paths with one shared directory memo.
+func (c VFSCore) LookupBatch(paths []string) ([]int64, []string, []bool, error) {
+	return c.FS.LookupBatch(paths)
+}
+
+// SetRetentionBatch updates the cache mask once for many paths.
+func (c VFSCore) SetRetentionBatch(ctx context.Context, paths []string, grade uint8) []error {
+	return c.FS.SetRetentionBatch(ctx, paths, grade)
+}
+
+// ListMany lists directories with bounded parallelism.
+func (c VFSCore) ListMany(ctx context.Context, dirs []string) ([][]ListEntry, []error) {
+	entries, errs := c.FS.ReadDirBatch(ctx, dirs)
+	out := make([][]ListEntry, len(entries))
+	for i, dirEntries := range entries {
+		if errs[i] != nil {
+			continue
+		}
+		list := make([]ListEntry, 0, len(dirEntries))
+		for _, entry := range dirEntries {
+			list = append(list, ListEntry{
+				Path:    joinName(dirs[i], entry.Name),
+				Name:    entry.Name,
+				IsDir:   entry.Attr.Kind == vfs.KindDir,
+				Size:    entry.Attr.Size,
+				ModTime: entry.Attr.ModTime,
+			})
+		}
+		out[i] = list
+	}
+	return out, errs
+}
+
 // ChunkConfig identifies the block layout a model was written under. Block
 // indices in a model mean nothing under another layout.
 func (c VFSCore) ChunkConfig() string {

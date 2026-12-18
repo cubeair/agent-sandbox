@@ -324,14 +324,22 @@ func saveColdState(file string, state *coldState) error {
 // buildColdstart scores a plan from metadata and, in mode on, starts fetching
 // it. It never runs when an exact snapshot model exists.
 func (s *Session) buildColdstart(ctx context.Context) {
-	lister, ok := s.core.(Lister)
-	if !ok {
-		s.coldGated = append(s.coldGated, "no_lister")
-		return
-	}
 	state, _ := loadColdState(s.layout.coldstartPath())
 	s.cold = state
-	files, err := s.collectTree(ctx, lister)
+	var (
+		files []coldFile
+		err   error
+	)
+	if batch, ok := s.core.(BatchLister); ok {
+		files = s.collectTreeBatch(ctx, batch)
+	} else {
+		lister, ok := s.core.(Lister)
+		if !ok {
+			s.coldGated = append(s.coldGated, "no_lister")
+			return
+		}
+		files, err = s.collectTree(ctx, lister)
+	}
 	if err != nil || len(files) == 0 {
 		return
 	}
@@ -419,10 +427,54 @@ func (s *Session) coldGate(planBytes int64) []string {
 	return failed
 }
 
+// collectTreeBatch is collectTree with one batched listing per level. The two
+// levels are still the same; only the round trips overlap. It exists because
+// listing a few hundred small directories one at a time dominated Start.
+func (s *Session) collectTreeBatch(ctx context.Context, lister BatchLister) []coldFile {
+	frontier := []string{""}
+	listed := 0
+	var files []coldFile
+	for depth := 0; depth <= coldMaxDepth && len(frontier) > 0; depth++ {
+		if remaining := coldMaxDirs - listed; remaining <= 0 {
+			break
+		} else if len(frontier) > remaining {
+			frontier = frontier[:remaining]
+		}
+		entries, errs := lister.ListMany(ctx, frontier)
+		if len(entries) != len(frontier) || len(errs) != len(frontier) {
+			return files
+		}
+		var next []string
+		for i, dir := range frontier {
+			listed++
+			if errs[i] != nil {
+				continue
+			}
+			for _, entry := range entries[i] {
+				if entry.IsDir {
+					if depth < coldMaxDepth {
+						next = append(next, joinName(dir, entry.Name))
+					}
+					continue
+				}
+				files = append(files, coldFile{
+					path:    joinName(dir, entry.Name),
+					depth:   depth,
+					size:    entry.Size,
+					modTime: entry.ModTime,
+				})
+			}
+		}
+		frontier = next
+	}
+	return files
+}
+
 // collectTree lists the root, its direct children, and their children. That is
 // two levels, not one: the walk queues directories at depth < coldMaxDepth and
 // keeps files at depth <= coldMaxDepth. Directory metadata is nearly free
 // compared with content, and the plan never needs to descend further.
+// It runs only for a core that cannot report its decoded tree.
 func (s *Session) collectTree(ctx context.Context, lister Lister) ([]coldFile, error) {
 	dirs := []string{""}
 	listed := 0
