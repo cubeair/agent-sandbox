@@ -16,6 +16,7 @@ package controllers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -45,6 +46,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	sandboxv1beta1 "sigs.k8s.io/agent-sandbox/api/v1beta1"
 	extensionsv1beta1 "sigs.k8s.io/agent-sandbox/extensions/api/v1beta1"
@@ -392,6 +394,12 @@ type SandboxReconciler struct {
 	// sets it.
 	Capacity *CapacityGate
 
+	// WatchTemplates enables reading SandboxTemplates to report
+	// TemplateUpToDate drift for template-derived Sandboxes. It must stay false
+	// when extensions controllers/CRDs are disabled: a SandboxTemplate watch
+	// needs the extensions CRD and RBAC.
+	WatchTemplates bool
+
 	// Termination learns, per template, how long a Pod's containers need between
 	// SIGTERM and exit. The controller uses it instead of the 30s Kubernetes
 	// default when it deletes the backing Pod. Nil keeps the Pod's own grace
@@ -665,17 +673,138 @@ func (r *SandboxReconciler) reconcileChildResources(ctx context.Context, sandbox
 	if isOwnedBySandbox(pod, sandbox) {
 		sandbox.Status.PodIPs = podIPsFromStatus(pod.Status.PodIPs)
 		sandbox.Status.NodeName = pod.Spec.NodeName
+		sandbox.Status.EffectiveImages = containerImagesFromPod(pod)
 	} else {
 		sandbox.Status.PodIPs = nil
 		sandbox.Status.NodeName = ""
+		sandbox.Status.EffectiveImages = nil
+	}
+	if hash, hashErr := SandboxBlueprintHash(&sandbox.Spec.SandboxBlueprint); hashErr != nil {
+		log.FromContext(ctx).Error(hashErr, "Failed to compute Sandbox blueprint hash", "sandbox", sandbox.Name)
+	} else {
+		sandbox.Status.BlueprintHash = hash
 	}
 
 	// compute and set overall conditions
 	for _, condition := range r.computeConditions(sandbox, conditionErrors, svc, pod, podErr) {
 		meta.SetStatusCondition(&sandbox.Status.Conditions, condition)
 	}
+	if r.WatchTemplates {
+		r.updateTemplateUpToDateCondition(ctx, sandbox)
+	}
 
 	return recreateRequeue, allErrors
+}
+
+// updateTemplateUpToDateCondition reports whether a template-derived Sandbox
+// still matches the current SandboxTemplate blueprint. It is visibility only:
+// running or claimed Sandboxes are never rebuilt from this condition.
+func (r *SandboxReconciler) updateTemplateUpToDateCondition(ctx context.Context, sandbox *sandboxv1beta1.Sandbox) {
+	templateName := sandbox.Annotations[sandboxv1beta1.SandboxTemplateRefAnnotation]
+	if templateName == "" {
+		meta.RemoveStatusCondition(&sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionTemplateUpToDate))
+		return
+	}
+	template := &extensionsv1beta1.SandboxTemplate{}
+	err := r.Get(ctx, types.NamespacedName{Namespace: sandbox.Namespace, Name: templateName}, template)
+	if k8serrors.IsNotFound(err) {
+		meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
+			Type:               string(sandboxv1beta1.SandboxConditionTemplateUpToDate),
+			Status:             metav1.ConditionFalse,
+			Reason:             sandboxv1beta1.SandboxReasonTemplateNotFound,
+			Message:            fmt.Sprintf("SandboxTemplate %q not found", templateName),
+			ObservedGeneration: sandbox.Generation,
+		})
+		return
+	}
+	if err != nil {
+		log.FromContext(ctx).Error(err, "Failed to get SandboxTemplate for drift check", "sandbox", sandbox.Name, "template", templateName)
+		return
+	}
+	templateHash, err := SandboxBlueprintHash(&template.Spec.SandboxBlueprint)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "Failed to compute SandboxTemplate blueprint hash", "sandbox", sandbox.Name, "template", templateName)
+		return
+	}
+	effectiveHash := sandbox.Status.BlueprintHash
+	if effectiveHash == "" {
+		if effectiveHash, err = SandboxBlueprintHash(&sandbox.Spec.SandboxBlueprint); err != nil {
+			log.FromContext(ctx).Error(err, "Failed to compute Sandbox blueprint hash for drift check", "sandbox", sandbox.Name)
+			return
+		}
+	}
+	if templateHash == effectiveHash {
+		meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
+			Type:               string(sandboxv1beta1.SandboxConditionTemplateUpToDate),
+			Status:             metav1.ConditionTrue,
+			Reason:             sandboxv1beta1.SandboxReasonTemplateCurrent,
+			Message:            fmt.Sprintf("matches SandboxTemplate %q", templateName),
+			ObservedGeneration: sandbox.Generation,
+		})
+		return
+	}
+	meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
+		Type:   string(sandboxv1beta1.SandboxConditionTemplateUpToDate),
+		Status: metav1.ConditionFalse,
+		Reason: sandboxv1beta1.SandboxReasonTemplateChanged,
+		Message: fmt.Sprintf("blueprint hash %s differs from SandboxTemplate %q (generation %d, hash %s)",
+			effectiveHash, templateName, template.Generation, templateHash),
+		ObservedGeneration: sandbox.Generation,
+	})
+}
+
+// containerImagesFromPod lists the images the kubelet resolved for the Pod's
+// init and regular containers. Empty until the kubelet reports statuses.
+func containerImagesFromPod(pod *corev1.Pod) []sandboxv1beta1.SandboxContainerImage {
+	var images []sandboxv1beta1.SandboxContainerImage
+	appendStatuses := func(statuses []corev1.ContainerStatus, init bool) {
+		for _, status := range statuses {
+			images = append(images, sandboxv1beta1.SandboxContainerImage{
+				Name:    status.Name,
+				Image:   status.Image,
+				ImageID: status.ImageID,
+				Init:    init,
+			})
+		}
+	}
+	appendStatuses(pod.Status.InitContainerStatuses, true)
+	appendStatuses(pod.Status.ContainerStatuses, false)
+	return images
+}
+
+// sandboxesForTemplate maps a SandboxTemplate event to Sandboxes in the same
+// namespace that reference it.
+func (r *SandboxReconciler) sandboxesForTemplate(ctx context.Context, obj client.Object) []reconcile.Request {
+	template, ok := obj.(*extensionsv1beta1.SandboxTemplate)
+	if !ok {
+		return nil
+	}
+	sandboxes := &sandboxv1beta1.SandboxList{}
+	if err := r.List(ctx, sandboxes, client.InNamespace(template.Namespace)); err != nil {
+		log.FromContext(ctx).Error(err, "Failed to list Sandboxes for template drift check", "template", template.Name)
+		return nil
+	}
+	var requests []reconcile.Request
+	for i := range sandboxes.Items {
+		sb := &sandboxes.Items[i]
+		if sb.Annotations[sandboxv1beta1.SandboxTemplateRefAnnotation] != template.Name {
+			continue
+		}
+		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(sb)})
+	}
+	return requests
+}
+
+// templateSpecChangedPredicate passes template creates/deletes and updates
+// that changed the template spec (generation), skipping metadata-only edits
+// that cannot change the blueprint hash.
+func templateSpecChangedPredicate() predicate.Funcs {
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return true },
+		DeleteFunc:  func(event.DeleteEvent) bool { return true },
+		UpdateFunc:  func(e event.UpdateEvent) bool { return e.ObjectOld.GetGeneration() != e.ObjectNew.GetGeneration() },
+		GenericFunc: func(event.GenericEvent) bool { return true },
+	}
 }
 
 func (r *SandboxReconciler) recordMultiplePodsEvent(sandbox *sandboxv1beta1.Sandbox, err error) {
@@ -1411,6 +1540,18 @@ func NameHash(objectName string) string {
 	buf[6] = hex[(h>>4)&0xf]
 	buf[7] = hex[h&0xf]
 	return string(buf[:])
+}
+
+// SandboxBlueprintHash computes the stable hash of a SandboxBlueprint using
+// the same JSON + NameHash scheme as SandboxTemplate staleness checks. It lets
+// the Sandbox controller report template drift without depending on the
+// extensions controllers package.
+func SandboxBlueprintHash(blueprint *sandboxv1beta1.SandboxBlueprint) (string, error) {
+	specJSON, err := json.Marshal(blueprint)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal sandbox blueprint for hashing: %w", err)
+	}
+	return NameHash(string(specJSON)), nil
 }
 
 // releaseRetainedPVC removes the sandbox's owner references from pvc, so a
@@ -2769,7 +2910,7 @@ func (r *SandboxReconciler) SetupWithManager(mgr ctrl.Manager, concurrentWorkers
 		return err
 	}
 
-	return ctrl.NewControllerManagedBy(mgr).
+	controllerBuilder := ctrl.NewControllerManagedBy(mgr).
 		For(&sandboxv1beta1.Sandbox{}, builder.WithPredicates(r.sandboxCreationMetricsPredicate())).
 		Owns(&corev1.Pod{}, builder.WithPredicates(labelSelectorPredicate)).
 		Owns(&corev1.Service{}, builder.WithPredicates(labelSelectorPredicate)).
@@ -2781,7 +2922,13 @@ func (r *SandboxReconciler) SetupWithManager(mgr ctrl.Manager, concurrentWorkers
 		// A reservation is held until the Sandbox's Pod is gone, so the Pod
 		// disappearing (not the Sandbox) is what frees the capacity that a queued
 		// Sandbox waits for.
-		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(r.queuedSandboxes), builder.WithPredicates(podGonePredicate())).
+		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(r.queuedSandboxes), builder.WithPredicates(podGonePredicate()))
+	if r.WatchTemplates {
+		controllerBuilder = controllerBuilder.Watches(&extensionsv1beta1.SandboxTemplate{},
+			handler.EnqueueRequestsFromMapFunc(r.sandboxesForTemplate),
+			builder.WithPredicates(templateSpecChangedPredicate()))
+	}
+	return controllerBuilder.
 		WithOptions(controller.Options{MaxConcurrentReconciles: concurrentWorkers}).
 		Complete(r)
 }

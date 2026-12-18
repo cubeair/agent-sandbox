@@ -225,6 +225,26 @@ _Appears in:_
 | `failedPodPolicy` _[FailedPodPolicy](#failedpodpolicy)_ | failedPodPolicy controls what happens when the backing Pod enters phase Failed.<br />Retain (default): leave the Failed pod and surface Finished=True.<br />Recreate: delete the controller-owned Failed pod so a new one is created;<br />the Sandbox identity and any Sandbox-owned PVCs are retained.<br />Combined with restartPolicy Never and a container that always exits non-zero,<br />Recreate can recreate the Pod repeatedly; the controller applies Deployment-style<br />in-memory exponential backoff (5s, doubling up to 5m) between creates so a crash<br />loop cannot hot-loop the API server. Backoff resets after the replacement Pod has<br />been continuously observed Running for 10 minutes. Backoff state is not persisted<br />in status. | Retain | Enum: [Retain Recreate] <br />Optional: \{\} <br /> |
 
 
+#### SandboxContainerImage
+
+
+
+SandboxContainerImage reports a container image requested by the Sandbox
+PodTemplate and the image ID the kubelet resolved for it.
+
+
+
+_Appears in:_
+- [SandboxStatus](#sandboxstatus)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | name is the container name. |  |  |
+| `image` _string_ | image is the image reference requested in the Pod template. |  | Optional: \{\} <br /> |
+| `imageID` _string_ | imageID is the resolved image ID reported by the kubelet, for example a<br />digest-qualified reference. |  | Optional: \{\} <br /> |
+| `init` _boolean_ | init is true when this entry describes an init container. |  | Optional: \{\} <br /> |
+
+
 #### SandboxOperatingMode
 
 _Underlying type:_ _string_
@@ -290,6 +310,8 @@ _Appears in:_
 | `selector` _string_ | selector is the label selector for pods. |  | Optional: \{\} <br /> |
 | `podIPs` _string array_ | podIPs are the IP addresses of the underlying pod.<br />A pod may have multiple IPs in dual-stack clusters.<br />This field is populated only while a backing pod exists. It is cleared whenever<br />the pod is absent, for example when the Sandbox is suspended<br />(operatingMode: Suspended) or before the pod has been created. |  | Optional: \{\} <br /> |
 | `nodeName` _string_ | nodeName is the name of the node where the underlying pod is scheduled.<br />Like podIPs, it is cleared whenever the pod is absent (e.g. while suspended). |  | Optional: \{\} <br /> |
+| `blueprintHash` _string_ | blueprintHash is a stable hash of spec.sandboxBlueprint describing this<br />Sandbox's effective workload blueprint. For Sandboxes created from a<br />SandboxTemplate it matches the template's blueprint hash used by the<br />staleness checks (agents.x-k8s.io/sandbox-template-ref-hash label). |  | Optional: \{\} <br /> |
+| `effectiveImages` _[SandboxContainerImage](#sandboxcontainerimage) array_ | effectiveImages lists the images the backing Pod resolved (including<br />init containers) once the kubelet reports them. It is cleared whenever<br />the backing Pod is absent, like podIPs and nodeName. |  | Optional: \{\} <br /> |
 
 
 #### ShutdownPolicy

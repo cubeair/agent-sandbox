@@ -106,6 +106,22 @@ const (
 	// suspended (i.e., intentional action by the user to suspend the Sandbox).
 	SandboxReasonSuspended = "SandboxSuspended"
 
+	// SandboxConditionTemplateUpToDate reports whether a Sandbox created from
+	// a SandboxTemplate still matches that template's current SandboxBlueprint.
+	// It is set only for Sandboxes carrying the SandboxTemplateRefAnnotation,
+	// and is absent otherwise. False does not trigger an automatic rebuild of
+	// an existing Sandbox; it makes template drift observable.
+	SandboxConditionTemplateUpToDate ConditionType = "TemplateUpToDate"
+	// SandboxReasonTemplateCurrent is the TemplateUpToDate=True reason: the
+	// Sandbox's blueprint hash matches the current SandboxTemplate.
+	SandboxReasonTemplateCurrent = "TemplateCurrent"
+	// SandboxReasonTemplateChanged is the TemplateUpToDate=False reason: the
+	// current SandboxTemplate's blueprint differs from the Sandbox's.
+	SandboxReasonTemplateChanged = "TemplateChanged"
+	// SandboxReasonTemplateNotFound is the TemplateUpToDate=False reason: the
+	// referenced SandboxTemplate no longer exists.
+	SandboxReasonTemplateNotFound = "TemplateNotFound"
+
 	// SandboxConditionPodScheduled mirrors the backing Pod's PodScheduled
 	// condition so consumers can see why a Sandbox is not scheduled (e.g.
 	// Unschedulable, SchedulingGated) without reading the Pod. The Pod
@@ -506,6 +522,26 @@ type Lifecycle struct {
 	ShutdownPolicy *ShutdownPolicy `json:"shutdownPolicy,omitempty"`
 }
 
+// SandboxContainerImage reports a container image requested by the Sandbox
+// PodTemplate and the image ID the kubelet resolved for it.
+type SandboxContainerImage struct {
+	// name is the container name.
+	Name string `json:"name"`
+
+	// image is the image reference requested in the Pod template.
+	// +optional
+	Image string `json:"image,omitempty"`
+
+	// imageID is the resolved image ID reported by the kubelet, for example a
+	// digest-qualified reference.
+	// +optional
+	ImageID string `json:"imageID,omitempty"`
+
+	// init is true when this entry describes an init container.
+	// +optional
+	Init bool `json:"init,omitempty"`
+}
+
 // SandboxStatus defines the observed state of Sandbox.
 type SandboxStatus struct {
 	// serviceFQDN that is valid for default cluster settings
@@ -540,6 +576,19 @@ type SandboxStatus struct {
 	// Like podIPs, it is cleared whenever the pod is absent (e.g. while suspended).
 	// +optional
 	NodeName string `json:"nodeName,omitempty"`
+
+	// blueprintHash is a stable hash of spec.sandboxBlueprint describing this
+	// Sandbox's effective workload blueprint. For Sandboxes created from a
+	// SandboxTemplate it matches the template's blueprint hash used by the
+	// staleness checks (agents.x-k8s.io/sandbox-template-ref-hash label).
+	// +optional
+	BlueprintHash string `json:"blueprintHash,omitempty"`
+
+	// effectiveImages lists the images the backing Pod resolved (including
+	// init containers) once the kubelet reports them. It is cleared whenever
+	// the backing Pod is absent, like podIPs and nodeName.
+	// +optional
+	EffectiveImages []SandboxContainerImage `json:"effectiveImages,omitempty"`
 }
 
 // +genclient

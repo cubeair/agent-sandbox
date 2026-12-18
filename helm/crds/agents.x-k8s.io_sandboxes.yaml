@@ -4117,6 +4117,8 @@ spec:
                 oldSelf.volumeClaimTemplates)
           status:
             properties:
+              blueprintHash:
+                type: string
               conditions:
                 items:
                   properties:
@@ -4151,6 +4153,21 @@ spec:
                   - reason
                   - status
                   - type
+                  type: object
+                type: array
+              effectiveImages:
+                items:
+                  properties:
+                    image:
+                      type: string
+                    imageID:
+                      type: string
+                    init:
+                      type: boolean
+                    name:
+                      type: string
+                  required:
+                  - name
                   type: object
                 type: array
               nodeName:

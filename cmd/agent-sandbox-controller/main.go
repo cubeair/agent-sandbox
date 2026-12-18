@@ -604,6 +604,7 @@ func main() {
 		WriteBehindWindow:   sandboxWriteBehindWindow,
 		PodEphemeralStorage: podEphemeralStorage,
 		Capacity:            capacityGate,
+		WatchTemplates:      extensions,
 		Termination: termination.NewLearner(termination.Options{
 			ProbePeriod: terminationProbePeriod,
 		}),

@@ -1478,11 +1478,7 @@ func computePodTemplateHash(template *extensionsv1beta1.SandboxTemplate) (string
 
 // computeSandboxBlueprintHash computes a hash of the sandbox template's Spec.SandboxBlueprint.
 func computeSandboxBlueprintHash(template *extensionsv1beta1.SandboxTemplate) (string, error) {
-	specJSON, err := json.Marshal(template.Spec.SandboxBlueprint)
-	if err != nil {
-		return "", fmt.Errorf("failed to marshal sandbox blueprint for hashing: %w", err)
-	}
-	return sandboxcontrollers.NameHash(string(specJSON)), nil
+	return sandboxcontrollers.SandboxBlueprintHash(&template.Spec.SandboxBlueprint)
 }
 
 // fetchTemplateAndHash fetches the sandbox template and computes its hash.
