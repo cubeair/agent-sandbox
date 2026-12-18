@@ -44,6 +44,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 )
 
 // Create a test scheme with extensions types registered.
@@ -1805,6 +1806,49 @@ func TestFindWarmPoolsForTemplate(t *testing.T) {
 	require.Len(t, requests, 1)
 	require.Equal(t, "pool-1", requests[0].Name)
 	require.Equal(t, namespace, requests[0].Namespace)
+}
+
+func TestPoolsForCapacityRelease(t *testing.T) {
+	limited := func(name, namespace, reason string, status metav1.ConditionStatus) *extensionsv1beta1.SandboxWarmPool {
+		return &extensionsv1beta1.SandboxWarmPool{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+			Status: extensionsv1beta1.SandboxWarmPoolStatus{
+				Conditions: []metav1.Condition{{
+					Type:               string(extensionsv1beta1.SandboxWarmPoolConditionCapacityLimited),
+					Status:             status,
+					Reason:             reason,
+					LastTransitionTime: metav1.Now(),
+				}},
+			},
+		}
+	}
+	capacityLimited := limited("limited", "tenant-a", sandboxv1beta1.SandboxReasonInsufficientCapacity, metav1.ConditionTrue)
+	missingLimits := limited("missing-limits", "tenant-a", sandboxv1beta1.SandboxReasonMissingLimits, metav1.ConditionTrue)
+	healthy := limited("healthy", "tenant-a", sandboxv1beta1.SandboxReasonSufficientCapacity, metav1.ConditionFalse)
+	otherNamespace := limited("other-ns", "tenant-b", sandboxv1beta1.SandboxReasonInsufficientCapacity, metav1.ConditionTrue)
+
+	scheme := newTestScheme()
+	r := SandboxWarmPoolReconciler{Client: newFakeClient(scheme, capacityLimited, missingLimits, healthy, otherNamespace), Scheme: scheme}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+		Name:      "sandbox-pod",
+		Namespace: "tenant-a",
+		Labels:    map[string]string{sandboxv1beta1.SandboxUIDLabel: "uid-1"},
+	}}
+
+	requests := r.poolsForCapacityRelease(context.Background(), pod)
+	require.Len(t, requests, 1)
+	require.Equal(t, "limited", requests[0].Name)
+	require.Equal(t, "tenant-a", requests[0].Namespace)
+
+	podPredicate := capacityReleasePodPredicate()
+	require.True(t, podPredicate.Delete(event.DeleteEvent{Object: pod}), "deleting a Sandbox Pod frees capacity")
+	require.False(t, podPredicate.Delete(event.DeleteEvent{Object: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "tenant-a"}}}),
+		"unrelated Pod deletion is not a Sandbox capacity release")
+	require.False(t, podPredicate.Update(event.UpdateEvent{ObjectOld: pod, ObjectNew: pod}))
+
+	sandboxPredicate := capacityReleaseSandboxPredicate()
+	require.True(t, sandboxPredicate.Delete(event.DeleteEvent{Object: &sandboxv1beta1.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "tenant-a"}}}))
+	require.False(t, sandboxPredicate.Update(event.UpdateEvent{}))
 }
 
 func TestComparePodSpecsNormalization(t *testing.T) {

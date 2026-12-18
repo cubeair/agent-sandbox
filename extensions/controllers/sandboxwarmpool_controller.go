@@ -39,12 +39,14 @@ import (
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	sandboxv1beta1 "sigs.k8s.io/agent-sandbox/api/v1beta1"
@@ -1822,7 +1824,70 @@ func (r *SandboxWarmPoolReconciler) SetupWithManager(mgr ctrl.Manager, concurren
 			&extensionsv1beta1.SandboxTemplate{},
 			handler.EnqueueRequestsFromMapFunc(r.findWarmPoolsForTemplate),
 		).
+		Watches(
+			&sandboxv1beta1.Sandbox{},
+			handler.EnqueueRequestsFromMapFunc(r.poolsForCapacityRelease),
+			builder.WithPredicates(capacityReleaseSandboxPredicate()),
+		).
+		Watches(
+			&corev1.Pod{},
+			handler.EnqueueRequestsFromMapFunc(r.poolsForCapacityRelease),
+			builder.WithPredicates(capacityReleasePodPredicate()),
+		).
 		Complete(r)
+}
+
+// capacityReleaseSandboxPredicate passes only Sandbox deletions: a Sandbox
+// deleted before its Pod existed releases its reservation without a Pod event.
+func capacityReleaseSandboxPredicate() predicate.Funcs {
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return false },
+		DeleteFunc:  func(event.DeleteEvent) bool { return true },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc:  func(event.UpdateEvent) bool { return false },
+	}
+}
+
+// capacityReleasePodPredicate passes only the deletion of a Pod backing a
+// Sandbox: the reservation is held until that Pod is gone, so its disappearance
+// is when the capacity can carry another pool member.
+func capacityReleasePodPredicate() predicate.Funcs {
+	return predicate.Funcs{
+		CreateFunc: func(event.CreateEvent) bool { return false },
+		DeleteFunc: func(e event.DeleteEvent) bool {
+			pod, ok := e.Object.(*corev1.Pod)
+			if !ok {
+				return false
+			}
+			_, sandboxPod := pod.Labels[sandboxv1beta1.SandboxUIDLabel]
+			return sandboxPod
+		},
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc:  func(event.UpdateEvent) bool { return false },
+	}
+}
+
+// poolsForCapacityRelease enqueues capacity-limited WarmPools in the namespace
+// where capacity may just have been freed. Without this wake-up a pool whose
+// target grew only runs on the rate-limited unschedulable recheck (1m by
+// default), leaving a preload deletion unanswered for up to a minute.
+func (r *SandboxWarmPoolReconciler) poolsForCapacityRelease(ctx context.Context, obj client.Object) []reconcile.Request {
+	warmPools := &extensionsv1beta1.SandboxWarmPoolList{}
+	if err := r.List(ctx, warmPools, client.InNamespace(obj.GetNamespace())); err != nil {
+		log.FromContext(ctx).Error(err, "Failed to list warm pools for capacity release", "namespace", obj.GetNamespace())
+		return nil
+	}
+	requests := make([]reconcile.Request, 0, len(warmPools.Items))
+	for i := range warmPools.Items {
+		wp := &warmPools.Items[i]
+		condition := meta.FindStatusCondition(wp.Status.Conditions, string(extensionsv1beta1.SandboxWarmPoolConditionCapacityLimited))
+		if condition == nil || condition.Status != metav1.ConditionTrue ||
+			condition.Reason != sandboxv1beta1.SandboxReasonInsufficientCapacity {
+			continue
+		}
+		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(wp)})
+	}
+	return requests
 }
 
 // findWarmPoolsForTemplate returns a list of reconcile.Requests for all SandboxWarmPools that reference the template.
