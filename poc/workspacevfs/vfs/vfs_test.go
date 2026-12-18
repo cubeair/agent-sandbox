@@ -716,3 +716,63 @@ func TestCraftedFileSizeMismatch(t *testing.T) {
 		t.Fatalf("read past a mismatched file object = (%d, %v), want (0, ErrCorruptManifest)", n, err)
 	}
 }
+
+// TestRenameUpdatesParentMtime is the regression test for a rename that moved
+// an entry without touching the directory it left or entered. NFSv3 clients
+// cache attributes for actimeo seconds and change their directory verifier
+// from this timestamp, so a stale one keeps showing the old entry.
+func TestRenameUpdatesParentMtime(t *testing.T) {
+	f := newFixture(t)
+	f.write("src/a.txt", "A")
+	f.write("dst/b.txt", "B")
+	f.build()
+	fs := f.open(Options{SpoolDir: t.TempDir()})
+	defer fs.Close()
+	ctx := context.Background()
+
+	srcBefore, err := fs.Stat(ctx, "src")
+	if err != nil {
+		t.Fatalf("Stat src: %v", err)
+	}
+	dstBefore, err := fs.Stat(ctx, "dst")
+	if err != nil {
+		t.Fatalf("Stat dst: %v", err)
+	}
+	// Snapshot mtimes can share the clock tick with this test; move past it so
+	// the assertion tests the behavior and not the timer.
+	time.Sleep(2 * time.Millisecond)
+	if err := fs.Rename(ctx, "src/a.txt", "dst/b.txt"); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	srcAfter, err := fs.Stat(ctx, "src")
+	if err != nil {
+		t.Fatalf("Stat src after: %v", err)
+	}
+	dstAfter, err := fs.Stat(ctx, "dst")
+	if err != nil {
+		t.Fatalf("Stat dst after: %v", err)
+	}
+	if !srcAfter.ModTime.After(srcBefore.ModTime) {
+		t.Fatalf("source parent mtime did not advance: %v -> %v", srcBefore.ModTime, srcAfter.ModTime)
+	}
+	if !dstAfter.ModTime.After(dstBefore.ModTime) {
+		t.Fatalf("target parent mtime did not advance: %v -> %v", dstBefore.ModTime, dstAfter.ModTime)
+	}
+
+	// A rename inside one directory must still advance it.
+	dirBefore, err := fs.Stat(ctx, "dst")
+	if err != nil {
+		t.Fatalf("Stat dst: %v", err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	if err := fs.Rename(ctx, "dst/b.txt", "dst/c.txt"); err != nil {
+		t.Fatalf("Rename within one directory: %v", err)
+	}
+	dirAfter, err := fs.Stat(ctx, "dst")
+	if err != nil {
+		t.Fatalf("Stat dst after: %v", err)
+	}
+	if !dirAfter.ModTime.After(dirBefore.ModTime) {
+		t.Fatalf("same-directory rename did not advance the parent: %v -> %v", dirBefore.ModTime, dirAfter.ModTime)
+	}
+}

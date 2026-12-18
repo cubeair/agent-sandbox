@@ -18,11 +18,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 	"time"
 
 	"github.com/hanwen/go-fuse/v2/fuse"
 
+	wops "sigs.k8s.io/agent-sandbox/poc/workspacevfs/fuseadapter/ops"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
 
@@ -130,6 +132,7 @@ type Server interface {
 type state struct {
 	cfg      Config
 	provider Provider
+	sem      *wops.Ops
 	inodes   *inodeTable
 	root     *Node
 
@@ -182,7 +185,19 @@ func New(cfg Config) (*Adapter, error) {
 		return nil, fmt.Errorf("%w: a provider is required", ErrUnsupported)
 	}
 	cfg = cfg.withDefaults()
-	s := &state{cfg: cfg, provider: cfg.Provider, inodes: newInodeTable(), attrs: make(map[uint64]vfs.Attr)}
+	s := &state{
+		cfg:      cfg,
+		provider: cfg.Provider,
+		sem: wops.New(cfg.Provider, wops.Config{
+			ReadOnly: cfg.ReadOnly,
+			SpoolDir: cfg.SpoolDir,
+			// FUSE has no darwin transport, but keeping the fold switch tied to
+			// the platform matches what the NFS transport does on macOS.
+			CaseFold: runtime.GOOS == "darwin",
+		}),
+		inodes: newInodeTable(),
+		attrs:  make(map[uint64]vfs.Attr),
+	}
 	root := &Node{state: s, ino: rootIno}
 	s.root = root
 	return &Adapter{state: s}, nil

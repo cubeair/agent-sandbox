@@ -20,6 +20,10 @@ import (
 	"syscall"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
+	wops "sigs.k8s.io/agent-sandbox/poc/workspacevfs/fuseadapter/ops"
+
 	"github.com/hanwen/go-fuse/v2/fuse"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
@@ -193,10 +197,11 @@ func TestStatfsReportsSpoolSpace(t *testing.T) {
 	}
 	o := &ops{state: adapter.state}
 
-	realSpace, err := diskSpaceOf(spool)
-	if err != nil {
-		t.Fatalf("diskSpaceOf: %v", err)
+	var raw unix.Statfs_t
+	if err := unix.Statfs(spool, &raw); err != nil {
+		t.Fatalf("unix.Statfs: %v", err)
 	}
+	realSpace := wops.StatFS{Blocks: raw.Blocks, Bfree: raw.Bfree, Bavail: raw.Bavail, Bsize: uint32(raw.Bsize)}
 	var out fuse.StatfsOut
 	if e := o.statfs(&out); e != 0 {
 		t.Fatalf("statfs = %v", e)

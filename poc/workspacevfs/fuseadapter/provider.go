@@ -18,45 +18,20 @@ import (
 	"context"
 	"os"
 
+	wops "sigs.k8s.io/agent-sandbox/poc/workspacevfs/fuseadapter/ops"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
 
-// Provider is the part of the workspace VFS the adapter needs. It exists so the
-// node and file logic can be tested with a mock, without a store, a snapshot, or
-// /dev/fuse.
-type Provider interface {
-	Stat(ctx context.Context, path string) (vfs.Attr, error)
-	// Lstat reports a path without following a symlink in its last component.
-	// The kernel resolves links itself after Readlink, so lookups must not
-	// resolve them here.
-	Lstat(ctx context.Context, path string) (vfs.Attr, error)
-	ReadDir(ctx context.Context, path string) ([]vfs.DirEntry, error)
-	Open(ctx context.Context, path string, flag int, perm os.FileMode) (Handle, error)
-	Mkdir(ctx context.Context, path string, mode os.FileMode) error
-	Remove(ctx context.Context, path string) error
-	Rename(ctx context.Context, from, to string) error
-	Truncate(ctx context.Context, path string, size int64) error
+// Provider and Handle are the shared service interfaces from the ops package.
+// The aliases keep existing callers and tests working while every transport
+// uses one definition of the boundary.
+type (
+	// Provider is the part of the workspace VFS the transports need.
+	Provider = wops.Provider
 
-	// TotalBytes is the logical size of the snapshot, used to size statfs.
-	TotalBytes() int64
-	// SnapshotID identifies the mounted snapshot.
-	SnapshotID() string
-}
-
-// Handle is the part of a core file handle the adapter uses.
-//
-// ReadAt and WriteAt take an explicit offset because FUSE carries one per
-// request, and a handle with its own cursor would race between threads. The
-// adapter never calls Read, Write, or Seek.
-type Handle interface {
-	ReadAt(p []byte, off int64) (int, error)
-	WriteAt(p []byte, off int64) (int, error)
-	Truncate(size int64) error
-	Sync() error
-	Close() error
-	Stat() (vfs.Attr, error)
-	Path() string
-}
+	// Handle is the part of a core file handle the transports use.
+	Handle = wops.Handle
+)
 
 // CoreProvider adapts a vfs.FS to Provider.
 type CoreProvider struct {

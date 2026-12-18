@@ -25,6 +25,7 @@ import (
 
 	"github.com/hanwen/go-fuse/v2/fuse"
 
+	wops "sigs.k8s.io/agent-sandbox/poc/workspacevfs/fuseadapter/ops"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
 
@@ -135,7 +136,7 @@ func TestFillAttr(t *testing.T) {
 	if out.Ino != 42 || out.Size != 5000 || out.Blocks != 10 || out.Blksize != blockSize {
 		t.Fatalf("file attr = %+v", out)
 	}
-	if out.Mode != modeFile|0o640 {
+	if out.Mode != wops.ModeFile|0o640 {
 		t.Fatalf("mode = %#o", out.Mode)
 	}
 	if out.Nlink != 1 {
@@ -150,13 +151,13 @@ func TestFillAttr(t *testing.T) {
 
 	dir := vfs.Attr{Kind: vfs.KindDir, Mode: 0o755, ModTime: when}
 	fillAttr(&out, dir, 43, 7, 8)
-	if out.Mode != modeDir|0o755 || out.Nlink != 2 || out.Size != 0 {
+	if out.Mode != wops.ModeDir|0o755 || out.Nlink != 2 || out.Size != 0 {
 		t.Fatalf("dir attr = %+v", out)
 	}
 
 	link := vfs.Attr{Kind: vfs.KindSymlink, Mode: 0o777, ModTime: when}
 	fillAttr(&out, link, 44, 7, 8)
-	if out.Mode != modeLink|0o777 {
+	if out.Mode != wops.ModeLink|0o777 {
 		t.Fatalf("symlink mode = %#o", out.Mode)
 	}
 }

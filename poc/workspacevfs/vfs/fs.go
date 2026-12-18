@@ -699,12 +699,27 @@ func (f *FS) rename(ctx context.Context, from, to string) error {
 	source.name = targetName
 	source.parent = targetParent
 	targetParent.children[targetName] = source
+	// A directory's mtime is how a client notices that its entries changed.
+	// NFSv3 has no server-side attribute timeout, so a stale mtime here makes a
+	// mounted client keep the old directory entry until its own cache expires.
+	touchDir(sourceParent)
+	if targetParent != sourceParent {
+		touchDir(targetParent)
+	}
 	return nil
 }
 
 // isDescendant reports whether child is inside dir.
 func isDescendant(dir, child string) bool {
 	return strings.HasPrefix(child, dir+"/")
+}
+
+// touchDir records that a directory's entries changed. Callers hold the volume
+// write lock, which guards structure; the time itself is guarded by the node.
+func touchDir(dir *node) {
+	dir.mu.Lock()
+	dir.mtime = time.Now()
+	dir.mu.Unlock()
 }
 
 // Truncate changes the size of a file. Growing a file fills the new range with

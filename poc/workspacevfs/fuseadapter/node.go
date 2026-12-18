@@ -21,6 +21,7 @@ import (
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 
+	wops "sigs.k8s.io/agent-sandbox/poc/workspacevfs/fuseadapter/ops"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
 
@@ -76,7 +77,7 @@ func (n *Node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs
 
 // newChild builds the go-fuse inode for a child entry.
 func (n *Node) newChild(ctx context.Context, name string, attr vfs.Attr) *Node {
-	childPath := joinPath(n.path(), name)
+	childPath := wops.Join(n.path(), name)
 	child := &Node{state: n.state, ino: n.state.inodes.ino(childPath)}
 	n.NewInode(ctx, child, fs.StableAttr{Mode: stableMode(attr.Kind), Ino: child.ino})
 	return child
@@ -124,7 +125,7 @@ func (n *Node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		stream = append(stream, fuse.DirEntry{
 			Name: entry.Name,
 			Mode: typeMode(entry.Attr),
-			Ino:  n.state.inodes.ino(joinPath(dir, entry.Name)),
+			Ino:  n.state.inodes.ino(wops.Join(dir, entry.Name)),
 		})
 	}
 	return fs.NewListDirStream(stream), 0
@@ -260,13 +261,4 @@ func (n *Node) Setxattr(_ context.Context, _ string, _ []byte, _ uint32) syscall
 // Listxattr is unsupported. DisableXAttrs keeps the kernel from asking.
 func (n *Node) Listxattr(_ context.Context, _ []byte) (uint32, syscall.Errno) {
 	return 0, syscall.ENOTSUP
-}
-
-// joinPath joins a parent path with a name. The root path from go-fuse is "",
-// and core expects "" for the root.
-func joinPath(dir, name string) string {
-	if dir == "" || dir == "." {
-		return name
-	}
-	return dir + "/" + name
 }

@@ -14,7 +14,7 @@
 
 //go:build linux || darwin
 
-package fuseadapter
+package ops
 
 import (
 	"fmt"
@@ -26,15 +26,15 @@ import (
 //
 // The field types of unix.Statfs_t differ between Linux architectures and
 // between Linux and Darwin, so every value is widened to uint64 before use.
-func diskSpaceOf(path string) (diskSpace, error) {
+func diskSpaceOf(path string) (StatFS, error) {
 	if path == "" {
-		return diskSpace{}, fmt.Errorf("no spool directory to measure")
+		return StatFS{}, fmt.Errorf("no spool directory to measure")
 	}
 	var stat unix.Statfs_t
 	if err := unix.Statfs(path, &stat); err != nil {
-		return diskSpace{}, fmt.Errorf("statfs %s: %w", path, err)
+		return StatFS{}, fmt.Errorf("statfs %s: %w", path, err)
 	}
-	return diskSpace{
+	return StatFS{
 		Blocks: stat.Blocks,
 		Bfree:  stat.Bfree,
 		Bavail: stat.Bavail,

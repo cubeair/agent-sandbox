@@ -121,7 +121,6 @@ type ReadStat struct {
 }
 
 // node is one entry of the in-memory tree.
-//
 // Structure (children, parent, name, removed) is guarded by FS.mu. Content
 // (size, digest, spooled, spoolPath, chunks, mode, mtime) is guarded by the
 // node's own mutex, so a handle can read or write a file while another

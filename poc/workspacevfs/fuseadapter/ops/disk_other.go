@@ -14,11 +14,11 @@
 
 //go:build !linux && !darwin
 
-package fuseadapter
+package ops
 
 import "fmt"
 
-// diskSpaceOf is unavailable where the adapter cannot mount.
-func diskSpaceOf(path string) (diskSpace, error) {
-	return diskSpace{}, fmt.Errorf("statfs is not implemented on this platform")
+// diskSpaceOf is unavailable where no transport can mount.
+func diskSpaceOf(string) (StatFS, error) {
+	return StatFS{}, fmt.Errorf("statfs is not implemented on this platform")
 }

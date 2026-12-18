@@ -17,33 +17,24 @@ package fuseadapter
 import (
 	"context"
 	"os"
-	"strings"
 	"syscall"
 
 	"github.com/hanwen/go-fuse/v2/fuse"
 
+	wops "sigs.k8s.io/agent-sandbox/poc/workspacevfs/fuseadapter/ops"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
 
-// ops is the protocol-independent half of the adapter: every method takes a
-// workspace path and returns an errno, with no inode or kernel state involved.
-//
-// Keeping it separate is what makes the adapter testable without /dev/fuse.
-// node.go is then a thin translation layer from FUSE calls to these methods.
+// ops is the FUSE half of the adapter: it translates kernel flags and fuse
+// structures into calls on the shared semantic layer, and converts the answer
+// back. Paths, errno meaning, and attributes live in ops; nothing here decides
+// what a missing path means.
 type ops struct {
 	state *state
 }
 
-// validName rejects names a directory entry cannot have. Core resolves paths and
-// would accept "..", which must never come from the kernel.
-func validName(name string) syscall.Errno {
-	if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
-		return syscall.EINVAL
-	}
-	return 0
-}
+func (o *ops) semantics() *wops.Ops { return o.state.sem }
 
-// stat reports one path without following a symlink in its last component.
 // mutable reports whether this mount accepts changes.
 func (o *ops) mutable() syscall.Errno {
 	if o.state.cfg.ReadOnly {
@@ -53,26 +44,27 @@ func (o *ops) mutable() syscall.Errno {
 }
 
 func (o *ops) stat(ctx context.Context, path string) (vfs.Attr, syscall.Errno) {
-	attr, err := o.state.provider.Lstat(ctx, path)
+	attr, err := o.semantics().Stat(ctx, path)
 	if err != nil {
-		return vfs.Attr{}, errno(err)
+		return vfs.Attr{}, wops.Errno(err)
 	}
 	return attr, 0
 }
 
 // lookup resolves one name below a directory.
 func (o *ops) lookup(ctx context.Context, dir, name string) (vfs.Attr, syscall.Errno) {
-	if e := validName(name); e != 0 {
-		return vfs.Attr{}, e
+	attr, err := o.semantics().Lookup(ctx, dir, name)
+	if err != nil {
+		return vfs.Attr{}, wops.Errno(err)
 	}
-	return o.stat(ctx, joinPath(dir, name))
+	return attr, 0
 }
 
 // readdir lists a directory.
 func (o *ops) readdir(ctx context.Context, path string) ([]vfs.DirEntry, syscall.Errno) {
-	entries, err := o.state.provider.ReadDir(ctx, path)
+	entries, err := o.semantics().ReadDir(ctx, path)
 	if err != nil {
-		return nil, errno(err)
+		return nil, wops.Errno(err)
 	}
 	return entries, 0
 }
@@ -92,9 +84,9 @@ func (o *ops) open(ctx context.Context, path string, flags uint32, mode uint32) 
 			return nil, openPlan{}, e
 		}
 	}
-	handle, err := o.state.provider.Open(ctx, path, plan.coreFlag, plan.perm)
+	handle, _, err := o.semantics().Open(ctx, path, plan.coreFlag, plan.perm)
 	if err != nil {
-		return nil, openPlan{}, errno(err)
+		return nil, openPlan{}, wops.Errno(err)
 	}
 	return handle, plan, 0
 }
@@ -104,10 +96,6 @@ func (o *ops) create(ctx context.Context, dir, name string, flags uint32, mode u
 	if e := o.mutable(); e != 0 {
 		return nil, vfs.Attr{}, openPlan{}, e
 	}
-	if e := validName(name); e != 0 {
-		return nil, vfs.Attr{}, openPlan{}, e
-	}
-	path := joinPath(dir, name)
 	coreFlag := openFlagsForCreate(flags)
 	if coreFlag&os.O_CREATE == 0 {
 		coreFlag |= os.O_CREATE
@@ -116,14 +104,9 @@ func (o *ops) create(ctx context.Context, dir, name string, flags uint32, mode u
 	if perm == 0 {
 		perm = 0o644
 	}
-	handle, err := o.state.provider.Open(ctx, path, coreFlag, perm)
+	handle, attr, err := o.semantics().Create(ctx, dir, name, coreFlag, perm)
 	if err != nil {
-		return nil, vfs.Attr{}, openPlan{}, errno(err)
-	}
-	attr, err := handle.Stat()
-	if err != nil {
-		handle.Close()
-		return nil, vfs.Attr{}, openPlan{}, errno(err)
+		return nil, vfs.Attr{}, openPlan{}, wops.Errno(err)
 	}
 	return handle, attr, planOpen(flags, mode, attr, o.state.cfg), 0
 }
@@ -133,81 +116,54 @@ func (o *ops) mkdir(ctx context.Context, dir, name string, mode uint32) (vfs.Att
 	if e := o.mutable(); e != 0 {
 		return vfs.Attr{}, e
 	}
-	if e := validName(name); e != 0 {
-		return vfs.Attr{}, e
-	}
-	path := joinPath(dir, name)
 	perm := os.FileMode(mode & 0o7777)
 	if perm == 0 {
 		perm = 0o755
 	}
-	if err := o.state.provider.Mkdir(ctx, path, perm); err != nil {
-		return vfs.Attr{}, errno(err)
+	attr, err := o.semantics().Mkdir(ctx, dir, name, perm)
+	if err != nil {
+		return vfs.Attr{}, wops.Errno(err)
 	}
-	return o.stat(ctx, path)
+	return attr, 0
 }
 
 // remove deletes a file, symlink, or empty directory.
 func (o *ops) remove(ctx context.Context, dir, name string) syscall.Errno {
-	if e := o.mutable(); e != 0 {
-		return e
+	if err := o.semantics().Remove(ctx, dir, name); err != nil {
+		return wops.Errno(err)
 	}
-	if e := validName(name); e != 0 {
-		return e
-	}
-	path := joinPath(dir, name)
-	if err := o.state.provider.Remove(ctx, path); err != nil {
-		return errno(err)
-	}
-	o.state.inodes.forget(path)
+	o.state.inodes.forget(wops.Join(dir, name))
 	return 0
 }
 
 // rename moves one entry. Flags are rejected rather than ignored: RENAME_EXCHANGE
 // and RENAME_NOREPLACE have no core equivalent.
 func (o *ops) rename(ctx context.Context, fromDir, name, toDir, newName string, flags uint32) syscall.Errno {
-	if e := o.mutable(); e != 0 {
-		return e
-	}
 	if flags != 0 {
 		return syscall.EINVAL
 	}
-	if e := validName(name); e != 0 {
-		return e
+	if err := o.semantics().Rename(ctx, fromDir, name, toDir, newName); err != nil {
+		return wops.Errno(err)
 	}
-	if e := validName(newName); e != 0 {
-		return e
-	}
-	from := joinPath(fromDir, name)
-	to := joinPath(toDir, newName)
-	if err := o.state.provider.Rename(ctx, from, to); err != nil {
-		return errno(err)
-	}
-	o.state.inodes.rename(from, to)
+	o.state.inodes.rename(wops.Join(fromDir, name), wops.Join(toDir, newName))
 	return 0
 }
 
 // truncate sets the size of a file.
 func (o *ops) truncate(ctx context.Context, path string, size int64) syscall.Errno {
-	if e := o.mutable(); e != 0 {
-		return e
-	}
-	if err := o.state.provider.Truncate(ctx, path, size); err != nil {
-		return errno(err)
+	if err := o.semantics().Truncate(ctx, path, size); err != nil {
+		return wops.Errno(err)
 	}
 	return 0
 }
 
 // readlink returns a stored link target.
 func (o *ops) readlink(ctx context.Context, path string) ([]byte, syscall.Errno) {
-	attr, e := o.stat(ctx, path)
-	if e != 0 {
-		return nil, e
+	target, err := o.semantics().ReadLink(ctx, path)
+	if err != nil {
+		return nil, wops.Errno(err)
 	}
-	if attr.Kind != vfs.KindSymlink {
-		return nil, syscall.EINVAL
-	}
-	return []byte(attr.LinkTarget), 0
+	return []byte(target), 0
 }
 
 // statfs synthesizes mount statistics.
