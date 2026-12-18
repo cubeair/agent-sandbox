@@ -48,6 +48,10 @@ var (
 	// ErrNotEmpty reports a directory removal that would drop entries.
 	ErrNotEmpty = errors.New("directory not empty")
 
+	// ErrInvalid reports an operation on an entry of the wrong kind, such as
+	// readlink on a regular file.
+	ErrInvalid = errors.New("invalid argument")
+
 	// ErrPathEscapes reports a path or symlink target that leaves the virtual
 	// root. The VFS never follows such a link: the workspace is the boundary.
 	ErrPathEscapes = errors.New("path escapes the workspace")

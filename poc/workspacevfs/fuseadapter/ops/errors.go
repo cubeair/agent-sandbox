@@ -47,6 +47,7 @@ const (
 	ClassExists
 	ClassCorrupt
 	ClassInvalidName
+	ClassInvalidArgument
 	ClassUnsupported
 	ClassCanceled
 	ClassTimeout
@@ -86,6 +87,8 @@ func Classify(err error) Class {
 		return ClassCorrupt
 	case errors.Is(err, format.ErrInvalidPath), errors.Is(err, vfs.ErrCaseCollision):
 		return ClassInvalidName
+	case errors.Is(err, vfs.ErrInvalid):
+		return ClassInvalidArgument
 	case errors.Is(err, vfs.ErrUnsupported):
 		return ClassUnsupported
 	case errors.Is(err, context.Canceled):
@@ -124,8 +127,13 @@ func Errno(err error) syscall.Errno {
 		return syscall.EIO
 	case ClassInvalidName:
 		return syscall.EINVAL
+	case ClassInvalidArgument:
+		return syscall.EINVAL
 	case ClassUnsupported:
-		return syscall.ENOTSUP
+		// EOPNOTSUPP is the POSIX name for "this operation is not supported",
+		// and the value a caller checks after a refused hard link. On Linux it
+		// equals ENOTSUP; on darwin the two differ.
+		return syscall.EOPNOTSUPP
 	case ClassCanceled:
 		return syscall.EINTR
 	case ClassTimeout:

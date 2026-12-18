@@ -204,9 +204,22 @@ func (n *Node) Statfs(_ context.Context, out *fuse.StatfsOut) syscall.Errno {
 	return n.operations().statfs(out)
 }
 
-// Setattr supports size changes only. chmod, chown, and utimes would have to
-// invent metadata the snapshot does not store.
+// Setattr supports size and mode changes. chown and utimes would have to invent
+// metadata the snapshot does not store, so they stay unsupported.
 func (n *Node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	var handled uint32
+	if mode, ok := in.GetMode(); ok {
+		var e syscall.Errno
+		if file, ok := f.(*File); ok {
+			e = file.chmod(ctx, mode)
+		} else {
+			e = n.operations().chmod(ctx, n.path(), mode)
+		}
+		if e != 0 {
+			return e
+		}
+		handled |= fuse.FATTR_MODE
+	}
 	if size, ok := in.GetSize(); ok {
 		if n.state.cfg.ReadOnly {
 			return syscall.EROFS
@@ -220,7 +233,9 @@ func (n *Node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn,
 		if e != 0 {
 			return e
 		}
-	} else if in.Valid != 0 {
+		handled |= fuse.FATTR_SIZE
+	}
+	if in.Valid&^handled != 0 {
 		return syscall.ENOTSUP
 	}
 	return n.Getattr(ctx, f, out)
@@ -232,10 +247,16 @@ func (n *Node) Access(_ context.Context, _ uint32) syscall.Errno {
 	return 0
 }
 
-// Symlink is unsupported: a workspace snapshot preserves links but cannot
-// create them.
-func (n *Node) Symlink(_ context.Context, _, _ string, _ *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	return nil, syscall.ENOTSUP
+// Symlink creates a link. The target is stored verbatim; the next snapshot
+// records it as a symlink entry.
+func (n *Node) Symlink(ctx context.Context, target, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	attr, e := n.operations().symlink(ctx, n.path(), name, target)
+	if e != 0 {
+		return nil, e
+	}
+	child := n.newChild(ctx, name, attr)
+	n.state.fillEntry(out, attr, child.ino)
+	return child.EmbeddedInode(), 0
 }
 
 // Mknod is unsupported: the tree holds only files, directories, and symlinks.
@@ -243,9 +264,10 @@ func (n *Node) Mknod(_ context.Context, _ string, _ uint32, _ uint32, _ *fuse.En
 	return nil, syscall.ENOTSUP
 }
 
-// Link is unsupported: the tree has no hard links.
+// Link refuses a hard link with EOPNOTSUPP. The snapshot format describes links
+// by target; a second name for one inode has no representation.
 func (n *Node) Link(_ context.Context, _ fs.InodeEmbedder, _ string, _ *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	return nil, syscall.ENOTSUP
+	return nil, syscall.EOPNOTSUPP
 }
 
 // Getxattr is unsupported.

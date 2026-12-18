@@ -575,6 +575,109 @@ func (f *FS) mkdir(ctx context.Context, p string, mode os.FileMode) error {
 	return nil
 }
 
+// Symlink creates a symbolic link at p whose target is stored verbatim. The
+// link is an overlay entry: it lives in the writable spool and reaches the next
+// snapshot as a symlink entry, so a restore recreates a link rather than a copy.
+func (f *FS) Symlink(ctx context.Context, p, target string) error {
+	start := time.Now()
+	err := f.symlink(ctx, p, target)
+	f.emit(Event{Op: OpSymlink, Path: p, Duration: time.Since(start), Err: err})
+	return err
+}
+
+func (f *FS) symlink(ctx context.Context, p, target string) error {
+	if f.readOnly {
+		return fmt.Errorf("%w: symlink %s", ErrReadOnly, p)
+	}
+	if target == "" {
+		return fmt.Errorf("%w: symlink %s has an empty target", ErrUnsupported, p)
+	}
+	rel, err := Normalize(p)
+	if err != nil {
+		return err
+	}
+	if rel == "" {
+		return fmt.Errorf("%w: cannot replace the root with a symlink", ErrExists)
+	}
+	parentRel := parentPath(rel)
+	name := basePath(rel)
+	if err := format.ValidateName(name); err != nil {
+		return err
+	}
+	dirs, err := f.lockLoadedDirs(ctx, parentRel)
+	if err != nil {
+		return err
+	}
+	defer f.mu.Unlock()
+	parent := dirs[0]
+	if _, ok := parent.children[name]; ok {
+		return fmt.Errorf("%w: %s", ErrExists, rel)
+	}
+	created := &node{
+		kind:   KindSymlink,
+		mode:   0o777,
+		mtime:  f.now(),
+		name:   name,
+		parent: parent,
+		target: target,
+		seq:    f.seq.Add(1),
+	}
+	parent.children[name] = created
+	return nil
+}
+
+// Readlink returns the target stored for a symlink. It does not follow the
+// link.
+func (f *FS) Readlink(ctx context.Context, p string) (string, error) {
+	attr, err := f.lstat(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	if attr.Kind != KindSymlink {
+		return "", fmt.Errorf("%w: %s is a %s", ErrInvalid, p, kindName(attr.Kind))
+	}
+	return attr.LinkTarget, nil
+}
+
+// Chmod changes the permission bits of p. The mode is recorded on the overlay
+// node and written into the next snapshot, so a restore and a reopen both see
+// it. Like chmod(2) it follows a symlink in the final component.
+func (f *FS) Chmod(ctx context.Context, p string, mode os.FileMode) error {
+	start := time.Now()
+	err := f.chmod(ctx, p, mode)
+	f.emit(Event{Op: OpChmod, Path: p, Duration: time.Since(start), Err: err})
+	return err
+}
+
+func (f *FS) chmod(ctx context.Context, p string, mode os.FileMode) error {
+	if f.readOnly {
+		return fmt.Errorf("%w: chmod %s", ErrReadOnly, p)
+	}
+	rel, err := Normalize(p)
+	if err != nil {
+		return err
+	}
+	n, err := f.resolve(ctx, rel)
+	if err != nil {
+		return err
+	}
+	n.mu.Lock()
+	n.mode = int(mode.Perm())
+	n.mu.Unlock()
+	return nil
+}
+
+// Link refuses to create a hard link. Snapshots describe links by target, and a
+// hard link has no on-disk identity here, so the operation reports
+// ErrUnsupported instead of copying content behind the caller's back. The FUSE
+// adapter maps it to EOPNOTSUPP.
+func (f *FS) Link(ctx context.Context, existing, p string) error {
+	start := time.Now()
+	err := fmt.Errorf("%w: hard links are not supported (%s -> %s)", ErrUnsupported, existing, p)
+	f.emit(Event{Op: OpLink, Path: p, Duration: time.Since(start), Err: err})
+	return err
+}
+
 // Remove deletes a file, symlink, or empty directory.
 func (f *FS) Remove(ctx context.Context, p string) error {
 	start := time.Now()

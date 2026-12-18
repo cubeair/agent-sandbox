@@ -186,6 +186,52 @@ func TestReadlinkAndTruncate(t *testing.T) {
 	}
 }
 
+func TestSymlinkChmodAndHardLink(t *testing.T) {
+	o, provider := newTestOps(t)
+	ctx := context.Background()
+
+	attr, e := o.symlink(ctx, "", "new-link", "a.txt")
+	if e != 0 {
+		t.Fatalf("symlink = %v", e)
+	}
+	if attr.Kind != vfs.KindSymlink || attr.LinkTarget != "a.txt" {
+		t.Fatalf("symlink attr = %+v", attr)
+	}
+	if target, e := o.readlink(ctx, "new-link"); e != 0 || string(target) != "a.txt" {
+		t.Fatalf("readlink new link = %q, %v", target, e)
+	}
+	if _, e := o.symlink(ctx, "", "new-link", "dir"); e != syscall.EEXIST {
+		t.Fatalf("symlink over an existing entry = %v, want EEXIST", e)
+	}
+
+	if e := o.chmod(ctx, "a.txt", 0o600); e != 0 {
+		t.Fatalf("chmod = %v", e)
+	}
+	if entry, _ := provider.entry("a.txt"); entry.mode != 0o600 {
+		t.Fatalf("mode = %o, want 600", entry.mode)
+	}
+
+	if e := o.link(ctx, "", "hard", "a.txt"); e != syscall.EOPNOTSUPP {
+		t.Fatalf("link = %v, want EOPNOTSUPP", e)
+	}
+}
+
+func TestChmodReadOnlyAtOpsLayer(t *testing.T) {
+	provider := newFakeProvider()
+	adapter, err := New(Config{Provider: provider, ReadOnly: true})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	o := &ops{state: adapter.state}
+	ctx := context.Background()
+	if e := o.chmod(ctx, "a.txt", 0o600); e != syscall.EROFS {
+		t.Fatalf("chmod on a read-only mount = %v, want EROFS", e)
+	}
+	if _, e := o.symlink(ctx, "", "l", "a.txt"); e == 0 {
+		t.Fatal("symlink succeeded on a read-only mount")
+	}
+}
+
 func TestStatfsReportsSpoolSpace(t *testing.T) {
 	provider := newFakeProvider()
 	// A snapshot far larger than the disk makes the assertion meaningful.
@@ -232,14 +278,13 @@ func TestNodeUnsupportedOperations(t *testing.T) {
 	node := &Node{state: adapter.state}
 	ctx := context.Background()
 	var out fuse.EntryOut
-	if _, e := node.Symlink(ctx, "target", "name", &out); e != syscall.ENOTSUP {
-		t.Fatalf("Symlink = %v", e)
-	}
+	// Symlink is supported now and needs a mounted bridge to resolve n.path(),
+	// so it is covered by TestSymlinkChmodAndHardLink at the ops layer.
 	if _, e := node.Mknod(ctx, "name", 0o600, 0, &out); e != syscall.ENOTSUP {
 		t.Fatalf("Mknod = %v", e)
 	}
-	if _, e := node.Link(ctx, node, "name", &out); e != syscall.ENOTSUP {
-		t.Fatalf("Link = %v", e)
+	if _, e := node.Link(ctx, node, "name", &out); e != syscall.EOPNOTSUPP {
+		t.Fatalf("Link = %v, want EOPNOTSUPP", e)
 	}
 	if _, e := node.Getxattr(ctx, "user.x", nil); e != syscall.ENOTSUP {
 		t.Fatalf("Getxattr = %v", e)

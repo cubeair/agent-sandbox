@@ -74,6 +74,18 @@ func (p *CoreProvider) Mkdir(ctx context.Context, path string, mode os.FileMode)
 	return p.FS.Mkdir(ctx, path, mode)
 }
 
+func (p *CoreProvider) Symlink(ctx context.Context, path, target string) error {
+	return p.FS.Symlink(ctx, path, target)
+}
+
+func (p *CoreProvider) Chmod(ctx context.Context, path string, mode os.FileMode) error {
+	return p.FS.Chmod(ctx, path, mode)
+}
+
+func (p *CoreProvider) Link(ctx context.Context, existing, path string) error {
+	return p.FS.Link(ctx, existing, path)
+}
+
 func (p *CoreProvider) Remove(ctx context.Context, path string) error {
 	return p.FS.Remove(ctx, path)
 }

@@ -18,10 +18,13 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"syscall"
 
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
+
+	wops "sigs.k8s.io/agent-sandbox/poc/workspacevfs/fuseadapter/ops"
 )
 
 // File is one open file. It wraps exactly one core handle and never keeps a
@@ -136,22 +139,40 @@ func (f *File) Getattr(_ context.Context, out *fuse.AttrOut) syscall.Errno {
 	return 0
 }
 
-// Setattr supports truncation through the handle and rejects everything else.
+// Setattr supports truncation and mode changes through the handle, and rejects
+// everything else.
 func (f *File) Setattr(ctx context.Context, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	if f.state.cfg.ReadOnly {
 		return syscall.EROFS
 	}
-	size, ok := in.GetSize()
-	if !ok {
-		if in.Valid != 0 {
-			return syscall.ENOTSUP
+	var handled uint32
+	if mode, ok := in.GetMode(); ok {
+		if e := f.chmod(ctx, mode); e != 0 {
+			return e
 		}
-		return f.Getattr(ctx, out)
+		handled |= fuse.FATTR_MODE
 	}
-	if err := f.handle.Truncate(int64(size)); err != nil {
-		return errno(err)
+	if size, ok := in.GetSize(); ok {
+		if err := f.handle.Truncate(int64(size)); err != nil {
+			return errno(err)
+		}
+		handled |= fuse.FATTR_SIZE
+	}
+	if in.Valid&^handled != 0 {
+		return syscall.ENOTSUP
 	}
 	return f.Getattr(ctx, out)
+}
+
+// chmod changes the permission bits of the open file.
+func (f *File) chmod(ctx context.Context, mode uint32) syscall.Errno {
+	if f.state.cfg.ReadOnly {
+		return syscall.EROFS
+	}
+	if err := f.state.sem.Chmod(ctx, f.handle.Path(), os.FileMode(mode&0o7777)); err != nil {
+		return wops.Errno(err)
+	}
+	return 0
 }
 
 // PassthroughFd always declines. Handing the host descriptor to the kernel

@@ -203,6 +203,31 @@ func (p *fakeProvider) Mkdir(_ context.Context, path string, mode os.FileMode) e
 	return nil
 }
 
+func (p *fakeProvider) Symlink(_ context.Context, path, target string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, ok := p.entries[path]; ok {
+		return vfs.ErrExists
+	}
+	p.entries[path] = &fakeEntry{kind: vfs.KindSymlink, mode: 0o777, link: target, mtime: time.Unix(2002, 0)}
+	return nil
+}
+
+func (p *fakeProvider) Chmod(_ context.Context, path string, mode os.FileMode) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e, ok := p.entries[path]
+	if !ok {
+		return vfs.ErrNotFound
+	}
+	e.mode = int(mode.Perm())
+	return nil
+}
+
+func (p *fakeProvider) Link(_ context.Context, _, _ string) error {
+	return vfs.ErrUnsupported
+}
+
 func (p *fakeProvider) Remove(_ context.Context, path string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()

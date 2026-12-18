@@ -166,12 +166,21 @@ func TestFileSetattrTruncates(t *testing.T) {
 	other := &fuse.SetAttrIn{}
 	other.Valid = fuse.FATTR_MODE
 	other.Mode = 0o600
-	if e := file.Setattr(context.Background(), other, &out); e != syscall.ENOTSUP {
-		t.Fatalf("setattr mode = %v, want ENOTSUP", e)
+	if e := file.Setattr(context.Background(), other, &out); e != 0 {
+		t.Fatalf("setattr mode = %v", e)
+	}
+	if entry, _ := provider.entry("a.txt"); entry.mode != 0o600 {
+		t.Fatalf("mode after fchmod = %o, want 600", entry.mode)
+	}
+	// Ownership is still not stored.
+	owner := &fuse.SetAttrIn{}
+	owner.Valid = fuse.FATTR_UID
+	if e := file.Setattr(context.Background(), owner, &out); e != syscall.ENOTSUP {
+		t.Fatalf("setattr uid = %v, want ENOTSUP", e)
 	}
 }
 
-func TestNodeSetattrRejectsMetadataChanges(t *testing.T) {
+func TestNodeSetattrStoresMode(t *testing.T) {
 	provider := newFakeProvider()
 	file := openTestFile(t, provider, "a.txt", os.O_RDONLY)
 	defer func() { _ = file.Release(context.Background()) }()
@@ -181,9 +190,16 @@ func TestNodeSetattrRejectsMetadataChanges(t *testing.T) {
 	in.Valid = fuse.FATTR_MODE
 	in.Mode = 0o600
 	var out fuse.AttrOut
-	// chmod cannot be stored: the snapshot has no owner or mode changes.
-	if e := node.Setattr(context.Background(), file, in, &out); e != syscall.ENOTSUP {
-		t.Fatalf("chmod through the node = %v, want ENOTSUP", e)
+	if e := node.Setattr(context.Background(), file, in, &out); e != 0 {
+		t.Fatalf("chmod through the node = %v", e)
+	}
+	if entry, _ := provider.entry("a.txt"); entry.mode != 0o600 {
+		t.Fatalf("mode after chmod = %o, want 600", entry.mode)
+	}
+	times := &fuse.SetAttrIn{}
+	times.Valid = fuse.FATTR_MTIME
+	if e := node.Setattr(context.Background(), file, times, &out); e != syscall.ENOTSUP {
+		t.Fatalf("utimes through the node = %v, want ENOTSUP", e)
 	}
 }
 

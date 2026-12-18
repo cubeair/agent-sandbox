@@ -260,12 +260,22 @@ once, because `Snapshot` chunks every spooled node and an empty file is content
 too. `rename` and `remove` only change the tree.
 
 Overlay operations: `Open` with `O_CREATE`, `O_EXCL`, `O_TRUNC`, `O_APPEND`;
-`Mkdir`; `Remove` (files, symlinks, empty directories); `Rename` (replace
-semantics, refusing to move a directory into itself); `Truncate` (grow fills
-with zeros); `Write` and `WriteAt`. On a read-only volume `O_CREATE` fails with
-`ErrReadOnly` only when it would create a file, and `O_EXCL` on an existing path
-returns `ErrExists`; opening an existing file with `O_RDONLY|O_CREATE` succeeds,
-as POSIX treats `O_CREAT` without `O_EXCL`.
+`Mkdir`; `Symlink`; `Chmod`; `Remove` (files, symlinks, empty directories);
+`Rename` (replace semantics, refusing to move a directory into itself);
+`Truncate` (grow fills with zeros); `Write` and `WriteAt`. A created symlink is
+stored in the spool and becomes a `symlink` entry with its target in the next
+snapshot, so a restore recreates a link rather than a copy. `Chmod` records the
+permission bits on the overlay node; the next snapshot writes them into the
+entry, and a reopen or restore returns them. On a read-only volume `O_CREATE`
+fails with `ErrReadOnly` only when it would create a file, `Chmod` and `Symlink`
+return `ErrReadOnly`, and `O_EXCL` on an existing path returns `ErrExists`;
+opening an existing file with `O_RDONLY|O_CREATE` succeeds, as POSIX treats
+`O_CREAT` without `O_EXCL`.
+
+Hard links are refused with `ErrUnsupported`, which the FUSE adapter reports as
+`EOPNOTSUPP`: a snapshot describes links by target, so a second name for one
+inode has no representation. Extended attributes are not stored either; both
+transports answer `ENOTSUP`.
 
 An open handle survives `rename` and `remove`: it points at the node, not at the
 path. Handles serialize their own operations, so two goroutines on one handle
@@ -284,10 +294,11 @@ listed in section 10.
 
 These return an explicit error rather than pretending:
 
-- `O_SYNC`/`O_DSYNC`, `mmap`, `ioctl`, `fallocate`, `xattr`, `chmod`/`chown`,
-  `utimes`, `link`, `readlink` as a system call (the API reports link targets
-  through `Attr`), `fsync` of a directory.
-- Hard links, sparse files, file locking.
+- `O_SYNC`/`O_DSYNC`, `mmap`, `ioctl`, `fallocate`, `xattr`, `chown`, `utimes`,
+  `readlink` as a system call (the API reports link targets through `Attr`),
+  `fsync` of a directory.
+- Hard links: `Link` returns `ErrUnsupported`, and the mount answers
+  `EOPNOTSUPP`. Sparse files and file locking are also unsupported.
 - Opening a directory as a file, and executing a file.
 - `O_APPEND` is not atomic across writers.
 - Concurrent writes to one file from several processes: the last writer wins in
@@ -591,9 +602,10 @@ What a future adapter must add, and what this code deliberately does not do:
 - **Inode identity and lifetime.** The VFS addresses nodes by path and keeps an
   in-memory tree; FUSE wants stable inode numbers with lookup/forget counts. The
   tree already has a per-node sequence number to build on.
-- **Attribute changes.** `chmod`, `chown`, `utimes`, and `xattr` are not
-  implemented; a read-write mount would need them before it could replace a bind
-  mount.
+- **Attribute changes.** `chmod` is supported and persisted through snapshots.
+  `chown`, `utimes`, and `xattr` are not implemented; a read-write mount that
+  needs them would have to store owner and time metadata the snapshot format
+  does not carry.
 - **Interrupts and deadlines.** `Handle` carries a context, but a FUSE interrupt
   must cancel an in-flight chunk fetch; the cache already propagates
   cancellation, so the adapter needs to pass a per-request context.

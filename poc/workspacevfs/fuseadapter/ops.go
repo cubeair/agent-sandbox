@@ -127,6 +127,35 @@ func (o *ops) mkdir(ctx context.Context, dir, name string, mode uint32) (vfs.Att
 	return attr, 0
 }
 
+// symlink creates a link whose target is stored verbatim.
+func (o *ops) symlink(ctx context.Context, dir, name, target string) (vfs.Attr, syscall.Errno) {
+	attr, err := o.semantics().Symlink(ctx, dir, name, target)
+	if err != nil {
+		return vfs.Attr{}, wops.Errno(err)
+	}
+	return attr, 0
+}
+
+// chmod changes permission bits. Read-only is checked here so a transport
+// cannot forget it.
+func (o *ops) chmod(ctx context.Context, path string, mode uint32) syscall.Errno {
+	if e := o.mutable(); e != 0 {
+		return e
+	}
+	if err := o.semantics().Chmod(ctx, path, os.FileMode(mode&0o7777)); err != nil {
+		return wops.Errno(err)
+	}
+	return 0
+}
+
+// link refuses a hard link; the error class maps to EOPNOTSUPP.
+func (o *ops) link(ctx context.Context, dir, name, existing string) syscall.Errno {
+	if err := o.semantics().Link(ctx, dir, name, existing); err != nil {
+		return wops.Errno(err)
+	}
+	return 0
+}
+
 // remove deletes a file, symlink, or empty directory.
 func (o *ops) remove(ctx context.Context, dir, name string) syscall.Errno {
 	if err := o.semantics().Remove(ctx, dir, name); err != nil {

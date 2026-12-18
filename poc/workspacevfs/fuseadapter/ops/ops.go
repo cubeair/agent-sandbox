@@ -22,7 +22,6 @@ import (
 	"strings"
 	"sync"
 
-	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
 
@@ -41,6 +40,9 @@ type Provider interface {
 	ReadDir(ctx context.Context, path string) ([]vfs.DirEntry, error)
 	Open(ctx context.Context, path string, flag int, perm os.FileMode) (Handle, error)
 	Mkdir(ctx context.Context, path string, mode os.FileMode) error
+	Symlink(ctx context.Context, path, target string) error
+	Chmod(ctx context.Context, path string, mode os.FileMode) error
+	Link(ctx context.Context, existing, path string) error
 	Remove(ctx context.Context, path string) error
 	Rename(ctx context.Context, from, to string) error
 	Truncate(ctx context.Context, path string, size int64) error
@@ -234,6 +236,50 @@ func (o *Ops) Mkdir(ctx context.Context, dir, name string, mode os.FileMode) (At
 	return o.provider.Lstat(ctx, rel)
 }
 
+// Symlink creates a link whose target is stored verbatim.
+func (o *Ops) Symlink(ctx context.Context, dir, name, target string) (Attr, error) {
+	if o.cfg.ReadOnly {
+		return Attr{}, fmt.Errorf("%w: symlink %s", vfs.ErrReadOnly, Join(dir, name))
+	}
+	if err := ValidName(name); err != nil {
+		return Attr{}, err
+	}
+	rel, err := o.Resolve(ctx, Join(dir, name))
+	if err != nil {
+		return Attr{}, err
+	}
+	if err := o.provider.Symlink(ctx, rel, target); err != nil {
+		return Attr{}, err
+	}
+	return o.provider.Lstat(ctx, rel)
+}
+
+// Chmod changes permission bits. A transport that cannot express chmod leaves
+// this unimplemented; both of ours can.
+func (o *Ops) Chmod(ctx context.Context, p string, mode os.FileMode) error {
+	if o.cfg.ReadOnly {
+		return fmt.Errorf("%w: chmod %s", vfs.ErrReadOnly, p)
+	}
+	rel, err := o.Resolve(ctx, p)
+	if err != nil {
+		return err
+	}
+	return o.provider.Chmod(ctx, rel, mode)
+}
+
+// Link refuses a hard link. A snapshot records links by target, so a second
+// name for the same content has no representation; the error class maps to
+// EOPNOTSUPP.
+func (o *Ops) Link(ctx context.Context, dir, name, existing string) error {
+	if o.cfg.ReadOnly {
+		return fmt.Errorf("%w: link %s", vfs.ErrReadOnly, Join(dir, name))
+	}
+	if err := ValidName(name); err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: hard links are not supported", vfs.ErrUnsupported)
+}
+
 // Remove deletes a file, symlink, or empty directory.
 func (o *Ops) Remove(ctx context.Context, dir, name string) error {
 	if o.cfg.ReadOnly {
@@ -306,12 +352,12 @@ func (o *Ops) Truncate(ctx context.Context, p string, size int64) error {
 
 // ReadLink returns a stored link target without following it.
 func (o *Ops) ReadLink(ctx context.Context, p string) (string, error) {
-	attr, err := o.Stat(ctx, p)
+	attr, err := o.Lstat(ctx, p)
 	if err != nil {
 		return "", err
 	}
 	if attr.Kind != vfs.KindSymlink {
-		return "", fmt.Errorf("%w: %s is not a symlink", format.ErrInvalidPath, p)
+		return "", fmt.Errorf("%w: %s is not a symlink", vfs.ErrInvalid, p)
 	}
 	return attr.LinkTarget, nil
 }
