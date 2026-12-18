@@ -603,7 +603,9 @@ What a future adapter must add, and what this code deliberately does not do:
   in-memory tree; FUSE wants stable inode numbers with lookup/forget counts. The
   tree already has a per-node sequence number to build on.
 - **Attribute changes.** `chmod` is supported and persisted through snapshots.
-  `chown`, `utimes`, and `xattr` are not implemented; a read-write mount that
+  `truncate` and `ftruncate` resize a file in the spool, growing with zeros and
+  shrinking in place; a snapshot records the new size. `chown`, `utimes`, and
+  `xattr` are not implemented; a read-write mount that
   needs them would have to store owner and time metadata the snapshot format
   does not carry.
 - **Interrupts and deadlines.** `Handle` carries a context, but a FUSE interrupt

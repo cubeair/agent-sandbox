@@ -108,7 +108,11 @@ darwin builds never include it.
   so numbers change across mounts.
 - **Attributes report the mounting user.** A snapshot stores permission bits but
   no owner, so every entry reports `UID`/`GID` from the config. `chmod` is
-  stored and survives a snapshot; `chown` and `utimes` return `ENOTSUP`.
+  stored and survives a snapshot; `truncate` and `ftruncate` resize the file in
+  the spool, filling a grown tail with zeros; `chown` and `utimes` return
+  `ENOTSUP`. A truncate request carries kernel bookkeeping bits such as
+  `FATTR_FH`; only real attribute changes are checked against what the adapter
+  supports.
 - **Unsupported operations fail.** `mknod`, `link`, xattrs, ACLs, locks, and
   `fallocate` return `ENOTSUP`. `copy_file_range` is not implemented
   either, but the kernel never asks the adapter: on Linux 6.18 it copies the

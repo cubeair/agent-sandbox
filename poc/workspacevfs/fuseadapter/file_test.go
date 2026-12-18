@@ -203,6 +203,64 @@ func TestNodeSetattrStoresMode(t *testing.T) {
 	}
 }
 
+func TestNodeSetattrTruncateThroughHandle(t *testing.T) {
+	provider := newFakeProvider()
+	file := openTestFile(t, provider, "a.txt", os.O_RDWR)
+	defer func() { _ = file.Release(context.Background()) }()
+	node := &Node{state: file.state}
+
+	// This is the request the kernel sends for O_TRUNC and for ftruncate: the
+	// size, the handle, and its own bookkeeping bits. Treating the bookkeeping
+	// as an unsupported attribute made truncate fail with EOPNOTSUPP.
+	in := &fuse.SetAttrIn{}
+	in.Valid = fuse.FATTR_SIZE | fuse.FATTR_FH | fuse.FATTR_CTIME | fuse.FATTR_KILL_SUIDGID
+	in.Size = 5
+	var out fuse.AttrOut
+	if e := node.Setattr(context.Background(), file, in, &out); e != 0 {
+		t.Fatalf("setattr size with kernel bits = %v, want success", e)
+	}
+	if out.Size != 5 {
+		t.Fatalf("size after truncate = %d, want 5", out.Size)
+	}
+	if entry, _ := provider.entry("a.txt"); string(entry.data) != "hello" {
+		t.Fatalf("content after truncate = %q, want hello", entry.data)
+	}
+	// The transport has no cursor: a read still starts at the offset the
+	// request names, and the truncate did not change that.
+	result, e := file.Read(context.Background(), make([]byte, 4), 1)
+	if e != 0 {
+		t.Fatalf("read after truncate = %v", e)
+	}
+	got, status := result.Bytes(nil)
+	if status != fuse.OK || string(got) != "ello" {
+		t.Fatalf("read at 1 = %q (%v), want ello", got, status)
+	}
+}
+
+func TestTruncatePathErrnos(t *testing.T) {
+	provider := newFakeProvider()
+	ctx := context.Background()
+	adapter, err := New(Config{Provider: provider})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	o := &ops{state: adapter.state}
+	if e := o.truncate(ctx, "missing.txt", 1); e != syscall.ENOENT {
+		t.Fatalf("truncate missing = %v, want ENOENT", e)
+	}
+	if e := o.truncate(ctx, "dir", 1); e != syscall.EISDIR {
+		t.Fatalf("truncate directory = %v, want EISDIR", e)
+	}
+
+	readOnly, err := New(Config{Provider: provider, ReadOnly: true})
+	if err != nil {
+		t.Fatalf("New read-only: %v", err)
+	}
+	if e := (&ops{state: readOnly.state}).truncate(ctx, "a.txt", 1); e != syscall.EROFS {
+		t.Fatalf("truncate read-only = %v, want EROFS", e)
+	}
+}
+
 func TestFileGetattrUsesHandle(t *testing.T) {
 	provider := newFakeProvider()
 	file := openTestFile(t, provider, "a.txt", 0)

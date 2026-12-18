@@ -158,7 +158,7 @@ func (f *File) Setattr(ctx context.Context, in *fuse.SetAttrIn, out *fuse.AttrOu
 		}
 		handled |= fuse.FATTR_SIZE
 	}
-	if in.Valid&^handled != 0 {
+	if in.Valid&^handled&^setattrBookkeeping != 0 {
 		return syscall.ENOTSUP
 	}
 	return f.Getattr(ctx, out)

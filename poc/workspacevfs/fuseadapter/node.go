@@ -204,6 +204,14 @@ func (n *Node) Statfs(_ context.Context, out *fuse.StatfsOut) syscall.Errno {
 	return n.operations().statfs(out)
 }
 
+// setattrBookkeeping lists the Valid bits that accompany a change without
+// being one. The kernel sets FATTR_FH whenever it sends a file handle, so a
+// truncate on an open file carries it; FATTR_LOCKOWNER and FATTR_CTIME are
+// kernel bookkeeping; FATTR_KILL_SUIDGID asks to drop setuid bits, which a
+// snapshot does not model. Rejecting those bits made every truncate that
+// arrived with a handle fail with ENOTSUP.
+const setattrBookkeeping = fuse.FATTR_FH | fuse.FATTR_LOCKOWNER | fuse.FATTR_CTIME | fuse.FATTR_KILL_SUIDGID
+
 // Setattr supports size and mode changes. chown and utimes would have to invent
 // metadata the snapshot does not store, so they stay unsupported.
 func (n *Node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
@@ -235,7 +243,7 @@ func (n *Node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn,
 		}
 		handled |= fuse.FATTR_SIZE
 	}
-	if in.Valid&^handled != 0 {
+	if in.Valid&^handled&^setattrBookkeeping != 0 {
 		return syscall.ENOTSUP
 	}
 	return n.Getattr(ctx, f, out)

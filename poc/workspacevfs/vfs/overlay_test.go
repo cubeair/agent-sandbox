@@ -19,6 +19,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -448,6 +449,117 @@ func TestSnapshotAfterTruncate(t *testing.T) {
 	restored := f.open(Options{ID: result.ID, ReadOnly: true})
 	if got := readAll(t, restored, "a.txt"); got != "" {
 		t.Fatalf("a.txt after O_TRUNC = %q, want empty", got)
+	}
+}
+
+// TestTruncateGrowsWithZerosAndPersists exercises explicit truncation in both
+// directions and checks that a snapshot, a reopen, and a restore all report the
+// same size and bytes.
+func TestTruncateGrowsWithZerosAndPersists(t *testing.T) {
+	f := newFixture(t)
+	original := strings.Repeat("x", 100)
+	f.write("a.txt", original)
+	f.build()
+	fs := f.open(Options{SpoolDir: t.TempDir()})
+	ctx := context.Background()
+
+	if err := fs.Truncate(ctx, "a.txt", 600); err != nil {
+		t.Fatalf("Truncate up: %v", err)
+	}
+	attr, err := fs.Stat(ctx, "a.txt")
+	if err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	if attr.Size != 600 {
+		t.Fatalf("size after grow = %d, want 600", attr.Size)
+	}
+	grown := readAll(t, fs, "a.txt")
+	if len(grown) != 600 {
+		t.Fatalf("read after grow = %d bytes, want 600", len(grown))
+	}
+	if grown[:100] != original {
+		t.Fatal("growing rewrote the original bytes")
+	}
+	for i := 100; i < 600; i++ {
+		if grown[i] != 0 {
+			t.Fatalf("byte %d after grow = %q, want zero", i, grown[i])
+		}
+	}
+
+	if err := fs.Truncate(ctx, "a.txt", 100); err != nil {
+		t.Fatalf("Truncate down: %v", err)
+	}
+	if got := readAll(t, fs, "a.txt"); got != original {
+		t.Fatalf("read after shrink = %q, want the original 100 bytes", got)
+	}
+
+	result, err := fs.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	if result.Stats.Bytes != 100 {
+		t.Fatalf("snapshot bytes = %d, want 100", result.Stats.Bytes)
+	}
+	if _, err := Verify(ctx, f.snaps, f.openCache(), result.ID); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+
+	reopened := f.open(Options{ID: result.ID, SpoolDir: t.TempDir()})
+	attr, err = reopened.Stat(ctx, "a.txt")
+	if err != nil {
+		t.Fatalf("Stat reopened: %v", err)
+	}
+	if attr.Size != 100 {
+		t.Fatalf("reopened size = %d, want 100", attr.Size)
+	}
+	if got := readAll(t, reopened, "a.txt"); got != original {
+		t.Fatalf("reopened content = %q, want the original 100 bytes", got)
+	}
+
+	target := filepath.Join(t.TempDir(), "restore")
+	if _, err := Restore(ctx, f.snaps, f.openCache(), result.ID, RestoreOptions{Target: target}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	restored, err := os.ReadFile(filepath.Join(target, "a.txt"))
+	if err != nil {
+		t.Fatalf("read restored file: %v", err)
+	}
+	if string(restored) != original {
+		t.Fatalf("restored content = %q, want the original 100 bytes", restored)
+	}
+}
+
+// TestOTruncAndTruncateAgree pins that opening with O_TRUNC and calling
+// Truncate(0) leave a file in the same state.
+func TestOTruncAndTruncateAgree(t *testing.T) {
+	f := newFixture(t)
+	f.write("open.txt", strings.Repeat("a", 600))
+	f.write("explicit.txt", strings.Repeat("b", 600))
+	f.build()
+	fs := f.open(Options{SpoolDir: t.TempDir()})
+	ctx := context.Background()
+
+	handle, err := fs.Open(ctx, "open.txt", os.O_RDWR|os.O_TRUNC, 0o644)
+	if err != nil {
+		t.Fatalf("Open(O_TRUNC): %v", err)
+	}
+	if err := handle.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := fs.Truncate(ctx, "explicit.txt", 0); err != nil {
+		t.Fatalf("Truncate(0): %v", err)
+	}
+	for _, name := range []string{"open.txt", "explicit.txt"} {
+		attr, err := fs.Stat(ctx, name)
+		if err != nil {
+			t.Fatalf("Stat %s: %v", name, err)
+		}
+		if attr.Size != 0 {
+			t.Fatalf("%s size = %d, want 0", name, attr.Size)
+		}
+		if got := readAll(t, fs, name); got != "" {
+			t.Fatalf("%s content = %q, want empty", name, got)
+		}
 	}
 }
 
