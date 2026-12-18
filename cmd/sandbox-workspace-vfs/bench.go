@@ -49,7 +49,7 @@ func runBench(ctx context.Context, args []string) error {
 	treePrefetch := fs.Int("tree-prefetch", 0, "metadata-only child tree prefetch queue (0 disables)")
 	pocCommit := fs.String("poc-commit", buildCommit(), "source commit the binary was built from (default: build info)")
 	pocTree := fs.String("poc-tree", "", "source tree the binary was built from")
-	variantsFlag := fs.String("variants", "A,B,C", "variants to run: A, B, C, H (H is the cold-start injection point)")
+	variantsFlag := fs.String("variants", "A,B,C", "variants to run: A, B, C, H, W (W is the bounded prewarm experiment)")
 	policy := &policyFlags{}
 	policy.register(fs)
 	auto := fs.Bool("auto", false, "add the auto A/B variant to the comparison")
@@ -145,6 +145,8 @@ func parseVariants(value string) ([]bench.Variant, error) {
 			out = append(out, bench.VariantAdaptive)
 		case "H":
 			out = append(out, bench.VariantColdstart)
+		case "W":
+			out = append(out, bench.VariantPrewarm)
 		case "":
 		default:
 			return nil, fmt.Errorf("unknown variant %q", item)
@@ -161,7 +163,7 @@ func parseVariants(value string) ([]bench.Variant, error) {
 func variantPolicy(base access.Config, variant bench.Variant) access.Config {
 	cfg := base
 	switch variant {
-	case bench.VariantOnDemand:
+	case bench.VariantOnDemand, bench.VariantPrewarm:
 		cfg.Mode = access.ModeOff
 		cfg.Prefetch = access.PrefetchOff
 		cfg.Coldstart = access.ColdstartOff
@@ -356,11 +358,15 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, sourceRoot, ru
 					results = append(results, result)
 					if result.Auto != nil {
 						fmt.Fprintf(os.Stderr, "bench: auto %s rep %d s%d %s\n", kind, rep, trace.Session, result.Auto.Decision)
-						if result.Auto.Warm.Attempted {
-							fmt.Fprintf(os.Stderr, "bench: auto %s rep %d s%d warm files=%d bytes=%d ms=%d complete=%t budget=%t fallback=%q\n",
-								kind, rep, trace.Session, result.Auto.Warm.Files, result.Auto.Warm.Bytes,
-								result.Auto.Warm.Ms, result.Auto.Warm.Complete, result.Auto.Warm.Budget,
-								result.Auto.Warm.Fallback)
+					}
+					if result.Prewarm != nil {
+						fmt.Fprintf(os.Stderr, "bench: prewarm %s rep %d s%d allowed=%t reason=%q\n",
+							kind, rep, trace.Session, result.Prewarm.Allowed, result.Prewarm.Reason)
+						if result.Prewarm.Warm.Attempted {
+							fmt.Fprintf(os.Stderr, "bench: prewarm %s rep %d s%d warm files=%d bytes=%d ms=%d complete=%t budget=%t fallback=%q\n",
+								kind, rep, trace.Session, result.Prewarm.Warm.Files, result.Prewarm.Warm.Bytes,
+								result.Prewarm.Warm.Ms, result.Prewarm.Warm.Complete, result.Prewarm.Warm.Budget,
+								result.Prewarm.Warm.Fallback)
 						}
 					}
 					if result.Bundle.Objects > 0 {

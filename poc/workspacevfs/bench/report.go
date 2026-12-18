@@ -165,7 +165,14 @@ func Summarize(results []SessionResult) []Row {
 					mode += "->" + string(decision.Target)
 				}
 				autoModes[mode] = struct{}{}
-				if session.Auto.Warm.Fallback != "" {
+			}
+			if session.Prewarm != nil {
+				mode := "W"
+				if !session.Prewarm.Allowed {
+					mode = "W->B"
+				}
+				autoModes[mode] = struct{}{}
+				if session.Prewarm.Warm.Fallback != "" {
 					autoFallbacks++
 				}
 			}
@@ -282,7 +289,9 @@ func writeSessionsCSV(path string, meta Meta, results []SessionResult) error {
 			target = string(result.Auto.Decision.Target)
 			ratio = result.Auto.Decision.Ratio
 			known = result.Auto.Decision.RatioKnown
-			warm = result.Auto.Warm
+		}
+		if result.Prewarm != nil {
+			warm = result.Prewarm.Warm
 			fallback = warm.Fallback
 		}
 		if _, err := fmt.Fprintf(file, "%s,%s,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.4f,%d,%d,%d,%d,%d,%d,%s,%s,%s,%.4f,%t,%t,%d,%d,%d,%t,%s,%d,%d,%d\n",

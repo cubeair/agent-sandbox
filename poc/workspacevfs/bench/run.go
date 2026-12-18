@@ -51,9 +51,15 @@ const (
 	// on-demand path with the heuristic on, and no model to start from.
 	VariantColdstart Variant = "H"
 
-	// VariantAuto chooses between a bounded warm and on demand for every
-	// session. It is only measured when the benchmark is started with --auto.
+	// VariantAuto chooses between a restore and on demand for every session.
+	// It is only measured when the benchmark is started with --auto.
 	VariantAuto Variant = "auto"
+
+	// VariantPrewarm serves the trace on demand with one bounded prewarm before
+	// the first operation. It is an experiment, not an auto decision: the
+	// density gate may refuse the prewarm, and then the session is exactly the
+	// on-demand path.
+	VariantPrewarm Variant = "W"
 )
 
 // RunOptions describes one session run.
@@ -103,9 +109,9 @@ type RunOptions struct {
 	// standalone session means.
 	Auto *AutoChooser
 
-	// AutoWarmTimeout overrides AutoWarmTimeout. Tests use it to force the
+	// PrewarmTimeout overrides PrewarmTimeout. Tests use it to force the
 	// timeout path without waiting eight seconds.
-	AutoWarmTimeout time.Duration
+	PrewarmTimeout time.Duration
 
 	// BundleTree loads directory metadata in bundles when the VFS opens. It is
 	// ignored by the full-restore variant.
@@ -115,16 +121,21 @@ type RunOptions struct {
 	BundleBytes int64
 }
 
-// AutoResult records what the auto variant decided and how the warm ended.
+// AutoResult records what the auto variant decided.
 type AutoResult struct {
 	Decision AutoDecision `json:"decision"`
 
 	// SessionRatio is the read share this session actually asked for. The
 	// chooser folds it into the next decision.
 	SessionRatio float64 `json:"sessionRatio"`
+}
 
-	// Warm describes the bounded prefetch that precedes an A session.
-	Warm WarmResult `json:"warm"`
+// PrewarmResult records whether the density gate allowed a prewarm and how the
+// bounded prefetch ended.
+type PrewarmResult struct {
+	Allowed bool       `json:"allowed"`
+	Reason  string     `json:"reason,omitempty"`
+	Warm    WarmResult `json:"warm"`
 }
 
 // WarmResult describes one bounded warm attempt.
@@ -170,6 +181,9 @@ type SessionResult struct {
 	// Auto is set only for VariantAuto.
 	Auto *AutoResult `json:"auto,omitempty"`
 
+	// Prewarm is set only for VariantPrewarm.
+	Prewarm *PrewarmResult `json:"prewarm,omitempty"`
+
 	// Bundle is what the metadata loader requested when BundleTree was on.
 	Bundle vfs.BundleStats `json:"bundle"`
 }
@@ -195,6 +209,8 @@ func RunSession(ctx context.Context, opts RunOptions) (SessionResult, error) {
 		return runFull(ctx, opts, ops, result)
 	case VariantOnDemand, VariantAdaptive, VariantColdstart:
 		return runVFS(ctx, opts, ops, result, nil)
+	case VariantPrewarm:
+		return runPrewarm(ctx, opts, ops, result)
 	case VariantAuto:
 		return runAuto(ctx, opts, ops, result)
 	default:
@@ -498,13 +514,16 @@ func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult
 }
 
 // runAuto picks a path from the manifest statistics and the session history,
-// then runs the trace through the same VFS either way.
+// then runs the trace either against a restored directory or through the VFS.
 //
-// A warm is a bounded prefetch before the first trace operation. Whether it
-// finishes, hits its byte budget, times out, or fails, the trace reads through
-// the VFS: a warm can only turn a future fetch into a cache hit, so content is
-// byte-identical to the on-demand path and a failed warm never fails the
-// session.
+// The two paths do different work on purpose. A restores the snapshot, so its
+// first read latency includes the restore. B serves the trace through the VFS.
+// A prewarm is never used as A: a prefetch is cheaper than a restore and would
+// make the comparison meaningless.
+//
+// Sessions that cannot use the model decide before it loads: a manifest above
+// the restore ceiling, a workspace with no session history, and a manifest
+// small enough that a restore always loses go straight to on demand.
 func runAuto(ctx context.Context, opts RunOptions, ops []Op, result SessionResult) (SessionResult, error) {
 	chooser := opts.Auto
 	if chooser == nil {
@@ -514,41 +533,72 @@ func runAuto(ctx context.Context, opts RunOptions, ops []Op, result SessionResul
 	if err != nil {
 		return result, fmt.Errorf("auto: load manifest: %w", err)
 	}
-	decision := chooser.Choose(AutoInput{
-		Stats: ManifestStats{
-			Bytes: snapshot.Stats.Bytes,
-			Files: snapshot.Stats.Files,
-			Dirs:  snapshot.Stats.Dirs,
-		},
-		SnapshotID: string(opts.SnapshotID),
-		CacheID:    opts.CacheDir,
-	})
+	stats := ManifestStats{
+		Bytes: snapshot.Stats.Bytes,
+		Files: snapshot.Stats.Files,
+		Dirs:  snapshot.Stats.Dirs,
+	}
+	decision, short := shortCircuit(stats, chooser)
+	if !short {
+		decision = chooser.Choose(AutoInput{
+			Stats:      stats,
+			SnapshotID: string(opts.SnapshotID),
+			CacheID:    opts.CacheDir,
+		})
+	}
 	auto := &AutoResult{Decision: decision}
 	result.Auto = auto
 
-	var warm WarmResult
-	run, err := runVFS(ctx, opts, ops, result, func(warmCtx context.Context, volume *vfs.FS) time.Duration {
-		if decision.Mode != AutoWarm {
-			return 0
-		}
-		started := time.Now()
-		timeout := opts.AutoWarmTimeout
-		if timeout <= 0 {
-			timeout = AutoWarmTimeout
-		}
-		warm = warmSnapshot(warmCtx, volume, opts.CacheBytes, timeout)
-		return time.Since(started)
-	})
-	auto.Warm = warm
+	var run SessionResult
+	switch decision.Mode {
+	case AutoRestore:
+		run, err = runFull(ctx, opts, ops, result)
+	default:
+		run, err = runVFS(ctx, opts, ops, result, nil)
+	}
 	if err != nil {
 		return run, err
 	}
+	run.Auto = auto
 	if snapshot.Stats.Bytes > 0 {
 		auto.SessionRatio = clampRatio(float64(run.Metrics.BytesRequested) / float64(snapshot.Stats.Bytes))
 	}
 	chooser.ObserveCache(opts.CacheDir, run.CacheBytes)
 	chooser.Observe(auto.SessionRatio)
 	return run, nil
+}
+
+// runPrewarm serves the trace on demand with one bounded prewarm before the
+// first operation. The density gate decides whether the prewarm runs: a tree
+// with too many files per byte pays more to walk than it saves, and the session
+// then behaves exactly like the on-demand path.
+func runPrewarm(ctx context.Context, opts RunOptions, ops []Op, result SessionResult) (SessionResult, error) {
+	snapshot, err := opts.Snapshots.LoadSnapshot(ctx, opts.SnapshotID)
+	if err != nil {
+		return result, fmt.Errorf("prewarm: load manifest: %w", err)
+	}
+	allowed, reason := AllowPrewarm(ManifestStats{
+		Bytes: snapshot.Stats.Bytes,
+		Files: snapshot.Stats.Files,
+		Dirs:  snapshot.Stats.Dirs,
+	})
+	prewarm := &PrewarmResult{Allowed: allowed, Reason: reason}
+	result.Prewarm = prewarm
+
+	run, err := runVFS(ctx, opts, ops, result, func(warmCtx context.Context, volume *vfs.FS) time.Duration {
+		if !allowed {
+			return 0
+		}
+		started := time.Now()
+		timeout := opts.PrewarmTimeout
+		if timeout <= 0 {
+			timeout = PrewarmTimeout
+		}
+		prewarm.Warm = warmSnapshot(warmCtx, volume, opts.CacheBytes, timeout)
+		return time.Since(started)
+	})
+	run.Prewarm = prewarm
+	return run, err
 }
 
 // warmSnapshot walks the tree and prefetches files until the byte budget or the
@@ -652,7 +702,9 @@ func VariantName(variant Variant) string {
 	case VariantColdstart:
 		return "H cold start"
 	case VariantAuto:
-		return "auto A/B"
+		return "auto restore/on-demand"
+	case VariantPrewarm:
+		return "W prewarm"
 	default:
 		return string(variant)
 	}

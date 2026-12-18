@@ -23,10 +23,11 @@ import (
 // AutoMode is the choice the auto variant makes for one session.
 type AutoMode string
 
-// The two paths auto chooses between. A warms the snapshot into the cache
-// before the trace starts; B serves the same trace on demand.
+// The two paths auto chooses between. A restores the snapshot before the trace
+// starts; B serves the same trace on demand. A prewarm is not one of them: it
+// is a separate experiment (VariantPrewarm) that never decides for auto.
 const (
-	AutoWarm     AutoMode = "A"
+	AutoRestore  AutoMode = "A"
 	AutoOnDemand AutoMode = "B"
 )
 
@@ -34,27 +35,30 @@ const (
 // not flags: a caller can turn auto on or off, but cannot tune the decision
 // into agreeing with a preferred answer.
 const (
-	// autoSmallSnapshot is small enough to warm unconditionally.
+	// autoSmallSnapshot is small enough that a restore never pays. Restoring
+	// reads every chunk and creates every file, while the trace reads a share
+	// of them: client_golang needed 220-253 ms to restore 2.4 MiB against
+	// 34 ms to read the same trace on demand.
 	autoSmallSnapshot = 4 << 20
 
-	// autoWarmCeiling is the largest manifest auto may warm. Above it the warm
-	// would have to read too much before the first trace operation, so the
-	// answer is on demand even when the ratio is high.
-	autoWarmCeiling = 64 << 20
-	autoHighRatio   = 0.6
+	// autoRestoreCeiling is the largest manifest auto may restore. Above it the
+	// restore would have to read too much before the first trace operation, so
+	// the answer is on demand even when the ratio is high.
+	autoRestoreCeiling = 64 << 20
+	autoHighRatio      = 0.6
 
-	// autoShadowCeiling bounds the grey zone above autoWarmCeiling. In that
+	// autoShadowCeiling bounds the grey zone above autoRestoreCeiling. In that
 	// band auto still chooses on demand, but records what the other rules would
 	// have chosen, so a later run can price the rule without paying for it.
 	autoShadowCeiling = 512 << 20
 
-	// autoWarmCovered is the share of the snapshot already resident in the
-	// persistent cache above which another warm cannot help: the reads are
-	// cache hits either way.
-	autoWarmCovered = 0.8
+	// autoCacheCovered is the share of the snapshot already resident in the
+	// persistent cache above which a restore cannot help: the reads are cache
+	// hits either way.
+	autoCacheCovered = 0.8
 
 	// autoSmallTreeBytes and autoSmallTreeFiles describe a tree whose metadata
-	// is cheap compared with the content, so warming is bounded.
+	// is cheap compared with the content, so a restore is bounded.
 	autoSmallTreeBytes = 32 << 20
 	autoSmallTreeFiles = 1200
 
@@ -79,10 +83,16 @@ const (
 	// makes on-demand reads expensive even at a moderate read ratio.
 	autoMetadataCost = 4 << 10
 
-	// AutoWarmTimeout is the hard limit on warming a small snapshot. A warm
-	// that misses the deadline falls back to on-demand and never fails the
-	// session.
-	AutoWarmTimeout = 8 * time.Second
+	// autoDensitySlope and autoDensityIntercept bound how many files a prewarm
+	// may walk for a snapshot of a given size: N < 101*S(MiB) - 119. A tree
+	// with too many files per byte costs more to walk than the reads it saves;
+	// a 2.4 MiB tree with 207 files warmed for longer than on demand.
+	autoDensitySlope     = 101.0
+	autoDensityIntercept = 119.0
+
+	// PrewarmTimeout is the hard limit on one bounded prewarm. A prewarm that
+	// misses the deadline falls back to on-demand and never fails the session.
+	PrewarmTimeout = 8 * time.Second
 )
 
 // autoRatioAlpha is the EWMA weight that gives the estimate a two-session half
@@ -120,20 +130,24 @@ type AutoDecision struct {
 	Stats        ManifestStats `json:"stats"`
 	Ratio        float64       `json:"ratio"`
 	RatioKnown   bool          `json:"ratioKnown"`
-	WarmShare    float64       `json:"warmShare"`
-	WarmKnown    bool          `json:"warmKnown"`
+	CacheShare   float64       `json:"cacheShare"`
+	CacheKnown   bool          `json:"cacheKnown"`
 	ShadowMode   AutoMode      `json:"shadowMode,omitempty"`
 	ShadowReason string        `json:"shadowReason,omitempty"`
 	Forced       bool          `json:"forced"`
 	Streak       int           `json:"streak"`
 	Residence    int           `json:"residence"`
+
+	// ShortCircuit marks a decision made without the model, from the manifest
+	// size and whether any session history exists.
+	ShortCircuit bool `json:"shortCircuit,omitempty"`
 }
 
 // String renders one decision as a log line.
 func (d AutoDecision) String() string {
-	line := fmt.Sprintf("mode=%s reason=%q target=%s targetReason=%q bytes=%d files=%d dirs=%d ratio=%.3f known=%t warmShare=%.3f warmKnown=%t forced=%t streak=%d residence=%d",
+	line := fmt.Sprintf("mode=%s reason=%q target=%s targetReason=%q bytes=%d files=%d dirs=%d ratio=%.3f known=%t cacheShare=%.3f cacheKnown=%t forced=%t streak=%d residence=%d",
 		d.Mode, d.Reason, d.Target, d.TargetReason, d.Stats.Bytes, d.Stats.Files, d.Stats.Dirs,
-		d.Ratio, d.RatioKnown, d.WarmShare, d.WarmKnown, d.Forced, d.Streak, d.Residence)
+		d.Ratio, d.RatioKnown, d.CacheShare, d.CacheKnown, d.Forced, d.Streak, d.Residence)
 	if d.ShadowMode != "" {
 		line += fmt.Sprintf(" shadow=%s shadowReason=%q", d.ShadowMode, d.ShadowReason)
 	}
@@ -145,8 +159,8 @@ func (d AutoDecision) String() string {
 type AutoChooser struct {
 	ratio      float64
 	known      bool
-	warm       float64
-	warmKnown  bool
+	cache      float64
+	cacheKnown bool
 	mode       AutoMode
 	streak     int
 	residence  int
@@ -160,13 +174,16 @@ type AutoChooser struct {
 }
 
 // NewAutoChooser returns a chooser with no history. Its first decision is on
-// demand unless the manifest is tiny: an unknown read ratio is not evidence
-// that warming pays, and on-demand reads won every first session in the
-// measurement, so auto starts with the cheaper path.
+// demand: an unknown read ratio is not evidence that restoring pays, and
+// on-demand reads won every first session in the measurement.
 func NewAutoChooser() *AutoChooser { return &AutoChooser{} }
 
 // Ratio returns the current read-ratio estimate and whether one exists.
 func (c *AutoChooser) Ratio() (float64, bool) { return c.ratio, c.known }
+
+// HasHistory reports whether any session has fed the model. It is false before
+// the first session, which is all the short-circuit needs to know.
+func (c *AutoChooser) HasHistory() bool { return c.known || c.mode != "" || c.observed }
 
 // Observe records one finished session. ratio is the share of the snapshot the
 // session asked to read, which is a demand signal and not a cache hit rate.
@@ -181,7 +198,8 @@ func (c *AutoChooser) Observe(ratio float64) {
 }
 
 // ObserveCache records how many bytes the cache held after a session. The next
-// decision uses it to skip a warm when the cache already covers the snapshot.
+// decision uses it to skip a restore when the cache already covers the
+// snapshot.
 func (c *AutoChooser) ObserveCache(cacheID string, bytes int64) {
 	c.observedID = cacheID
 	c.observedBytes = bytes
@@ -206,13 +224,13 @@ func (c *AutoChooser) Choose(in AutoInput) AutoDecision {
 		Ratio:      c.ratio,
 		RatioKnown: c.known,
 	}
-	warmKnown := c.observed && c.observedID == in.CacheID && in.CacheID != "" && in.Stats.Bytes > 0
-	warm := 0.0
-	if warmKnown {
-		warm = clampRatio(float64(c.observedBytes) / float64(in.Stats.Bytes))
+	cacheKnown := c.observed && c.observedID == in.CacheID && in.CacheID != "" && in.Stats.Bytes > 0
+	cacheShare := 0.0
+	if cacheKnown {
+		cacheShare = clampRatio(float64(c.observedBytes) / float64(in.Stats.Bytes))
 	}
-	c.warm, c.warmKnown = warm, warmKnown
-	decision.WarmShare, decision.WarmKnown = warm, warmKnown
+	c.cache, c.cacheKnown = cacheShare, cacheKnown
+	decision.CacheShare, decision.CacheKnown = cacheShare, cacheKnown
 	forced := c.mode == "" ||
 		in.SnapshotID != c.snapshotID ||
 		in.CacheID != c.cacheID ||
@@ -276,7 +294,7 @@ func (c *AutoChooser) adopt(mode AutoMode) {
 }
 
 // autoChoice is one rule evaluation. shadowMode records what the rules would
-// have chosen in the grey zone above the warm ceiling; it is never acted on.
+// have chosen in the grey zone above the restore ceiling; it is never acted on.
 type autoChoice struct {
 	mode         AutoMode
 	reason       string
@@ -290,18 +308,18 @@ type autoChoice struct {
 // A forced decision (a material change) also skips the dead zone, because the
 // old comparison no longer describes this workspace.
 //
-// The size guardrails are evaluated first: a tiny snapshot warms, and a
-// manifest above the warm ceiling is always served on demand. In the grey zone
-// between the ceiling and the shadow ceiling the rules are still evaluated and
-// recorded, but the action stays on demand.
+// The size guardrails are evaluated first: a manifest above the restore ceiling
+// is always served on demand. In the grey zone between the ceiling and the
+// shadow ceiling the rules are still evaluated and recorded, but the action
+// stays on demand.
 func (c *AutoChooser) target(stats ManifestStats, ignoreDeadZone bool) autoChoice {
 	choice := c.ruleTarget(stats, ignoreDeadZone)
-	if stats.Bytes <= autoWarmCeiling {
+	if stats.Bytes <= autoRestoreCeiling {
 		return choice
 	}
 	capped := autoChoice{
 		mode:   AutoOnDemand,
-		reason: fmt.Sprintf("manifest %d bytes > %d", stats.Bytes, int64(autoWarmCeiling)),
+		reason: fmt.Sprintf("manifest %d bytes > %d", stats.Bytes, int64(autoRestoreCeiling)),
 		hard:   true,
 	}
 	if stats.Bytes < autoShadowCeiling {
@@ -310,33 +328,34 @@ func (c *AutoChooser) target(stats ManifestStats, ignoreDeadZone bool) autoChoic
 	return capped
 }
 
-// ruleTarget applies the rules that do not depend on the warm ceiling.
+// ruleTarget applies the rules that do not depend on the restore ceiling.
 func (c *AutoChooser) ruleTarget(stats ManifestStats, ignoreDeadZone bool) autoChoice {
 	switch {
-	case c.warmKnown && c.warm >= autoWarmCovered:
+	case stats.Bytes <= autoSmallSnapshot:
+		return autoChoice{
+			mode: AutoOnDemand,
+			reason: fmt.Sprintf("manifest %d bytes <= %d: a restore costs more than on-demand reads",
+				stats.Bytes, int64(autoSmallSnapshot)),
+			hard: true,
+		}
+	case c.cacheKnown && c.cache >= autoCacheCovered:
 		return autoChoice{
 			mode:   AutoOnDemand,
-			reason: fmt.Sprintf("warm share %.2f >= %.2f", c.warm, autoWarmCovered),
+			reason: fmt.Sprintf("cache share %.2f >= %.2f", c.cache, autoCacheCovered),
 			hard:   true,
 		}
-	case stats.Bytes <= autoSmallSnapshot && c.known:
+	case stats.Bytes <= autoRestoreCeiling && c.known && c.ratio >= autoHighRatio:
 		return autoChoice{
-			mode:   AutoWarm,
-			reason: fmt.Sprintf("manifest %d bytes <= %d", stats.Bytes, int64(autoSmallSnapshot)),
-			hard:   true,
-		}
-	case stats.Bytes <= autoWarmCeiling && c.known && c.ratio >= autoHighRatio:
-		return autoChoice{
-			mode: AutoWarm,
+			mode: AutoRestore,
 			reason: fmt.Sprintf("manifest %d bytes <= %d and read ratio %.2f >= %.2f",
-				stats.Bytes, int64(autoWarmCeiling), c.ratio, autoHighRatio),
+				stats.Bytes, int64(autoRestoreCeiling), c.ratio, autoHighRatio),
 			hard: true,
 		}
 	case !c.known:
 		return autoChoice{mode: AutoOnDemand, reason: "read ratio unknown; start on demand", hard: true}
 	case stats.Files <= autoSmallTreeFiles && stats.Bytes <= autoSmallTreeBytes:
 		return autoChoice{
-			mode: AutoWarm,
+			mode: AutoRestore,
 			reason: fmt.Sprintf("files %d <= %d and manifest %d bytes <= %d",
 				stats.Files, autoSmallTreeFiles, stats.Bytes, int64(autoSmallTreeBytes)),
 			hard: true,
@@ -351,20 +370,20 @@ func (c *AutoChooser) ruleTarget(stats ManifestStats, ignoreDeadZone bool) autoC
 	costA, costB := autoCosts(stats, c.ratio)
 	mode := AutoOnDemand
 	if costA < costB {
-		mode = AutoWarm
+		mode = AutoRestore
 	}
 	choice := autoChoice{
 		mode:   mode,
-		reason: fmt.Sprintf("cost model: warm %.0f vs on-demand %.0f", costA, costB),
+		reason: fmt.Sprintf("cost model: restore %.0f vs on-demand %.0f", costA, costB),
 	}
 	if !ignoreDeadZone && c.mode != "" && mode != c.mode {
 		current, better := costB, costA
-		if c.mode == AutoWarm {
+		if c.mode == AutoRestore {
 			current, better = costA, costB
 		}
 		if current > 0 && (current-better)/current < autoDeadZone {
 			choice.mode = c.mode
-			choice.reason = fmt.Sprintf("cost model within %.0f%% dead zone: warm %.0f vs on-demand %.0f",
+			choice.reason = fmt.Sprintf("cost model within %.0f%% dead zone: restore %.0f vs on-demand %.0f",
 				autoDeadZone*100, costA, costB)
 		}
 	}
@@ -373,8 +392,8 @@ func (c *AutoChooser) ruleTarget(stats ManifestStats, ignoreDeadZone bool) autoC
 
 // autoCosts estimates one session's cost in bytes.
 //
-// Warming pays for the whole snapshot once and a little metadata. On demand
-// pays for the share that is read plus one metadata lookup per file that share
+// Restoring pays for the whole snapshot and a little metadata. On demand pays
+// for the share that is read plus one metadata lookup per file that share
 // touches. Neither estimate looks at paths, so the choice is the same for two
 // snapshots with the same stats.
 func autoCosts(stats ManifestStats, ratio float64) (costA, costB float64) {
@@ -382,6 +401,57 @@ func autoCosts(stats ManifestStats, ratio float64) (costA, costB float64) {
 	costA = bytes * (1 + 0.1*ratio)
 	costB = ratio*bytes + float64(stats.Files)*ratio*autoMetadataCost
 	return costA, costB
+}
+
+// shortCircuit decides the sessions that do not need the model at all: a
+// manifest above the restore ceiling, a workspace with no session history, and
+// a manifest small enough that a restore always loses. It reads only the
+// manifest statistics and whether the chooser has history, never the trace, so
+// the caller can skip loading the model and building a plan.
+func shortCircuit(stats ManifestStats, chooser *AutoChooser) (AutoDecision, bool) {
+	decision := AutoDecision{
+		Mode:         AutoOnDemand,
+		Target:       AutoOnDemand,
+		Stats:        stats,
+		ShortCircuit: true,
+	}
+	if chooser != nil {
+		decision.Ratio, decision.RatioKnown = chooser.Ratio()
+	}
+	switch {
+	case stats.Bytes > autoRestoreCeiling:
+		decision.Reason = fmt.Sprintf("manifest %d bytes > %d: never restore", stats.Bytes, int64(autoRestoreCeiling))
+	case chooser == nil || !chooser.HasHistory():
+		decision.Reason = "no session history: start on demand"
+	case stats.Bytes <= autoSmallSnapshot:
+		decision.Reason = fmt.Sprintf("manifest %d bytes <= %d: a restore costs more than on-demand reads",
+			stats.Bytes, int64(autoSmallSnapshot))
+	default:
+		return AutoDecision{}, false
+	}
+	decision.TargetReason = decision.Reason
+	return decision, true
+}
+
+// prewarmFileLimit is the largest file count a prewarm may walk for a manifest
+// of the given size. The line is N = 101*S(MiB) - 119.
+func prewarmFileLimit(bytes int64) float64 {
+	return autoDensitySlope*float64(bytes)/(1<<20) - autoDensityIntercept
+}
+
+// AllowPrewarm reports whether a bounded prewarm may run on this manifest. A
+// tree with too many files per byte costs more to walk than the reads it saves,
+// and the prewarm is refused rather than attempted and wasted. The second
+// return value explains a refusal.
+func AllowPrewarm(stats ManifestStats) (bool, string) {
+	if stats.Bytes <= 0 {
+		return false, "empty manifest"
+	}
+	limit := prewarmFileLimit(stats.Bytes)
+	if float64(stats.Files) >= limit {
+		return false, fmt.Sprintf("density %d files >= %.0f for %d bytes", stats.Files, limit, stats.Bytes)
+	}
+	return true, ""
 }
 
 // twofold reports whether b is at least twice a or at most half of it. A zero
