@@ -76,23 +76,29 @@ func RegisterSandboxCollector(c client.Client, logger logr.Logger) {
 
 // SandboxCollector is a custom Prometheus collector that dynamically fetches sandbox counts.
 type SandboxCollector struct {
-	client             client.Client
-	logger             logr.Logger
-	agentSandboxesDesc *prometheus.Desc
+	client                  client.Client
+	logger                  logr.Logger
+	agentSandboxesDesc      *prometheus.Desc
+	agentCapacityQueuedDesc *prometheus.Desc
+	agentPodIssueDesc       *prometheus.Desc
 }
 
 // NewSandboxCollector initializes a SandboxCollector.
 func NewSandboxCollector(c client.Client, logger logr.Logger) *SandboxCollector {
 	return &SandboxCollector{
-		client:             c,
-		logger:             logger,
-		agentSandboxesDesc: AgentSandboxesDesc,
+		client:                  c,
+		logger:                  logger,
+		agentSandboxesDesc:      AgentSandboxesDesc,
+		agentCapacityQueuedDesc: AgentSandboxCapacityQueuedDesc,
+		agentPodIssueDesc:       AgentSandboxPodIssueDesc,
 	}
 }
 
 // Describe sends the metric descriptor to the channel.
 func (c *SandboxCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.agentSandboxesDesc
+	ch <- c.agentCapacityQueuedDesc
+	ch <- c.agentPodIssueDesc
 }
 
 // Collect fetches sandboxes, calculates labels, and sends metrics to the channel.
@@ -111,7 +117,25 @@ func (c *SandboxCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 
 	counts := make(map[AgentSandboxesMetricKey]int)
+	// Pre-populate so a namespace that has Sandboxes always reports its queue,
+	// including the steady 0 that closes an alert.
+	queued := make(map[string]int)
 	for _, sandbox := range sandboxList.Items {
+		queued[sandbox.Namespace] = 0
+	}
+	type podIssueKey struct {
+		namespace string
+		reason    string
+	}
+	podIssues := make(map[podIssueKey]int)
+	for _, sandbox := range sandboxList.Items {
+		if sandboxWaitingForCapacity(&sandbox) {
+			queued[sandbox.Namespace]++
+		}
+		if issue := meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodIssue)); issue != nil &&
+			issue.Status == metav1.ConditionTrue && issue.Reason != "" {
+			podIssues[podIssueKey{namespace: sandbox.Namespace, reason: issue.Reason}]++
+		}
 		readyConditionStr := "false"
 		expiredStr := "false"
 		readyCond := meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionReady))
@@ -155,4 +179,31 @@ func (c *SandboxCollector) Collect(ch chan<- prometheus.Metric) {
 	for key, count := range counts {
 		ch <- NewAgentSandboxesConstMetric(count, key)
 	}
+
+	for namespace, count := range queued {
+		ch <- prometheus.MustNewConstMetric(
+			AgentSandboxCapacityQueuedDesc,
+			prometheus.GaugeValue,
+			float64(count),
+			namespace,
+		)
+	}
+	for key, count := range podIssues {
+		ch <- prometheus.MustNewConstMetric(
+			AgentSandboxPodIssueDesc,
+			prometheus.GaugeValue,
+			float64(count),
+			key.namespace,
+			key.reason,
+		)
+	}
+}
+
+// sandboxWaitingForCapacity reports whether the Sandbox is in the capacity queue:
+// the controller refused to create its Pod and holds no reservation for it.
+func sandboxWaitingForCapacity(sandbox *sandboxv1beta1.Sandbox) bool {
+	condition := meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionCapacityAvailable))
+	return condition != nil &&
+		condition.Status == metav1.ConditionFalse &&
+		condition.Reason == sandboxv1beta1.SandboxReasonInsufficientCapacity
 }

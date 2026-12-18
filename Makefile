@@ -79,7 +79,7 @@ LD_FLAGS := -s -w -X $(VERSION_PKG).gitVersion=$(GIT_VERSION) \
 	-X $(VERSION_PKG).buildDate=$(BUILD_DATE)
 
 .PHONY: build
-build: build-controller build-sandbox-router build-sandboxd
+build: build-controller build-sandbox-router build-sandboxd build-workspace-pack build-workspace-loader
 
 .PHONY: build-controller
 build-controller:
@@ -92,6 +92,14 @@ build-sandbox-router:
 .PHONY: build-sandboxd
 build-sandboxd:
 	go build -ldflags "$(LD_FLAGS)" -o bin/sandboxd ./packages/sandboxd/cmd/sandboxd
+
+.PHONY: build-workspace-pack
+build-workspace-pack:
+	go build -ldflags "$(LD_FLAGS)" -o bin/sandbox-workspace-pack ./cmd/sandbox-workspace-pack
+
+.PHONY: build-workspace-loader
+build-workspace-loader:
+	go build -ldflags "$(LD_FLAGS)" -o bin/sandbox-workspace-loader ./cmd/sandbox-workspace-loader
 
 KIND_CLUSTER=agent-sandbox
 
