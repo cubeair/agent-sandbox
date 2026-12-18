@@ -259,6 +259,17 @@ func (c *Cache) Prefetch(ctx context.Context, d format.Digest) error {
 	return err
 }
 
+// Contains reports whether d is already in either cache level, without reading
+// or verifying it. It is a hint for a prefetch: false only means a fetch is
+// still needed, true means the bytes are there and a read would not touch the
+// source.
+func (c *Cache) Contains(d format.Digest) bool {
+	if _, ok := c.l1.get(d); ok {
+		return true
+	}
+	return c.l2.has(d)
+}
+
 // GetBatch fetches several objects in one call, stopping before the next
 // object would take the returned bytes past budget. It always fetches at least
 // one object, so a budget smaller than one object still makes progress.

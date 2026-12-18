@@ -235,6 +235,12 @@ func (f *FS) Prefetch(ctx context.Context, p string) error {
 		return err
 	}
 	for _, chunk := range chunks {
+		// A chunk already in L1 or L2 needs no work. Skipping it makes a
+		// repeated prefetch idempotent instead of re-reading and re-verifying
+		// every byte the previous session put in the cache.
+		if f.objects.Contains(chunk.Digest) {
+			continue
+		}
 		if _, _, err := f.objects.Get(ctx, chunk.Digest); err != nil {
 			return mapChunkError(chunk.Digest, err)
 		}
@@ -264,6 +270,9 @@ func (f *FS) PrefetchBlocks(ctx context.Context, p string, blocks []uint32) erro
 	for _, index := range blocks {
 		if int(index) >= len(chunks) {
 			return fmt.Errorf("%w: block %d of %s has %d blocks", format.ErrInvalidRange, index, rel, len(chunks))
+		}
+		if f.objects.Contains(chunks[index].Digest) {
+			continue
 		}
 		if _, _, err := f.objects.Get(ctx, chunks[index].Digest); err != nil {
 			return mapChunkError(chunks[index].Digest, err)

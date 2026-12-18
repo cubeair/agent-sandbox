@@ -103,6 +103,18 @@ func (c *l2) path(d format.Digest) string {
 	return filepath.Join(c.root, objectDir, d.Short(2), string(d))
 }
 
+// has reports whether d is present without reading or verifying it. A caller
+// uses it to skip a prefetch that would only re-read a cached object.
+func (c *l2) has(d format.Digest) bool {
+	if c == nil || c.disabled {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.entries[d]
+	return ok
+}
+
 // get returns the cached bytes of d. The caller verifies the digest; this layer
 // only knows what is on disk.
 func (c *l2) get(d format.Digest) ([]byte, bool) {

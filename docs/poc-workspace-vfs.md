@@ -640,24 +640,29 @@ is unchanged, and the arm is measured with the same traces and cache quota as
 the other three.
 
 The chooser sees only the snapshot's total bytes *S*, file count *N*, directory
-count *D*, and an EWMA of the share of the snapshot each session asked to read
-(*r̂*, half life two sessions). It never sees paths, file names, repository
-names, or trace contents, so two snapshots with the same *S*, *N*, and *D* get
-the same decision.
+count *D*, the share of the snapshot already in the persistent cache, and an
+EWMA of the share of the snapshot each session asked to read (*r̂*, half life
+two sessions). It never sees paths, file names, repository names, or trace
+contents, so two snapshots with the same *S*, *N*, and *D* get the same
+decision.
 
 The hard rules are checked in this order:
 
-1. *S* ≤ 4 MiB: warm.
-2. *S* ≥ 512 MiB: on demand.
-3. *S* ≤ 64 MiB and *r̂* ≥ 0.6: warm.
-4. *r̂* unknown: warm.
-5. *N* ≤ 1200 and *S* ≤ 32 MiB: warm.
-6. *r̂* ≤ 0.35: on demand.
+1. *S* > 64 MiB: on demand. Between 64 MiB and 512 MiB the rules are still
+   evaluated and recorded as a shadow decision, but the session is not warmed.
+2. Cached share ≥ 0.8: on demand. The reads are already cache hits, so another
+   warm cannot help.
+3. *S* ≤ 4 MiB and *r̂* known: warm.
+4. *S* ≤ 64 MiB and *r̂* ≥ 0.6: warm.
+5. *r̂* unknown: on demand. A first session measured on demand won on every
+   repository, including the tiny one, so auto learns the ratio from that
+   session instead of paying for a warm it may not need.
+6. *N* ≤ 1200 and *S* ≤ 32 MiB: warm.
+7. *r̂* ≤ 0.35: on demand.
 
-The two size guardrails come first so a huge snapshot is never warmed just
-because its ratio is still unknown, and a tiny one is never left on demand for
-the same reason. Otherwise the cost model picks the cheaper path, estimating a
-warm as *S*·(1 + 0.1·*r̂*) bytes and an on-demand session as
+The size guardrails come first so a large snapshot is never warmed just because
+its ratio is still unknown. Otherwise the cost model picks the cheaper path,
+estimating a warm as *S*·(1 + 0.1·*r̂*) bytes and an on-demand session as
 *r̂*·*S* + 4 KiB·*N*·*r̂*.
 
 A hard rule switches on the session that fires it. A cost-model switch needs
@@ -667,12 +672,14 @@ or *N*, a different cache, or a different snapshot resets the history and
 decides immediately.
 
 When the decision is warm, the runner walks the already-loaded tree and
-prefetches files until the cache quota or an 8 s deadline is reached. The trace
-then reads through the same VFS, so content is byte-identical to the on-demand
-path. A warm that times out, fails, or stops at the budget only leaves the
-missing chunks for the read path to fetch; the session never fails because of
-it, and `sessions.csv` records `warmAttempted`, `warmBytes`, `warmMs`,
-`warmComplete`, `warmFallback`, and the decision reason for every session.
+prefetches files until the cache quota or an 8 s deadline is reached. A
+prefetch skips every chunk that is already in L1 or L2, so repeating it does not
+re-read or re-verify the cache. The trace then reads through the same VFS, so
+content is byte-identical to the on-demand path. A warm that times out, fails,
+or stops at the budget only leaves the missing chunks for the read path to
+fetch; the session never fails because of it, and `sessions.csv` records
+`warmAttempted`, `warmBytes`, `warmMs`, `warmComplete`, `warmFallback`, and the
+decision reason for every session.
 
 Reproduce with:
 
