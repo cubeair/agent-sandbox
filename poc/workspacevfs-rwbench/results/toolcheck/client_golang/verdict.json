@@ -13,14 +13,13 @@
     },
     {
       "name": "chmod",
-      "equal": false,
+      "equal": true,
       "baselineExit": 0,
       "mountExit": 0,
       "baselineHash": "3:600",
-      "mountHash": "3:644",
+      "mountHash": "3:600",
       "baselineBytes": 3,
-      "mountBytes": 3,
-      "diff": "line 1: baseline=\"600\" mount=\"644\""
+      "mountBytes": 3
     },
     {
       "name": "git-diff",
@@ -47,10 +46,10 @@
       "equal": true,
       "baselineExit": 0,
       "mountExit": 0,
-      "baselineHash": "0:",
-      "mountHash": "0:",
-      "baselineBytes": 0,
-      "mountBytes": 0
+      "baselineHash": "20:?? .toolcheck-probe/",
+      "mountHash": "20:?? .toolcheck-probe/",
+      "baselineBytes": 20,
+      "mountBytes": 20
     },
     {
       "name": "hardlink",
@@ -75,13 +74,14 @@
     },
     {
       "name": "mmap",
-      "equal": true,
+      "equal": false,
       "baselineExit": 0,
       "mountExit": 0,
-      "baselineHash": "1:x",
-      "mountHash": "1:x",
-      "baselineBytes": 1,
-      "mountBytes": 1
+      "baselineHash": "9:mmap=OK:x",
+      "mountHash": "20:mmap=ERRNO:19:ENODEV",
+      "baselineBytes": 9,
+      "mountBytes": 20,
+      "diff": "line 1: baseline=\"mmap=OK:x\" mount=\"mmap=ERRNO:19:ENODEV\""
     },
     {
       "name": "o_direct",
@@ -135,14 +135,13 @@
     },
     {
       "name": "symlink-create",
-      "equal": false,
+      "equal": true,
       "baselineExit": 0,
-      "mountExit": 1,
+      "mountExit": 0,
       "baselineHash": "1:b",
-      "mountHash": "78:ln: failed to create symbolic link '.toolcheck-probe/link': 不支持的操作",
+      "mountHash": "1:b",
       "baselineBytes": 1,
-      "mountBytes": 78,
-      "diff": "line 1: baseline=\"b\" mount=\"ln: failed to create symbolic link '.toolcheck-probe/link': 不支持的操作\""
+      "mountBytes": 1
     },
     {
       "name": "test",
@@ -156,13 +155,14 @@
     },
     {
       "name": "truncate",
-      "equal": true,
+      "equal": false,
       "baselineExit": 0,
-      "mountExit": 0,
+      "mountExit": 1,
       "baselineHash": "1:8",
-      "mountHash": "1:8",
+      "mountHash": "80:truncate: failed to truncate '.toolcheck-probe/f' at 8 bytes: 不支持的操作",
       "baselineBytes": 1,
-      "mountBytes": 1
+      "mountBytes": 80,
+      "diff": "line 1: baseline=\"8\" mount=\"truncate: failed to truncate '.toolcheck-probe/f' at 8 bytes: 不支持的操作\""
     },
     {
       "name": "unlink",
@@ -176,22 +176,62 @@
     },
     {
       "name": "xattr",
-      "equal": false,
+      "equal": true,
       "baselineExit": 1,
       "mountExit": 1,
       "baselineHash": "333:Traceback (most recent call last):\n  File \"\u003cstring\u003e\", line 1, in \u003cmodule\u003e\n    import os; os.setxattr(\".toolcheck-probe/f\", \"user.bench\", b\"1\"); print(os.getxattr(\".toolcheck-probe/f\", \"user.bench\"))\n               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'",
-      "mountHash": "327:Traceback (most recent call last):\n  File \"\u003cstring\u003e\", line 1, in \u003cmodule\u003e\n    import os; os.setxattr(\".toolcheck-probe/f\", \"user.bench\", b\"1\"); print(os.getxattr(\".toolcheck-probe/f\", \"user.bench\"))\n               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 61] No data available: '.toolcheck-probe/f'",
+      "mountHash": "333:Traceback (most recent call last):\n  File \"\u003cstring\u003e\", line 1, in \u003cmodule\u003e\n    import os; os.setxattr(\".toolcheck-probe/f\", \"user.bench\", b\"1\"); print(os.getxattr(\".toolcheck-probe/f\", \"user.bench\"))\n               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'",
       "baselineBytes": 333,
-      "mountBytes": 327,
-      "diff": "line 5: baseline=\"OSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'\" mount=\"OSError: [Errno 61] No data available: '.toolcheck-probe/f'\""
+      "mountBytes": 333
     }
   ],
-  "bytesFetched": 2597614,
   "commit": "8179a560819f2c64ef6ade70e6ae4c73aecaca3c",
-  "diskFootprintBytes": 2597614,
   "mountExit": 0,
-  "mountSetupUs": 4108,
   "repo": "client_golang",
-  "runID": "toolcheck-4",
-  "snapshotID": "5af4960e994965647fa0514151fb0979f44329f2ee81a9b9af18ef7269bad3d9"
+  "restoreCode": 0,
+  "restored": {
+    "Files": 492,
+    "Dirs": 228,
+    "Symlinks": 1,
+    "Bytes": 3811108,
+    "Duration": 523126590
+  },
+  "runID": "toolcheck-a8965c71",
+  "semantics": [
+    {
+      "name": "symlink-roundtrip",
+      "expected": "link -\u003e meta; Lstat reports a link; survives snapshot, remount, and restore",
+      "observed": "mount: readlink=meta lstat_islink=true; after snapshot: readlink=meta lstat_islink=true follow=mode-data; restore: readlink=meta lstat_islink=true",
+      "pass": true
+    },
+    {
+      "name": "chmod-persist",
+      "expected": "644 survives snapshot, remount, and restore",
+      "observed": "mount=644; after snapshot=644; restore=644",
+      "pass": true
+    },
+    {
+      "name": "readonly-chmod",
+      "expected": "EROFS (errno 30) on a read-only volume",
+      "observed": "ERRNO:30:EROFS",
+      "pass": true
+    },
+    {
+      "name": "hardlink",
+      "expected": "EOPNOTSUPP (errno 95)",
+      "observed": "ERRNO:95:ENOTSUP",
+      "pass": true,
+      "detail": "hard links are not implemented; the error is explicit"
+    },
+    {
+      "name": "xattr",
+      "expected": "ENOTSUP (errno 95), documented limitation",
+      "observed": "ERRNO:95:ENOTSUP",
+      "pass": false,
+      "detail": "neither transport stores extended attributes, so this is a limitation, not compatibility"
+    }
+  ],
+  "snapshotAfterWrite": "c26ba2bc6757a50322431a46a05db509061d9c0ce0229da1fb79fd9d41a05f14",
+  "snapshotID": "26dd60302d543ddafe53469b176c55c21dc184e4b5c8c821552631c1523a0cdb",
+  "tree": "e5847eeaf18390845a587d277ef40467c88c2518"
 }

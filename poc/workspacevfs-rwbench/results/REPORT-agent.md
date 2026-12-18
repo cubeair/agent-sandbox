@@ -1,6 +1,6 @@
 # Workspace VFS agent benchmark (agentbench-v2)
 
-Generated 2026-12-18T02:53:21Z by `rwbench-1`. Raw rows: `raw-agent.csv`. Aggregates: `summary-agent.csv`.
+Generated 2026-12-18T03:10:57Z by `rwbench-1`. Raw rows: `raw-agent.csv`. Aggregates: `summary-agent.csv`.
 
 ## Reference harness: DeepSeek Harness
 
@@ -84,30 +84,38 @@ Tool mix the model chose: client_golang: bash×1, read×1. agent-sandbox: glob×
 
 ## Real tools on the mount, compared with the source tree
 
-`client_golang` at `8179a560819f`: both paths ran the same script. 14 of 18 blocks are identical, and both runs exited 0. The mount was ready in 4108 µs.
+`client_golang` at `8179a560819f` (PoC tree `e5847eeaf183`): both paths ran the same script through the shipped `fuseadapter`, not the harness's own mount. 15 of 18 blocks are identical, and both runs exited 0.
 
 | Block | Identical | Exit (source / mount) | What differs |
 | --- | --- | --- | --- |
 | build | true | 0 / 0 | — |
-| chmod | false | 0 / 0 | line 1: baseline="600" mount="644" |
+| chmod | true | 0 / 0 | — |
 | git-diff | true | 0 / 0 | — |
 | git-rev | true | 0 / 0 | — |
 | git-status | true | 0 / 0 | — |
 | hardlink | false | 0 / 1 | line 1: baseline="ok" mount="ln: failed to create hard link '.toolcheck-probe/h' => '.toolcheck-probe/f': 不支持的操作" |
 | mkdir | true | 0 / 0 | — |
-| mmap | true | 0 / 0 | — |
+| mmap | false | 0 / 0 | line 1: baseline="mmap=OK:x" mount="mmap=ERRNO:19:ENODEV" |
 | o_direct | true | 0 / 0 | — |
 | rename | true | 0 / 0 | — |
 | rg-files | true | 0 / 0 | — |
 | rg-symbol | true | 0 / 0 | — |
 | rmdir | true | 0 / 0 | — |
-| symlink-create | false | 0 / 1 | line 1: baseline="b" mount="ln: failed to create symbolic link '.toolcheck-probe/link': 不支持的操作" |
+| symlink-create | true | 0 / 0 | — |
 | test | true | 0 / 0 | — |
-| truncate | true | 0 / 0 | — |
+| truncate | false | 0 / 1 | line 1: baseline="8" mount="truncate: failed to truncate '.toolcheck-probe/f' at 8 bytes: 不支持的操作" |
 | unlink | true | 0 / 0 | — |
-| xattr | false | 1 / 1 | line 5: baseline="OSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'" mount="OSError: [Errno 61] No data available: '.toolcheck-probe/f'" |
+| xattr | true | 1 / 1 | — |
 
-The two failing semantics are the ones the overlay does not implement: creating hard links and creating symlinks return `EOPNOTSUPP` (`不支持的操作`). Modes set with `chmod` are not kept: the mount reports 644 for a file the source tree reports as 600. Extended attributes are unsupported on both paths, with different errno values, so that row is not evidence of compatibility. `mmap`, `O_DIRECT`, truncate, rename, unlink, mkdir/rmdir, `git status`, `git diff`, `git rev-parse`, `rg`, `go build`, and `go test` behave identically.
+| Semantics check | Expected | Observed | Result |
+| --- | --- | --- | --- |
+| symlink-roundtrip | link -> meta; Lstat reports a link; survives snapshot, remount, and restore | mount: readlink=meta lstat_islink=true; after snapshot: readlink=meta lstat_islink=true follow=mode-data; restore: readlink=meta lstat_islink=true | pass |
+| chmod-persist | 644 survives snapshot, remount, and restore | mount=644; after snapshot=644; restore=644 | pass |
+| readonly-chmod | EROFS (errno 30) on a read-only volume | ERRNO:30:EROFS | pass |
+| hardlink | EOPNOTSUPP (errno 95) | ERRNO:95:ENOTSUP | pass |
+| xattr | ENOTSUP (errno 95), documented limitation | ERRNO:95:ENOTSUP | limitation |
+
+The remaining differences are implementation limits, not noise. Hard links return `EOPNOTSUPP`, and extended attributes are stored by neither transport. `truncate` on a mounted file returns `EOPNOTSUPP` because the adapter does not implement size changes. `mmap` of a writable handle fails with `ENODEV` by design: a writable open sets `FOPEN_DIRECT_IO`, so a partially materialized file cannot be mapped. `O_DIRECT`, rename, unlink, mkdir/rmdir, `git status`, `git diff`, `git rev-parse`, `rg`, `go build`, and `go test` behave identically.
 
 ## What this benchmark measures
 

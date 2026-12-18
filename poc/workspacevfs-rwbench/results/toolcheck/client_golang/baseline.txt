@@ -1,4 +1,5 @@
 === git-status
+?? .toolcheck-probe/
 === exit 0
 === git-diff
 === exit 0
@@ -65,12 +66,12 @@ OSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'
 1+0 records out
 1 byte copied
 === exit 0
-=== mmap
-x
-=== exit 0
 === unlink
 ok
 === exit 0
 === rmdir
 ok
+=== exit 0
+=== mmap
+mmap=OK:x
 === exit 0

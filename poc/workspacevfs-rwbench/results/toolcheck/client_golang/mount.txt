@@ -1,4 +1,5 @@
 === git-status
+?? .toolcheck-probe/
 === exit 0
 === git-diff
 === exit 0
@@ -42,31 +43,28 @@ ok
 ok
 === exit 0
 === symlink-create
-ln: failed to create symbolic link '.toolcheck-probe/link': 不支持的操作
-=== exit 1
+b
+=== exit 0
 === hardlink
 ln: failed to create hard link '.toolcheck-probe/h' => '.toolcheck-probe/f': 不支持的操作
 === exit 1
 === chmod
-644
+600
 === exit 0
 === truncate
-8
-=== exit 0
+truncate: failed to truncate '.toolcheck-probe/f' at 8 bytes: 不支持的操作
+=== exit 1
 === xattr
 Traceback (most recent call last):
   File "<string>", line 1, in <module>
     import os; os.setxattr(".toolcheck-probe/f", "user.bench", b"1"); print(os.getxattr(".toolcheck-probe/f", "user.bench"))
                ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-OSError: [Errno 61] No data available: '.toolcheck-probe/f'
+OSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'
 === exit 1
 === o_direct
 1+0 records in
 1+0 records out
 1 byte copied
-=== exit 0
-=== mmap
-x
 === exit 0
 === unlink
 ok
@@ -74,3 +72,9 @@ ok
 === rmdir
 ok
 === exit 0
+=== mmap
+mmap=ERRNO:19:ENODEV
+=== exit 0
+readlink=meta
+lstat_islink=True
+mode=644

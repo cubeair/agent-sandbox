@@ -580,10 +580,12 @@ func appendToolcheckSection(b *strings.Builder, resultsDir string) {
 		verdict := struct {
 			Repo         string          `json:"repo"`
 			Commit       string          `json:"commit"`
+			Tree         string          `json:"tree"`
 			BaselineExit int             `json:"baselineExit"`
 			MountExit    int             `json:"mountExit"`
 			MountSetupUs int64           `json:"mountSetupUs"`
 			Blocks       []toolBlock     `json:"blocks"`
+			Semantics    []toolSemantic  `json:"semantics"`
 		}{}
 		if err := json.Unmarshal(data, &verdict); err != nil {
 			continue
@@ -594,9 +596,14 @@ func appendToolcheckSection(b *strings.Builder, resultsDir string) {
 				equal++
 			}
 		}
-		fmt.Fprintf(b, "`%s` at `%s`: both paths ran the same script. %d of %d blocks are identical, "+
-			"and both runs exited %d. The mount was ready in %d µs.\n\n", verdict.Repo, short(verdict.Commit),
-			equal, len(verdict.Blocks), verdict.MountExit, verdict.MountSetupUs)
+		tree := verdict.Tree
+		if tree == "" {
+			tree = "not recorded"
+		}
+		fmt.Fprintf(b, "`%s` at `%s` (PoC tree `%s`): both paths ran the same script through the shipped "+
+			"`fuseadapter`, not the harness's own mount. %d of %d blocks are identical, "+
+			"and both runs exited %d.\n\n", verdict.Repo, short(verdict.Commit), short(tree),
+			equal, len(verdict.Blocks), verdict.MountExit)
 		b.WriteString("| Block | Identical | Exit (source / mount) | What differs |\n| --- | --- | --- | --- |\n")
 		for _, block := range verdict.Blocks {
 			diff := block.Diff
@@ -607,13 +614,24 @@ func appendToolcheckSection(b *strings.Builder, resultsDir string) {
 				block.BaselineExit, block.MountExit, escapeCell(diff))
 		}
 		b.WriteString("\n")
+		if len(verdict.Semantics) > 0 {
+			b.WriteString("| Semantics check | Expected | Observed | Result |\n| --- | --- | --- | --- |\n")
+			for _, item := range verdict.Semantics {
+				outcome := "pass"
+				if !item.Pass {
+					outcome = "limitation"
+				}
+				fmt.Fprintf(b, "| %s | %s | %s | %s |\n", item.Name, escapeCell(item.Expected), escapeCell(item.Observed), outcome)
+			}
+			b.WriteString("\n")
+		}
 	}
-	b.WriteString("The two failing semantics are the ones the overlay does not implement: creating hard links and ")
-	b.WriteString("creating symlinks return `EOPNOTSUPP` (`不支持的操作`). Modes set with `chmod` are not kept: the ")
-	b.WriteString("mount reports 644 for a file the source tree reports as 600. Extended attributes are unsupported on ")
-	b.WriteString("both paths, with different errno values, so that row is not evidence of compatibility. `mmap`, ")
-	b.WriteString("`O_DIRECT`, truncate, rename, unlink, mkdir/rmdir, `git status`, `git diff`, `git rev-parse`, ")
-	b.WriteString("`rg`, `go build`, and `go test` behave identically.\n\n")
+	b.WriteString("The remaining differences are implementation limits, not noise. Hard links return ")
+	b.WriteString("`EOPNOTSUPP`, and extended attributes are stored by neither transport. `truncate` on a mounted ")
+	b.WriteString("file returns `EOPNOTSUPP` because the adapter does not implement size changes. `mmap` of a ")
+	b.WriteString("writable handle fails with `ENODEV` by design: a writable open sets `FOPEN_DIRECT_IO`, so a ")
+	b.WriteString("partially materialized file cannot be mapped. `O_DIRECT`, rename, unlink, mkdir/rmdir, ")
+	b.WriteString("`git status`, `git diff`, `git rev-parse`, `rg`, `go build`, and `go test` behave identically.\n\n")
 }
 
 // appendPolicyAuditSection proves the adaptive variant actually ran.

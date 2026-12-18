@@ -716,3 +716,12 @@ func truncate(value string, size int) string {
 func hashText(value string) string {
 	return format.Digest(fmt.Sprintf("%d:%s", len(value), value)).String()
 }
+
+// toolSemantic is one filesystem behaviour checked across phases.
+type toolSemantic struct {
+	Name     string `json:"name"`
+	Expected string `json:"expected"`
+	Observed string `json:"observed"`
+	Pass     bool   `json:"pass"`
+	Detail   string `json:"detail,omitempty"`
+}
