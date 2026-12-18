@@ -18,6 +18,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/access"
@@ -253,6 +254,110 @@ func TestRunSessionPersistsPolicyState(t *testing.T) {
 		}
 		if result.Metrics.ColdFiles == 0 {
 			t.Fatalf("%s scored an empty cold-start plan: %+v", variant, result.Metrics)
+		}
+	}
+}
+
+// TestSummarizeSkipsInvalidGroup checks that an arm marked invalid by the
+// isolation assertion is left out of the summary instead of being averaged in.
+func TestSummarizeSkipsInvalidGroup(t *testing.T) {
+	results := []SessionResult{
+		{Variant: VariantOnDemand, TraceKind: "T1", Session: 1, Metrics: access.Metrics{FirstReadUs: 100}},
+		{Variant: VariantOnDemand, TraceKind: "T1", Session: 1, Metrics: access.Metrics{FirstReadUs: 200}},
+		{Variant: VariantOnDemand, TraceKind: "T1", Session: 1, Metrics: access.Metrics{FirstReadUs: 300}, Invalid: true},
+	}
+	rows := Summarize(results)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want 1", len(rows))
+	}
+	if rows[0].Reps != 2 || rows[0].FirstReadUs.Max != 200 {
+		t.Fatalf("row = %+v, want two valid sessions", rows[0])
+	}
+}
+
+// TestRunSessionIsolation asserts the cold-start rule the benchmark depends on:
+// a first session that finds cache or spool data invalidates the arm, while a
+// later session of the same arm may reuse its cache on purpose.
+func TestRunSessionIsolation(t *testing.T) {
+	root := t.TempDir()
+	info, err := Generate(context.Background(), smallSpec(), filepath.Join(root, "src"))
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	local, err := store.OpenLocal(filepath.Join(root, "store"))
+	if err != nil {
+		t.Fatalf("OpenLocal: %v", err)
+	}
+	build, err := vfs.Build(context.Background(), local, local, filepath.Join(root, "src"), vfs.BuildOptions{Layout: format.DefaultLayout()})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	traces, err := GenerateTraces(TraceSparse, info, filepath.Join(root, "traces"), DefaultTraceOptions())
+	if err != nil {
+		t.Fatalf("GenerateTraces: %v", err)
+	}
+	run := func(trace TraceInfo, cacheDir string) SessionResult {
+		t.Helper()
+		result, err := RunSession(context.Background(), RunOptions{
+			Snapshots:   local,
+			Source:      local,
+			Writes:      local,
+			SnapshotID:  build.ID,
+			Trace:       trace,
+			Variant:     VariantOnDemand,
+			Rep:         1,
+			WorkDir:     t.TempDir(),
+			CacheDir:    cacheDir,
+			StateDir:    filepath.Join(root, "state"),
+			CacheBytes:  1 << 20,
+			MemoryBytes: 1 << 20,
+		})
+		if err != nil {
+			t.Fatalf("RunSession: %v", err)
+		}
+		return result
+	}
+
+	dirty := filepath.Join(t.TempDir(), "cache")
+	if err := os.MkdirAll(dirty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirty, "leftover"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(traces[0], dirty); got.IsolationOK || got.CacheStartBytes == 0 {
+		t.Fatalf("first session over a non-empty cache: ok=%v start=%d", got.IsolationOK, got.CacheStartBytes)
+	}
+
+	clean := filepath.Join(t.TempDir(), "cache")
+	first := run(traces[0], clean)
+	if !first.IsolationOK {
+		t.Fatalf("cold first session marked invalid: %s", first.IsolationNote)
+	}
+	later := traces[0]
+	later.Session = 2
+	if got := run(later, clean); !got.IsolationOK {
+		t.Fatalf("later session over a warm cache marked invalid: %s", got.IsolationNote)
+	}
+}
+
+// TestRenderIsolationMarksInvalid checks the report text carries both the
+// directories and the invalidation reason.
+func TestRenderIsolationMarksInvalid(t *testing.T) {
+	results := []SessionResult{{
+		Variant:         VariantOnDemand,
+		TraceKind:       "T1",
+		Session:         1,
+		CacheDir:        "/tmp/cache",
+		SpoolDir:        "/tmp/spool",
+		CacheStartBytes: 12,
+		Invalid:         true,
+		IsolationNote:   "cache directory was not empty: 12 bytes",
+	}}
+	text := renderIsolation(results)
+	for _, want := range []string{"/tmp/cache", "/tmp/spool", "12", "INVALID"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("report lacks %q:\n%s", want, text)
 		}
 	}
 }

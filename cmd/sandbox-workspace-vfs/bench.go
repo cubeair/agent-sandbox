@@ -45,6 +45,7 @@ func runBench(ctx context.Context, args []string) error {
 	scale := fs.Float64("scale", 1, "workload scale; 1.0 is the documented size")
 	cacheBytes := fs.Int64("cache-bytes", 512<<20, "persistent cache quota per variant")
 	memoryBytes := fs.Int64("memory-bytes", 256<<20, "in-process cache size")
+	treePrefetch := fs.Int("tree-prefetch", 0, "metadata-only child tree prefetch queue (0 disables)")
 	variantsFlag := fs.String("variants", "A,B,C", "variants to run: A, B, C, H (H is the cold-start injection point)")
 	policy := &policyFlags{}
 	policy.register(fs)
@@ -85,7 +86,7 @@ func runBench(ctx context.Context, args []string) error {
 	fmt.Fprintf(os.Stderr, "bench: scratch %s\nbench: reports %s\n", runRoot, reportRoot)
 
 	for _, workload := range workloads {
-		if err := runOneWorkload(ctx, workload, runRoot, reportRoot, traceKinds, variants, *repeats, *scale, *cacheBytes, *memoryBytes, basePolicy); err != nil {
+		if err := runOneWorkload(ctx, workload, runRoot, reportRoot, traceKinds, variants, *repeats, *scale, *cacheBytes, *memoryBytes, *treePrefetch, basePolicy); err != nil {
 			return fmt.Errorf("%s: %w", workload, err)
 		}
 	}
@@ -174,7 +175,7 @@ func parseTraces(value string) ([]bench.TraceKind, error) {
 const warmupSessions = 2
 
 // runOneWorkload generates, snapshots, traces, runs, and reports one workload.
-func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, reportRoot string, kinds []bench.TraceKind, variants []bench.Variant, repeats int, scale float64, cacheBytes, memoryBytes int64, basePolicy access.Config) error {
+func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, reportRoot string, kinds []bench.TraceKind, variants []bench.Variant, repeats int, scale float64, cacheBytes, memoryBytes int64, treePrefetch int, basePolicy access.Config) error {
 	workloadDir := filepath.Join(runRoot, strings.ToLower(string(workload)))
 	sourceDir := filepath.Join(workloadDir, "src")
 	storeDir := filepath.Join(workloadDir, "store")
@@ -220,6 +221,7 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 	}
 
 	var results []bench.SessionResult
+	invalidGroups := make(map[string]bool)
 	for rep := 1; rep <= repeats; rep++ {
 		order := append([]bench.Variant(nil), variants...)
 		if rep%2 == 0 {
@@ -228,6 +230,7 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 		for _, variant := range order {
 			for _, kind := range kinds {
 				traces := tracesByKind[kind]
+				groupKey := fmt.Sprintf("%s/%s/rep%d", variant, kind, rep)
 				repDir := filepath.Join(workloadDir, "runs", fmt.Sprintf("rep%d", rep), string(variant), string(kind))
 				cacheDir := filepath.Join(repDir, "cache")
 				stateDir := filepath.Join(repDir, "state")
@@ -241,7 +244,7 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 					// The model needs two sessions of evidence before a path
 					// reaches the default score threshold.
 					for warmup := 1; warmup <= warmupSessions; warmup++ {
-						if err := runWarmup(ctx, local, build.ID, traces[0], filepath.Join(repDir, fmt.Sprintf("warmup-cache-%d", warmup)), stateDir, workload, cacheBytes, memoryBytes, variantPolicy(basePolicy, variant)); err != nil {
+						if err := runWarmup(ctx, local, build.ID, traces[0], filepath.Join(repDir, fmt.Sprintf("warmup-cache-%d", warmup)), stateDir, workload, cacheBytes, memoryBytes, treePrefetch, variantPolicy(basePolicy, variant)); err != nil {
 							return err
 						}
 						if err := os.RemoveAll(filepath.Join(repDir, fmt.Sprintf("warmup-cache-%d", warmup))); err != nil {
@@ -256,24 +259,35 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 						return err
 					}
 					result, err := bench.RunSession(ctx, bench.RunOptions{
-						Snapshots:   local,
-						Source:      local,
-						Writes:      local,
-						SnapshotID:  build.ID,
-						Trace:       trace,
-						Variant:     variant,
-						Rep:         rep,
-						WorkDir:     sessionDir,
-						CacheDir:    cacheDir,
-						StateDir:    stateDir,
-						CacheBytes:  cacheBytes,
-						MemoryBytes: memoryBytes,
-						WorkspaceID: string(workload),
-						SessionID:   fmt.Sprintf("%s-%s-r%d-s%d", workload, variant, rep, trace.Session),
-						Policy:      variantPolicy(basePolicy, variant),
+						Snapshots:    local,
+						Source:       local,
+						Writes:       local,
+						SnapshotID:   build.ID,
+						Trace:        trace,
+						Variant:      variant,
+						Rep:          rep,
+						WorkDir:      sessionDir,
+						CacheDir:     cacheDir,
+						StateDir:     stateDir,
+						CacheBytes:   cacheBytes,
+						MemoryBytes:  memoryBytes,
+						WorkspaceID:  string(workload),
+						SessionID:    fmt.Sprintf("%s-%s-r%d-s%d", workload, variant, rep, trace.Session),
+						Policy:       variantPolicy(basePolicy, variant),
+						TreePrefetch: treePrefetch,
 					})
 					if err != nil {
 						return fmt.Errorf("%s %s rep %d session %d: %w", variant, kind, rep, trace.Session, err)
+					}
+					if invalidGroups[groupKey] {
+						result.Invalid = true
+					}
+					if !result.IsolationOK {
+						// One warm start invalidates the whole arm, not just the
+						// session that noticed it.
+						invalidGroups[groupKey] = true
+						result.Invalid = true
+						fmt.Fprintf(os.Stderr, "bench: %s invalidated: %s\n", groupKey, result.IsolationNote)
 					}
 					result.Workload = string(workload)
 					if learning {
@@ -314,6 +328,9 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 			"T3 sessions 1-3 of C are learning sessions and are excluded from the summary.",
 			"C on T1 and T2 starts from one unmeasured warm-up session with a separate cache, so the model effect is not mixed with cache reuse.",
 			"Cache quotas and budgets are per variant and repetition; the store and the source tree are shared.",
+			"Every arm writes to its own cache and spool directory. The first session of an arm must start with both directories empty and with L1 and L2 hits at zero; otherwise the arm is marked invalid and excluded from the summary.",
+			"Later sessions of one arm may reuse its cache, because T3 measures reuse across sessions.",
+			"Cold-start warm-ups use their own cache directories and are deleted before the measured session starts.",
 		},
 	}
 	rows := bench.Summarize(results)
@@ -396,7 +413,7 @@ func writeJudgement(reportDir string, results []bench.SessionResult) error {
 }
 
 // runWarmup executes one learning session whose results are discarded.
-func runWarmup(ctx context.Context, local *store.Local, snapshot format.Digest, trace bench.TraceInfo, cacheDir, stateDir string, workload bench.Workload, cacheBytes, memoryBytes int64, policy access.Config) error {
+func runWarmup(ctx context.Context, local *store.Local, snapshot format.Digest, trace bench.TraceInfo, cacheDir, stateDir string, workload bench.Workload, cacheBytes, memoryBytes int64, treePrefetch int, policy access.Config) error {
 	sessionDir, err := scratchDir(filepath.Dir(cacheDir), "warmup-*")
 	if err != nil {
 		return err
@@ -404,21 +421,22 @@ func runWarmup(ctx context.Context, local *store.Local, snapshot format.Digest, 
 	defer os.RemoveAll(sessionDir)
 	fmt.Fprintf(os.Stderr, "bench: %s %s warm-up session for C\n", workload, trace.Kind)
 	_, err = bench.RunSession(ctx, bench.RunOptions{
-		Snapshots:   local,
-		Source:      local,
-		Writes:      local,
-		SnapshotID:  snapshot,
-		Trace:       trace,
-		Variant:     bench.VariantAdaptive,
-		Rep:         0,
-		WorkDir:     sessionDir,
-		CacheDir:    cacheDir,
-		StateDir:    stateDir,
-		CacheBytes:  cacheBytes,
-		MemoryBytes: memoryBytes,
-		WorkspaceID: string(workload),
-		SessionID:   fmt.Sprintf("%s-warmup-%d", workload, time.Now().UnixNano()),
-		Policy:      policy,
+		Snapshots:    local,
+		Source:       local,
+		Writes:       local,
+		SnapshotID:   snapshot,
+		Trace:        trace,
+		Variant:      bench.VariantAdaptive,
+		Rep:          0,
+		WorkDir:      sessionDir,
+		CacheDir:     cacheDir,
+		StateDir:     stateDir,
+		CacheBytes:   cacheBytes,
+		MemoryBytes:  memoryBytes,
+		WorkspaceID:  string(workload),
+		SessionID:    fmt.Sprintf("%s-warmup-%d", workload, time.Now().UnixNano()),
+		Policy:       policy,
+		TreePrefetch: treePrefetch,
 	})
 	return err
 }

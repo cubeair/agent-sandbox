@@ -60,6 +60,16 @@ type Options struct {
 	// Observer receives one event per operation. It must not block.
 	Observer Observer
 
+	// TreePrefetch bounds a metadata-only prefetch queue. When a directory is
+	// decoded, the digests of its child directories are offered to the queue and
+	// a single background worker fetches those tree objects into the cache.
+	// Zero disables the queue, which keeps the lazy tree exactly as it was.
+	//
+	// The queue never fetches file or chunk objects, drops work when it is full,
+	// and ignores errors: it only moves metadata latency off the first lookup of
+	// a directory, it does not change what an operation returns.
+	TreePrefetch int
+
 	// Now supplies timestamps. Tests set it to make snapshots deterministic.
 	Now func() time.Time
 }
@@ -96,6 +106,11 @@ type FS struct {
 	// counter the performance work is measured with: a lazy tree loads only the
 	// directories a session visits, and a regression shows up here first.
 	dirLoads atomic.Int64
+
+	prefetch        chan format.Digest
+	prefetchCancel  context.CancelFunc
+	prefetchWG      sync.WaitGroup
+	prefetchPending atomic.Int64
 }
 
 // DirLoads reports how many tree objects this volume has decoded so far.
@@ -163,7 +178,53 @@ func Open(ctx context.Context, opts Options) (*FS, error) {
 		fs.spool = spool
 		fs.spoolPrefix = newSpoolPrefix()
 	}
+	if opts.TreePrefetch > 0 {
+		prefetchCtx, cancel := context.WithCancel(context.Background())
+		fs.prefetch = make(chan format.Digest, opts.TreePrefetch)
+		fs.prefetchCancel = cancel
+		fs.prefetchWG.Add(1)
+		go fs.prefetchLoop(prefetchCtx)
+	}
 	return fs, nil
+}
+
+// prefetchLoop warms the object cache with child tree objects. It runs one
+// request at a time so it stays behind foreground reads, and it discards every
+// error: a prefetch failure must never surface to an operation.
+func (f *FS) prefetchLoop(ctx context.Context) {
+	defer f.prefetchWG.Done()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case digest := <-f.prefetch:
+			if !f.closed.Load() {
+				// loadMeta reads one tree object; it never opens a file or a
+				// chunk. The return value is dropped on purpose.
+				_, _ = f.loadMeta(ctx, digest, "tree")
+			}
+			f.prefetchPending.Add(-1)
+		}
+	}
+}
+
+// offerPrefetch queues the child directories of a decoded tree. A full queue
+// drops the offer instead of blocking the operation that decoded the parent.
+func (f *FS) offerPrefetch(children map[string]*node) {
+	if f.prefetch == nil {
+		return
+	}
+	for _, child := range children {
+		if child.kind != KindDir || child.treeDigest == "" {
+			continue
+		}
+		select {
+		case f.prefetch <- child.treeDigest:
+			f.prefetchPending.Add(1)
+		default:
+			return
+		}
+	}
 }
 
 // spoolFile returns the spool path of the node with the given sequence number.
@@ -218,12 +279,14 @@ func (f *FS) loadDir(ctx context.Context, dir *node) error {
 		return err
 	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	if dir.dirLoaded.Load() {
+		f.mu.Unlock()
 		return nil
 	}
 	dir.children = children
 	dir.dirLoaded.Store(true)
+	f.mu.Unlock()
+	f.offerPrefetch(children)
 	return nil
 }
 
@@ -240,6 +303,9 @@ func (f *FS) loadDirLocked(ctx context.Context, dir *node) error {
 	}
 	dir.children = children
 	dir.dirLoaded.Store(true)
+	// The caller holds f.mu, but the queue never blocks: a full queue drops the
+	// offer, so holding the lock here cannot stall a reader.
+	f.offerPrefetch(children)
 	return nil
 }
 
@@ -894,6 +960,10 @@ func (f *FS) CacheStats() store.CacheStats { return f.objects.Stats() }
 func (f *FS) Close() error {
 	if f.closed.Swap(true) {
 		return nil
+	}
+	if f.prefetchCancel != nil {
+		f.prefetchCancel()
+		f.prefetchWG.Wait()
 	}
 	if f.ownSpool && f.spool != "" {
 		if err := os.RemoveAll(f.spool); err != nil {

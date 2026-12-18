@@ -723,6 +723,22 @@ the store, disk peak, hit ratio, and prefetch bytes and waste. Disk peak samples
 the cache and spool directories every 100 ms; for A it is the restored tree size.
 Three repetitions are summarized by median and range.
 
+Every arm (variant, trace, and repetition) writes to its own cache and spool
+directory. The first session of an arm asserts that both directories are empty
+and that the cache reports zero L1 and L2 hits; if either check fails, the whole
+arm is marked invalid, its directories and initial sizes are printed in the
+report's Isolation section, and it is excluded from the summary. Later sessions
+of the same arm may reuse its cache, because T3 measures reuse across sessions.
+Warm-up sessions for C use their own cache directories and are deleted before
+the measured session starts.
+
+`--tree-prefetch=N` enables a metadata-only queue: after a directory is decoded,
+the digests of its child directories are offered to a single background worker
+with capacity N. The queue drops offers when full, fetches only tree objects
+(never a file object or a chunk), never decodes into the visible tree, and
+ignores errors. Zero disables it, which keeps the lazy tree byte-for-byte equal
+to the previous behavior: Open still fetches exactly the root tree object.
+
 Variant C for T1 and T2 gets two unmeasured warm-up sessions with their own cache
 directory and the shared state directory, so the second measured session uses a
 model with enough evidence to pass the score threshold and the prefetch benefit

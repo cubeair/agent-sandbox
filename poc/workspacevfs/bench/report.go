@@ -42,6 +42,7 @@ type Row struct {
 	Reps           int     `json:"reps"`
 	FirstReadUs    Stat    `json:"firstReadUs"`
 	SessionMs      Stat    `json:"sessionMs"`
+	DirLoads       Stat    `json:"dirLoads"`
 	BytesFetched   Stat    `json:"bytesFetched"`
 	DiskPeakBytes  Stat    `json:"diskPeakBytes"`
 	HitRatio       Stat    `json:"hitRatio"`
@@ -83,6 +84,11 @@ func Summarize(results []SessionResult) []Row {
 	groups := make(map[key][]SessionResult)
 	var order []key
 	for _, result := range results {
+		if result.Invalid {
+			// A group whose first session started with a warm cache or spool is
+			// reported as invalid instead of being summarized.
+			continue
+		}
 		k := key{string(result.Variant), result.TraceKind, result.Session}
 		if _, ok := groups[k]; !ok {
 			order = append(order, k)
@@ -104,6 +110,7 @@ func Summarize(results []SessionResult) []Row {
 		row := Row{Variant: k.variant, Trace: k.trace, Session: k.session, Reps: len(sessions)}
 		firstRead := make([]float64, 0, len(sessions))
 		sessionMs := make([]float64, 0, len(sessions))
+		dirLoads := make([]float64, 0, len(sessions))
 		fetched := make([]float64, 0, len(sessions))
 		disk := make([]float64, 0, len(sessions))
 		hits := make([]float64, 0, len(sessions))
@@ -112,6 +119,7 @@ func Summarize(results []SessionResult) []Row {
 		for _, session := range sessions {
 			firstRead = append(firstRead, float64(session.Metrics.FirstReadUs))
 			sessionMs = append(sessionMs, float64(session.Metrics.SessionMs))
+			dirLoads = append(dirLoads, float64(session.DirLoads))
 			fetched = append(fetched, float64(session.Metrics.BytesFetched))
 			disk = append(disk, float64(session.DiskPeakBytes))
 			hits = append(hits, session.Metrics.HitRatio)
@@ -121,6 +129,7 @@ func Summarize(results []SessionResult) []Row {
 		}
 		row.FirstReadUs = statOf(firstRead)
 		row.SessionMs = statOf(sessionMs)
+		row.DirLoads = statOf(dirLoads)
 		row.BytesFetched = statOf(fetched)
 		row.DiskPeakBytes = statOf(disk)
 		row.HitRatio = statOf(hits)
@@ -164,8 +173,33 @@ func WriteReport(dir string, meta Meta, results []SessionResult, rows []Row) err
 	if err := writeSessionsCSV(filepath.Join(dir, "sessions.csv"), results); err != nil {
 		return err
 	}
-	markdown := RenderMarkdown(meta, rows)
+	markdown := RenderMarkdown(meta, rows) + renderIsolation(results)
 	return os.WriteFile(filepath.Join(dir, "report.md"), []byte(markdown), 0o644)
+}
+
+// renderIsolation prints where every session read and wrote, and the size of
+// those directories before the session started. A non-zero size on the first
+// session of an arm invalidates the arm: it means a previous run or a warm-up
+// left state behind, and the measurement is not cold.
+func renderIsolation(results []SessionResult) string {
+	var builder strings.Builder
+	builder.WriteString("\n## Isolation\n\n")
+	builder.WriteString("Each arm writes to its own cache and spool directory. The first session of\n")
+	builder.WriteString("an arm must see both directories empty and zero L1/L2 hits; otherwise the\n")
+	builder.WriteString("whole arm is marked invalid and left out of the summary. Later sessions of\n")
+	builder.WriteString("the same arm may reuse the cache, because T3 measures reuse on purpose.\n\n")
+	builder.WriteString("| variant | trace | rep | session | cache dir | spool dir | cache bytes at start | spool bytes at start | status |\n")
+	builder.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	for _, result := range results {
+		status := "valid"
+		if result.Invalid {
+			status = "INVALID: " + result.IsolationNote
+		}
+		fmt.Fprintf(&builder, "| %s | %s | %d | %d | %s | %s | %d | %d | %s |\n",
+			result.Variant, result.TraceKind, result.Rep, result.Session,
+			result.CacheDir, result.SpoolDir, result.CacheStartBytes, result.SpoolStartBytes, status)
+	}
+	return builder.String()
 }
 
 // writeSessionsCSV writes the raw per-session numbers.
@@ -175,13 +209,13 @@ func writeSessionsCSV(path string, results []SessionResult) error {
 		return err
 	}
 	defer file.Close()
-	if _, err := fmt.Fprintln(file, "variant,workload,trace,session,rep,firstReadUs,sessionMs,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors"); err != nil {
+	if _, err := fmt.Fprintln(file, "variant,workload,trace,session,rep,firstReadUs,sessionMs,dirLoads,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors"); err != nil {
 		return err
 	}
 	for _, result := range results {
-		if _, err := fmt.Fprintf(file, "%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%.4f,%d,%d,%d,%d,%d,%d\n",
+		if _, err := fmt.Fprintf(file, "%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%.4f,%d,%d,%d,%d,%d,%d\n",
 			result.Variant, result.Workload, result.TraceKind, result.Session, result.Rep,
-			result.Metrics.FirstReadUs, result.Metrics.SessionMs, result.Metrics.BytesRequested,
+			result.Metrics.FirstReadUs, result.Metrics.SessionMs, result.DirLoads, result.Metrics.BytesRequested,
 			result.Metrics.BytesFetched, result.DiskPeakBytes, result.Metrics.HitRatio,
 			result.Metrics.PrefetchBytes, result.Metrics.PrefetchWasted, result.Metrics.PrefetchFailed,
 			result.Metrics.ModelSessions, result.RestoreMs, result.ReadErrors); err != nil {
@@ -207,12 +241,12 @@ func RenderMarkdown(meta Meta, rows []Row) string {
 		}
 		builder.WriteString("\n")
 	}
-	builder.WriteString("| variant | trace | session | reps | first read µs (median [min, max]) | session ms | bytes fetched | disk peak | hit ratio | prefetch bytes | prefetch wasted |\n")
-	builder.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	builder.WriteString("| variant | trace | session | reps | first read µs (median [min, max]) | session ms | dir loads | bytes fetched | disk peak | hit ratio | prefetch bytes | prefetch wasted |\n")
+	builder.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	for _, row := range rows {
-		fmt.Fprintf(&builder, "| %s | %s | %d | %d | %s | %s | %s | %s | %.3f | %s | %s |\n",
+		fmt.Fprintf(&builder, "| %s | %s | %d | %d | %s | %s | %s | %s | %s | %.3f | %s | %s |\n",
 			row.Variant, row.Trace, row.Session, row.Reps,
-			formatStat(row.FirstReadUs), formatStat(row.SessionMs), formatStat(row.BytesFetched),
+			formatStat(row.FirstReadUs), formatStat(row.SessionMs), formatStat(row.DirLoads), formatStat(row.BytesFetched),
 			formatStat(row.DiskPeakBytes), row.HitRatio.Median, formatStat(row.PrefetchBytes), formatStat(row.PrefetchWasted))
 	}
 	builder.WriteString("\n")

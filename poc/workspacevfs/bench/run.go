@@ -83,6 +83,10 @@ type RunOptions struct {
 	CacheBytes  int64
 	MemoryBytes int64
 
+	// TreePrefetch bounds the metadata-only child tree prefetch queue. Zero
+	// disables it.
+	TreePrefetch int
+
 	// Policy tunes the adaptive variant.
 	Policy access.Config
 
@@ -105,6 +109,18 @@ type SessionResult struct {
 	ReadErrors    int64          `json:"readErrors"`
 	RestoreBytes  int64          `json:"restoreBytes"`
 	TraceOps      int            `json:"traceOps"`
+	DirLoads      int64          `json:"dirLoads"`
+
+	// Isolation records what the arm looked like before the session ran. A
+	// group whose first session starts with a non-empty cache or spool, or with
+	// cache hits already counted, is marked invalid instead of reported.
+	CacheDir        string `json:"cacheDir"`
+	SpoolDir        string `json:"spoolDir"`
+	CacheStartBytes int64  `json:"cacheStartBytes"`
+	SpoolStartBytes int64  `json:"spoolStartBytes"`
+	IsolationOK     bool   `json:"isolationOK"`
+	IsolationNote   string `json:"isolationNote"`
+	Invalid         bool   `json:"invalid,omitempty"`
 }
 
 // RunSession executes one trace against one variant.
@@ -138,6 +154,8 @@ func RunSession(ctx context.Context, opts RunOptions) (SessionResult, error) {
 // is readable before the restore finishes.
 func runFull(ctx context.Context, opts RunOptions, ops []Op, result SessionResult) (SessionResult, error) {
 	start := time.Now()
+	result.IsolationOK = true
+	result.IsolationNote = "full restore: no cache or spool is read"
 	target := filepath.Join(opts.WorkDir, "restore")
 	if err := os.RemoveAll(target); err != nil {
 		return result, fmt.Errorf("clear restore target: %w", err)
@@ -242,6 +260,7 @@ func (s *observerSlot) set(observer vfs.Observer) {
 // runVFS serves the trace through the virtual file system.
 func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult) (SessionResult, error) {
 	start := time.Now()
+	cacheStart := directorySize(opts.CacheDir)
 	cache, err := store.OpenCache(store.CacheOptions{
 		Source:         opts.Source,
 		MemoryBytes:    opts.MemoryBytes,
@@ -257,14 +276,42 @@ func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult
 	if err := os.MkdirAll(spool, 0o755); err != nil {
 		return result, err
 	}
+	spoolStart := directorySize(spool)
+
+	stats := cache.Stats()
+	cold := stats.L1Hits == 0 && stats.L2Hits == 0
+	result.CacheDir = opts.CacheDir
+	result.SpoolDir = spool
+	result.CacheStartBytes = cacheStart
+	result.SpoolStartBytes = spoolStart
+	result.IsolationOK = true
+	switch {
+	case opts.Trace.Session > 1:
+		// Later sessions of one arm share the cache on purpose (T3 measures
+		// reuse), so only the first session is a cold-start assertion.
+		result.IsolationNote = "warm cache allowed: later session of the same arm"
+	case cacheStart != 0:
+		result.IsolationOK = false
+		result.IsolationNote = fmt.Sprintf("cache directory was not empty: %d bytes", cacheStart)
+	case spoolStart != 0:
+		result.IsolationOK = false
+		result.IsolationNote = fmt.Sprintf("spool directory was not empty: %d bytes", spoolStart)
+	case !cold:
+		result.IsolationOK = false
+		result.IsolationNote = fmt.Sprintf("cache hits before the first operation: L1=%d L2=%d", stats.L1Hits, stats.L2Hits)
+	default:
+		result.IsolationNote = "cold: cache and spool empty, L1 and L2 hits zero"
+	}
+
 	slot := &observerSlot{}
 	volume, err := vfs.Open(ctx, vfs.Options{
-		Snapshots: opts.Snapshots,
-		Objects:   cache,
-		Writes:    opts.Writes,
-		ID:        opts.SnapshotID,
-		SpoolDir:  spool,
-		Observer:  slot,
+		Snapshots:    opts.Snapshots,
+		Objects:      cache,
+		Writes:       opts.Writes,
+		ID:           opts.SnapshotID,
+		SpoolDir:     spool,
+		Observer:     slot,
+		TreePrefetch: opts.TreePrefetch,
 	})
 	if err != nil {
 		return result, err
@@ -365,6 +412,7 @@ func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult
 	}
 	result.Metrics = metrics
 	result.ReadErrors = readErrors.Load()
+	result.DirLoads = volume.DirLoads()
 	result.DiskPeakBytes = peak.Load()
 	if size := directorySize(opts.CacheDir) + directorySize(spool); size > result.DiskPeakBytes {
 		result.DiskPeakBytes = size
