@@ -680,6 +680,24 @@ Reproduce with:
 $ bin/sandbox-workspace-vfs bench --work /tmp/wsvfs --workload all --trace all --repeats 3 --auto
 ```
 
+### 9.5 Directory bundles (opt in)
+
+`bench --bundle` and `session --bundle` load the directory tree breadth first and
+fetch each frontier in bundles. A bundle is at most 512 KiB of tree objects and
+at most 256 objects; `session --bundle-bytes` lowers the byte cap for testing.
+Only tree objects are requested, so no file content and no chunk is part of a
+bundle.
+
+The loader drains a bounded queue: it takes the next batch, asks the cache for
+those digests in one call, and puts back any object that did not fit under the
+byte cap. Every call fetches at least one object, so the queue always makes
+progress. The root object is read first, so `Open` still fails before returning
+when the manifest is incomplete.
+
+With the flag off, `Open` uses the original recursive loader and every read,
+listing, and error is unchanged. The summary table reports the number of tree
+objects a session fetched through a bundle; the default rows are `-`.
+
 ## 10. Risks and open questions
 
 1. **Write amplification.** Hydrating a whole file on first write costs *S* bytes

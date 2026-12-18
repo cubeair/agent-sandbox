@@ -59,6 +59,14 @@ type Options struct {
 	// Observer receives one event per operation. It must not block.
 	Observer Observer
 
+	// BundleTree loads directory metadata in bundles instead of one tree
+	// object at a time. It changes how metadata is fetched, never what a read
+	// returns. Off by default.
+	BundleTree bool
+
+	// BundleBytes caps one directory bundle. Zero means DefaultBundleBytes.
+	BundleBytes int64
+
 	// Now supplies timestamps. Tests set it to make snapshots deterministic.
 	Now func() time.Time
 }
@@ -90,6 +98,10 @@ type FS struct {
 	retainedMu sync.Mutex
 	retained   map[format.Digest]struct{}
 	closed     atomic.Bool
+
+	bundleBatches atomic.Int64
+	bundleObjects atomic.Int64
+	bundleBytes   atomic.Int64
 }
 
 // Open loads the tree metadata of a snapshot. It reads tree objects only; no
@@ -130,7 +142,12 @@ func Open(ctx context.Context, opts Options) (*FS, error) {
 		now:      opts.Now,
 		retained: make(map[format.Digest]struct{}),
 	}
-	root, err := fs.loadTree(ctx, snapshot.Root)
+	var root *node
+	if opts.BundleTree {
+		root, err = fs.loadTreeBundled(ctx, snapshot.Root, opts.BundleBytes)
+	} else {
+		root, err = fs.loadTree(ctx, snapshot.Root)
+	}
 	if err != nil {
 		return nil, err
 	}

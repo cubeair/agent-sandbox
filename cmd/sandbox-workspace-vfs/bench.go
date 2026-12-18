@@ -46,6 +46,7 @@ func runBench(ctx context.Context, args []string) error {
 	auto := fs.Bool("auto", false, "add the auto A/B variant to the comparison")
 	source := fs.String("source", "", "benchmark an existing directory instead of a generated workload")
 	name := fs.String("name", "", "workload label for --source (default: the directory name)")
+	bundle := fs.Bool("bundle", false, "load directory metadata in bundles when a VFS opens")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -84,7 +85,7 @@ func runBench(ctx context.Context, args []string) error {
 	fmt.Fprintf(os.Stderr, "bench: scratch %s\nbench: reports %s\n", runRoot, reportRoot)
 
 	for _, workload := range workloads {
-		if err := runOneWorkload(ctx, workload, *source, runRoot, reportRoot, traceKinds, *repeats, *scale, *cacheBytes, *memoryBytes, *auto); err != nil {
+		if err := runOneWorkload(ctx, workload, *source, runRoot, reportRoot, traceKinds, *repeats, *scale, *cacheBytes, *memoryBytes, *auto, *bundle); err != nil {
 			return fmt.Errorf("%s: %w", workload, err)
 		}
 	}
@@ -126,7 +127,7 @@ const warmupSessions = 2
 
 // runOneWorkload generates or indexes a workload, snapshots it, generates
 // traces, runs the variants, and writes one report.
-func runOneWorkload(ctx context.Context, workload bench.Workload, sourceRoot, runRoot, reportRoot string, kinds []bench.TraceKind, repeats int, scale float64, cacheBytes, memoryBytes int64, auto bool) error {
+func runOneWorkload(ctx context.Context, workload bench.Workload, sourceRoot, runRoot, reportRoot string, kinds []bench.TraceKind, repeats int, scale float64, cacheBytes, memoryBytes int64, auto, bundle bool) error {
 	workloadDir := filepath.Join(runRoot, strings.ToLower(string(workload)))
 	sourceDir := filepath.Join(workloadDir, "src")
 	storeDir := filepath.Join(workloadDir, "store")
@@ -244,6 +245,7 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, sourceRoot, ru
 						MemoryBytes: memoryBytes,
 						SessionID:   fmt.Sprintf("%s-%s-r%d-s%d", workload, variant, rep, trace.Session),
 						Auto:        chooser,
+						BundleTree:  bundle,
 						Policy: access.Config{
 							Mode:                 mode,
 							StateDir:             stateDir,
@@ -271,6 +273,10 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, sourceRoot, ru
 								result.Auto.Warm.Ms, result.Auto.Warm.Complete, result.Auto.Warm.Budget,
 								result.Auto.Warm.Fallback)
 						}
+					}
+					if result.Bundle.Objects > 0 {
+						fmt.Fprintf(os.Stderr, "bench: %s %s rep %d s%d bundle batches=%d objects=%d bytes=%d\n",
+							variant, kind, rep, trace.Session, result.Bundle.Batches, result.Bundle.Objects, result.Bundle.Bytes)
 					}
 					fmt.Fprintf(os.Stderr, "bench: %s %s rep %d s%d first_read=%dµs fetched=%d peak=%d hit=%.2f\n",
 						variant, kind, rep, trace.Session, result.Metrics.FirstReadUs,
@@ -311,6 +317,11 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, sourceRoot, ru
 			"auto decides from manifest bytes, file count, directory count, and an EWMA of the session read share; it never sees paths, names, or trace contents.",
 			"An auto A session prefetches under the cache quota with an 8 s deadline. A timeout or failure falls back to on-demand reads and is reported, not retried.",
 			"auto shares the persistent cache between its sessions, so a warm in one session can serve the next one.",
+		)
+	}
+	if bundle {
+		meta.Notes = append(meta.Notes,
+			"bundle loads directory tree objects at open in batches of at most 512 KiB and 256 objects. It fetches metadata only and does not change what a read returns.",
 		)
 	}
 	rows := bench.Summarize(results)

@@ -397,6 +397,48 @@ func TestCacheRespectsCancellation(t *testing.T) {
 	}
 }
 
+func TestCacheGetBatchRespectsBudget(t *testing.T) {
+	ctx := context.Background()
+	source := NewMemory()
+	payloads := [][]byte{[]byte("alpha"), []byte("bravo"), []byte("charlie")}
+	digests := make([]format.Digest, 0, len(payloads))
+	for _, data := range payloads {
+		digest := format.Sum(data)
+		if _, err := source.Put(ctx, digest, data); err != nil {
+			t.Fatalf("Put: %v", err)
+		}
+		digests = append(digests, digest)
+	}
+	cache, err := OpenCache(CacheOptions{Source: source, MemoryBytes: 1 << 20})
+	if err != nil {
+		t.Fatalf("OpenCache: %v", err)
+	}
+	defer cache.Close()
+
+	batch, err := cache.GetBatch(ctx, digests, int64(len(payloads[0])))
+	if err != nil {
+		t.Fatalf("GetBatch: %v", err)
+	}
+	if len(batch) != 1 {
+		t.Fatalf("budget batch has %d objects, want 1", len(batch))
+	}
+	if string(batch[digests[0]]) != string(payloads[0]) {
+		t.Fatalf("batch returned the wrong object")
+	}
+	batch, err = cache.GetBatch(ctx, digests, 1<<20)
+	if err != nil {
+		t.Fatalf("GetBatch again: %v", err)
+	}
+	if len(batch) != len(payloads) {
+		t.Fatalf("second batch has %d objects, want %d", len(batch), len(payloads))
+	}
+	for i, digest := range digests {
+		if string(batch[digest]) != string(payloads[i]) {
+			t.Fatalf("object %d = %q", i, batch[digest])
+		}
+	}
+}
+
 func TestMemoryStoreIsCopyOnWrite(t *testing.T) {
 	memory := NewMemory()
 	ctx := context.Background()

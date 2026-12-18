@@ -52,6 +52,11 @@ type Row struct {
 	// AutoModes lists the paths the auto variant picked across repetitions.
 	AutoModes     string `json:"autoModes,omitempty"`
 	AutoFallbacks int    `json:"autoFallbacks,omitempty"`
+
+	// Bundle counts what the metadata loader requested when it was enabled.
+	BundleBatches Stat `json:"bundleBatches"`
+	BundleObjects Stat `json:"bundleObjects"`
+	BundleBytes   Stat `json:"bundleBytes"`
 }
 
 // Meta records how a run was produced. It is written next to the numbers so a
@@ -115,6 +120,9 @@ func Summarize(results []SessionResult) []Row {
 		wasted := make([]float64, 0, len(sessions))
 		autoModes := make(map[string]struct{})
 		autoFallbacks := 0
+		bundleBatches := make([]float64, 0, len(sessions))
+		bundleObjects := make([]float64, 0, len(sessions))
+		bundleBytes := make([]float64, 0, len(sessions))
 		for _, session := range sessions {
 			firstRead = append(firstRead, float64(session.Metrics.FirstReadUs))
 			sessionMs = append(sessionMs, float64(session.Metrics.SessionMs))
@@ -124,6 +132,9 @@ func Summarize(results []SessionResult) []Row {
 			prefetch = append(prefetch, float64(session.Metrics.PrefetchBytes))
 			wasted = append(wasted, float64(session.Metrics.PrefetchWasted))
 			row.ReadErrors += float64(session.ReadErrors)
+			bundleBatches = append(bundleBatches, float64(session.Bundle.Batches))
+			bundleObjects = append(bundleObjects, float64(session.Bundle.Objects))
+			bundleBytes = append(bundleBytes, float64(session.Bundle.Bytes))
 			if session.Auto != nil {
 				decision := session.Auto.Decision
 				mode := string(decision.Mode)
@@ -152,6 +163,9 @@ func Summarize(results []SessionResult) []Row {
 		row.HitRatio = statOf(hits)
 		row.PrefetchBytes = statOf(prefetch)
 		row.PrefetchWasted = statOf(wasted)
+		row.BundleBatches = statOf(bundleBatches)
+		row.BundleObjects = statOf(bundleObjects)
+		row.BundleBytes = statOf(bundleBytes)
 		rows = append(rows, row)
 	}
 	return rows
@@ -201,7 +215,7 @@ func writeSessionsCSV(path string, results []SessionResult) error {
 		return err
 	}
 	defer file.Close()
-	if _, err := fmt.Fprintln(file, "variant,workload,trace,session,rep,firstReadUs,sessionMs,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors,autoMode,autoReason,autoTarget,autoRatio,autoKnown,warmAttempted,warmFiles,warmBytes,warmMs,warmComplete,warmFallback"); err != nil {
+	if _, err := fmt.Fprintln(file, "variant,workload,trace,session,rep,firstReadUs,sessionMs,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors,autoMode,autoReason,autoTarget,autoRatio,autoKnown,warmAttempted,warmFiles,warmBytes,warmMs,warmComplete,warmFallback,bundleBatches,bundleObjects,bundleBytes"); err != nil {
 		return err
 	}
 	for _, result := range results {
@@ -218,14 +232,15 @@ func writeSessionsCSV(path string, results []SessionResult) error {
 			warm = result.Auto.Warm
 			fallback = warm.Fallback
 		}
-		if _, err := fmt.Fprintf(file, "%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%.4f,%d,%d,%d,%d,%d,%d,%s,%s,%s,%.4f,%t,%t,%d,%d,%d,%t,%s\n",
+		if _, err := fmt.Fprintf(file, "%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%.4f,%d,%d,%d,%d,%d,%d,%s,%s,%s,%.4f,%t,%t,%d,%d,%d,%t,%s,%d,%d,%d\n",
 			result.Variant, result.Workload, result.TraceKind, result.Session, result.Rep,
 			result.Metrics.FirstReadUs, result.Metrics.SessionMs, result.Metrics.BytesRequested,
 			result.Metrics.BytesFetched, result.DiskPeakBytes, result.Metrics.HitRatio,
 			result.Metrics.PrefetchBytes, result.Metrics.PrefetchWasted, result.Metrics.PrefetchFailed,
 			result.Metrics.ModelSessions, result.RestoreMs, result.ReadErrors,
 			mode, csvText(reason), target, ratio, known,
-			warm.Attempted, warm.Files, warm.Bytes, warm.Ms, warm.Complete, csvText(fallback)); err != nil {
+			warm.Attempted, warm.Files, warm.Bytes, warm.Ms, warm.Complete, csvText(fallback),
+			result.Bundle.Batches, result.Bundle.Objects, result.Bundle.Bytes); err != nil {
 			return err
 		}
 	}
@@ -256,8 +271,8 @@ func RenderMarkdown(meta Meta, rows []Row) string {
 		}
 		builder.WriteString("\n")
 	}
-	builder.WriteString("| variant | trace | session | reps | first read µs (median [min, max]) | session ms | bytes fetched | disk peak | hit ratio | prefetch bytes | prefetch wasted | auto |\n")
-	builder.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	builder.WriteString("| variant | trace | session | reps | first read µs (median [min, max]) | session ms | bytes fetched | disk peak | hit ratio | prefetch bytes | prefetch wasted | auto | bundle objects |\n")
+	builder.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	for _, row := range rows {
 		auto := "-"
 		if row.AutoModes != "" {
@@ -266,10 +281,15 @@ func RenderMarkdown(meta Meta, rows []Row) string {
 				auto = fmt.Sprintf("%s (%d fallback)", auto, row.AutoFallbacks)
 			}
 		}
-		fmt.Fprintf(&builder, "| %s | %s | %d | %d | %s | %s | %s | %s | %.3f | %s | %s | %s |\n",
+		bundle := "-"
+		if row.BundleObjects.Median > 0 {
+			bundle = formatStat(row.BundleObjects)
+		}
+		fmt.Fprintf(&builder, "| %s | %s | %d | %d | %s | %s | %s | %s | %.3f | %s | %s | %s | %s |\n",
 			row.Variant, row.Trace, row.Session, row.Reps,
 			formatStat(row.FirstReadUs), formatStat(row.SessionMs), formatStat(row.BytesFetched),
-			formatStat(row.DiskPeakBytes), row.HitRatio.Median, formatStat(row.PrefetchBytes), formatStat(row.PrefetchWasted), auto)
+			formatStat(row.DiskPeakBytes), row.HitRatio.Median, formatStat(row.PrefetchBytes),
+			formatStat(row.PrefetchWasted), auto, bundle)
 	}
 	builder.WriteString("\n")
 	builder.WriteString("Medians are over the repetitions; the bracket holds [min, max]. ")
