@@ -6,9 +6,12 @@ It sits on top of `poc/workspacevfs/vfs` and changes nothing in the root module.
 
 ```text
 fuseadapter/            platform-independent: ops, node, file, inode, attr, errno
+  ops/                  shared path, error, attribute, and statfs rules
+  nfs/                  NFSv3 transport over loopback, for macOS
   transport_linux.go    go-fuse v2.12.1 over /dev/fuse
-  transport_darwin.go   placeholder: macOS transport not chosen yet
+  transport_darwin.go   FUSE is not available; use the nfs package
   transport_other.go    no transport
+  cmd/ws-vfs-nfs/       serves one snapshot over NFS and prints the mount command
 ```
 
 ## Status
@@ -16,17 +19,38 @@ fuseadapter/            platform-independent: ops, node, file, inode, attr, errn
 | Platform | State |
 | --- | --- |
 | Linux | FUSE transport implemented and exercised with a real mount inside a user namespace. It needs `/dev/fuse` plus mount privileges, so it still does not run in an unprivileged container or CI. |
-| macOS | Builds without cgo. Mounting returns `ErrUnsupported` until the transport is chosen (NFS loopback or macFUSE). |
+| macOS | NFSv3 loopback transport implemented and covered by protocol tests on Linux. A real mount has **not** been run on a Mac; `nfs/MACOS-CHECKLIST.md` is the only acceptable evidence for that. The FUSE transport still returns `ErrUnsupported`. |
 | Other | Builds; mounting is unsupported. |
 
 Unit tests run the node, file, and ops layers against a mock provider and need
-neither `/dev/fuse` nor privileges. The integration test mounts a real snapshot
+neither `/dev/fuse` nor privileges. The NFS tests start a server on a loopback
+port and speak the protocol with `go-nfs-client`, so they also need no root and
+no kernel mount. The integration test mounts a real snapshot
 and checks it with system calls; it was last run in this repository's sandbox,
 inside `unshare -Urm`, where there is no `fusermount` and the adapter mounts
 `/dev/fuse` directly. The script runs the test twice: once with `DirectMount`,
 and once through the helper path, where the missing helper makes the adapter
 fall back. It has **not** been run on an ordinary host mount, with a working
 `fusermount`, or with multiple users, and it says nothing about macOS.
+
+## NFS transport
+
+`nfs/` serves the same `ops` layer over NFSv3 on `127.0.0.1`, one listener for
+both the mount and NFS programs. It exists because macOS refuses FUSE without a
+kernel extension. Read `nfs/mountcmd.go` for the generated mount command and the
+reason for every option; the one behavior to know before trusting it is that
+COMMIT is a no-op, so a successful `fsync` on the client does not mean the data
+is durable.
+
+`cmd/ws-vfs-nfs` runs it:
+
+```console
+cd poc/workspacevfs/fuseadapter
+CGO_ENABLED=0 go run ./cmd/ws-vfs-nfs --store /path/to/store --snapshot <id>
+```
+
+It prints the port and the exact `mount` command for macOS and for a privileged
+Linux host.
 
 ## Build and test
 
@@ -83,10 +107,10 @@ darwin builds never include it.
   them, and a new file at a reused path gets a new number. Nothing is persisted,
   so numbers change across mounts.
 - **Attributes report the mounting user.** A snapshot stores permission bits but
-  no owner, so every entry reports `UID`/`GID` from the config. `chmod`, `chown`,
-  and `utimes` return `ENOTSUP`; only `truncate` is honored.
-- **Unsupported operations fail.** `symlink`, `mknod`, `link`, xattrs, ACLs,
-  locks, and `fallocate` return `ENOTSUP`. `copy_file_range` is not implemented
+  no owner, so every entry reports `UID`/`GID` from the config. `chmod` is
+  stored and survives a snapshot; `chown` and `utimes` return `ENOTSUP`.
+- **Unsupported operations fail.** `mknod`, `link`, xattrs, ACLs, locks, and
+  `fallocate` return `ENOTSUP`. `copy_file_range` is not implemented
   either, but the kernel never asks the adapter: on Linux 6.18 it copies the
   bytes with its own read/write fallback and the call succeeds. The integration
   test checks the result byte for byte rather than assuming an error.

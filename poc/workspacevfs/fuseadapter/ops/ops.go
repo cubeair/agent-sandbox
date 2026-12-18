@@ -115,7 +115,7 @@ func (o *Ops) Resolve(ctx context.Context, p string) (string, error) {
 	o.foldMu.Lock()
 	defer o.foldMu.Unlock()
 	current := ""
-	for _, part := range strings.Split(rel, "/") {
+	for part := range strings.SplitSeq(rel, "/") {
 		entries, err := o.provider.ReadDir(ctx, current)
 		if err != nil {
 			return "", err
@@ -270,7 +270,7 @@ func (o *Ops) Chmod(ctx context.Context, p string, mode os.FileMode) error {
 // Link refuses a hard link. A snapshot records links by target, so a second
 // name for the same content has no representation; the error class maps to
 // EOPNOTSUPP.
-func (o *Ops) Link(ctx context.Context, dir, name, existing string) error {
+func (o *Ops) Link(_ context.Context, dir, name, _ string) error {
 	if o.cfg.ReadOnly {
 		return fmt.Errorf("%w: link %s", vfs.ErrReadOnly, Join(dir, name))
 	}

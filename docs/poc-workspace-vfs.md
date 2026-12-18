@@ -643,6 +643,61 @@ Platform notes, because the tool must also run on macOS:
   platform-independent tests pass on Linux. Sections 11 and 12 state what still
   needs a macOS machine.
 
+### 8.1 NFS transport (macOS)
+
+`fuseadapter/nfs` serves the same `ops` layer over NFSv3 on loopback, so a macOS
+client mounts an ordinary directory without a kernel extension. The server
+enables NFSv3 only; the library also carries v4 code, but its README does not
+claim v4 support.
+
+The mount command and options are generated, not left to the user:
+
+```console
+mount -t nfs -o port=P,mountport=P,vers=3,tcp,nolocks,noacl,nobrowse,nosuid,nodev,rsize=131072,wsize=131072,hard,intr,actimeo=1 localhost:/ /Volumes/wsvfs
+```
+
+- `nolocks` because no NLM is served, `noacl` because no NFSACL program exists,
+  `nobrowse` because Finder and Spotlight would otherwise walk the whole tree,
+  and `hard,intr` because a soft mount turns a stall into EIO.
+- `actimeo=1` is the only cache knob: NFSv3 has no server-side attribute
+  timeout, unlike FUSE.
+- `port` and `mountport` are the same number because the mount and NFS programs
+  share one listener. No rpcbind is started.
+
+Semantics and limits, all pinned by tests:
+
+- **COMMIT is a no-op.** The library pushes every WRITE to the backing file but
+  never calls `fsync`. A successful `fsync()` or `sync` on the client therefore
+  does not mean the data is durable. The CLI prints this, and `MountHelp` is
+  tested for it.
+- **A WRITE opens again.** NFS is stateless, so the server opens, seeks, writes,
+  and closes for every request. Core's `Open` is idempotent and cheap after the
+  first copy-up, so the repeated opens do not re-hydrate.
+- **chmod works and persists.** `SETATTR(mode)` reaches `vfs.Chmod`, and the
+  mode survives a snapshot. This differs from the older design document, which
+  assumed `Mode` was read-only.
+- **chown and utimes are refused** with `NFS3ERR_PERM` and `NFS3ERR_NOTSUPP`.
+- **mknod and link are not registered.** `Change` deliberately stops at
+  `billy.Change`, so go-nfs does not expose the procedures. The library maps
+  "no `UnixChange`" to `NFS3ERR_ACCES`, not the `NFS3ERR_NOTSUPP` the design
+  asked for; changing that needs a library change, not a transport change.
+- **Symlinks are created and read.** The snapshot format stores a target, so
+  `SYMLINK` and `READLINK` work, again newer than the design document.
+- **Concurrent `O_APPEND` can lose a write.** NFSv3 has no append primitive, so
+  a client does GETATTR then WRITE.
+- **Handles live for one server process.** A restart makes every handle stale
+  and the client must mount again. The transport keeps a per-path file id table
+  so a rename keeps its id.
+- **The directory verifier hashes names, not attributes.** The upstream caching
+  handler notices an added or removed name but not a mode change, so a client
+  sees a new mode after `actimeo` expires, not because the verifier changed.
+
+The protocol tests run without root, a kernel mount, or `/dev/fuse`: they start
+the server, connect with `go-nfs-client` on the same loopback port, and assert
+the wire status for each operation. The macOS checklist in
+`poc/workspacevfs/fuseadapter/nfs/MACOS-CHECKLIST.md` is separate because a
+cross-compiled binary is not evidence that macOS works.
+
 ## 9. Benchmark
 
 ### 9.1 Method
