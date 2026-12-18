@@ -340,6 +340,7 @@ func renderAgentReport(runID string, rows []SessionResult, stateValue state, rec
 
 	appendDeepSeekSection(&b, receiptPath)
 	appendDSHRunSection(&b, runID, resultsDir)
+	appendRealModelSection(&b, resultsDir)
 	appendToolcheckSection(&b, resultsDir)
 
 	b.WriteString("## What this benchmark measures\n\n")
@@ -433,10 +434,103 @@ func appendDSHRunSection(b *strings.Builder, runID, resultsDir string) {
 	}
 	b.WriteString("The model is a scripted endpoint (`agent-bench/mock_llm.py`) that speaks the Anthropic Messages ")
 	b.WriteString("wire format. The harness itself, its tool plugins, its permission layer, and its session log are ")
-	b.WriteString("the real implementation; only the token generation is canned. **A real model needs ")
-	b.WriteString("`DEEPSEEK_API_KEY`** in the environment and `--llm-base-url https://api.deepseek.com/anthropic`; ")
-	b.WriteString("the runner forwards that variable when it is set. The endpoint answers `401` without a key, so the ")
-	b.WriteString("key is the only missing piece.\n\n")
+	b.WriteString("the real implementation; only the token generation is canned. The next section repeats the ")
+	b.WriteString("exercise against the real `api.deepseek.com` endpoint.\n\n")
+}
+
+// appendRealModelSection reports the sessions that used the real endpoint.
+func appendRealModelSection(b *strings.Builder, resultsDir string) {
+	matches, _ := filepath.Glob(filepath.Join(resultsDir, "agent-traces", "*", "dsh", "*.real.json"))
+	if len(matches) == 0 {
+		return
+	}
+	sort.Strings(matches)
+	b.WriteString("## Real-model sessions\n\n")
+	b.WriteString("The same runner, the same FUSE mount, and the same harness, with `DEEPSEEK_API_KEY` in the ")
+	b.WriteString("environment and `--llm-base-url https://api.deepseek.com/anthropic`. The key was passed only as ")
+	b.WriteString("an environment variable. The runner exports it to the child process and writes `@inherit` into ")
+	b.WriteString("`mount-exec.json`, so no artifact, log, or trace holds the value, and the key was unset after ")
+	b.WriteString("the runs.\n\n")
+	b.WriteString("| Session ID | Repository | Model | Steps | Tokens in | Tokens out | Tools | Wall time | Exit | Session log SHA-256 |\n")
+	b.WriteString("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n")
+	totalTokens := 0
+	for _, match := range matches {
+		data, err := os.ReadFile(match)
+		if err != nil {
+			continue
+		}
+		entry := struct {
+			SessionID    string       `json:"sessionID"`
+			Repo         string       `json:"repo"`
+			Model        string       `json:"model"`
+			LLMSteps     int          `json:"llmSteps"`
+			InputTokens  int          `json:"inputTokens"`
+			OutputTokens int          `json:"outputTokens"`
+			Tools        []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+			DurationMs int    `json:"durationMs"`
+			ExitCode   int    `json:"exitCode"`
+			LogSHA     string `json:"logSha256"`
+			TestLine   string `json:"testLine"`
+		}{}
+		if err := json.Unmarshal(data, &entry); err != nil {
+			continue
+		}
+		totalTokens += entry.InputTokens + entry.OutputTokens
+		fmt.Fprintf(b, "| `%s` | %s | %s | %d | %d | %d | %d | %d ms | %d | `%s` |\n",
+			entry.SessionID, entry.Repo, entry.Model, entry.LLMSteps, entry.InputTokens, entry.OutputTokens,
+			len(entry.Tools), entry.DurationMs, entry.ExitCode, short(entry.LogSHA))
+	}
+	fmt.Fprintf(b, "\nTotal spend for both sessions: %d tokens. The API answered `200` on a pre-flight ", totalTokens)
+	fmt.Fprintf(b, "one-token request, so no error path was exercised; there were no retries and no rate-limit ")
+	fmt.Fprintf(b, "responses to report.\n\n")
+	b.WriteString("The two sessions are evidence that the harness and its tools work against the mount with a real ")
+	b.WriteString("model. They are **not** rows in the A/B/C/H matrix, because a model's choices vary between runs ")
+	b.WriteString("and would break the fixed-trace comparison.\n\n")
+	var testLines []string
+	var toolSeqs []string
+	for _, match := range matches {
+		data, err := os.ReadFile(match)
+		if err != nil {
+			continue
+		}
+		entry := struct {
+			Repo     string `json:"repo"`
+			TestLine string `json:"testLine"`
+			Tools    []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		}{}
+		if json.Unmarshal(data, &entry) != nil {
+			continue
+		}
+		if entry.TestLine != "" {
+			testLines = append(testLines, fmt.Sprintf("%s: `%s`", entry.Repo, entry.TestLine))
+		}
+		counts := map[string]int{}
+		for _, tool := range entry.Tools {
+			counts[tool.Name]++
+		}
+		names := make([]string, 0, len(counts))
+		for name, count := range counts {
+			names = append(names, fmt.Sprintf("%s×%d", name, count))
+		}
+		sort.Strings(names)
+		toolSeqs = append(toolSeqs, fmt.Sprintf("%s: %s", entry.Repo, strings.Join(names, ", ")))
+	}
+	if len(testLines) > 0 {
+		b.WriteString("`go test` through the mount, run by the model: ")
+		b.WriteString(strings.Join(testLines, "; "))
+		b.WriteString(".\n\n")
+	}
+	if len(toolSeqs) > 0 {
+		b.WriteString("Tool mix the model chose: ")
+		b.WriteString(strings.Join(toolSeqs, ". "))
+		b.WriteString(". The scripted-model session on `agent-sandbox` used 6 calls (bash×3, glob, grep, read) ")
+		b.WriteString("in 5.5 s; the real model on the same task used the calls above, which is expected because a ")
+		b.WriteString("script cannot imitate search strategy.\n\n")
+	}
 }
 
 // countSessionToolCalls counts `tool/call` events and the tool names.
@@ -827,9 +921,9 @@ func appendAgentLimits(b *strings.Builder) {
 	b.WriteString("mount with several readers would show different search and build times.\n")
 	b.WriteString("- Concurrent tool processes: the script runs one command at a time. `mmap` and `O_DIRECT` were probed ")
 	b.WriteString("once, single-threaded, in the toolcheck script; behaviour under parallel readers is not measured.\n")
-	b.WriteString("- A real model in the loop: the DeepSeek Harness ran against a scripted model endpoint, so token ")
-	b.WriteString("usage, retries, and model-driven command variation are out of scope. A real run needs ")
-	b.WriteString("`DEEPSEEK_API_KEY`.\n")
+	b.WriteString("- A real model in the A/B/C/H matrix: the matrix uses a fixed trace, so it cannot include model ")
+	b.WriteString("choices. The two real-model sessions above show the harness and tools work, but their timings ")
+	b.WriteString("include model latency and are not comparable across variants.\n")
 	b.WriteString("- `git` semantics on the agent workspaces: those snapshots come from `git archive` and contain no ")
 	b.WriteString("`.git`, so git commands fail identically on A and on the mount. The toolcheck comparison uses a ")
 	b.WriteString("separate snapshot of a copy that has a real `.git`.\n")

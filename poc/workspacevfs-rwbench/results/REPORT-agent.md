@@ -1,6 +1,6 @@
 # Workspace VFS agent benchmark (agentbench-v2)
 
-Generated 2026-12-18T02:45:16Z by `rwbench-1`. Raw rows: `raw-agent.csv`. Aggregates: `summary-agent.csv`.
+Generated 2026-12-18T02:53:21Z by `rwbench-1`. Raw rows: `raw-agent.csv`. Aggregates: `summary-agent.csv`.
 
 ## Reference harness: DeepSeek Harness
 
@@ -63,7 +63,24 @@ The DeepSeek Harness (`@deepseek-ai/dsh` 0.3.0-rc.3, Node 22) ran headless with 
 | Decompressed copy | `/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/agent-traces/agentbench-v2/dsh/agent-sandbox.session.jsonl` |
 | Prompt | Inspect the repository, find SandboxClaim, and report what it does. |
 
-The model is a scripted endpoint (`agent-bench/mock_llm.py`) that speaks the Anthropic Messages wire format. The harness itself, its tool plugins, its permission layer, and its session log are the real implementation; only the token generation is canned. **A real model needs `DEEPSEEK_API_KEY`** in the environment and `--llm-base-url https://api.deepseek.com/anthropic`; the runner forwards that variable when it is set. The endpoint answers `401` without a key, so the key is the only missing piece.
+The model is a scripted endpoint (`agent-bench/mock_llm.py`) that speaks the Anthropic Messages wire format. The harness itself, its tool plugins, its permission layer, and its session log are the real implementation; only the token generation is canned. The next section repeats the exercise against the real `api.deepseek.com` endpoint.
+
+## Real-model sessions
+
+The same runner, the same FUSE mount, and the same harness, with `DEEPSEEK_API_KEY` in the environment and `--llm-base-url https://api.deepseek.com/anthropic`. The key was passed only as an environment variable. The runner exports it to the child process and writes `@inherit` into `mount-exec.json`, so no artifact, log, or trace holds the value, and the key was unset after the runs.
+
+| Session ID | Repository | Model | Steps | Tokens in | Tokens out | Tools | Wall time | Exit | Session log SHA-256 |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `session-f319ec9a-19e3-4954-ac6f-808b00f02b59` | client_golang | deepseek-flash | 2 | 6921 | 302 | 2 | 40177 ms | 0 | `f3cfae9d915a` |
+| `session-b9abb906-2413-46d0-a821-7c31e830b6f2` | agent-sandbox | deepseek-flash | 6 | 63725 | 2571 | 10 | 15120 ms | 0 | `facdcaf84626` |
+
+Total spend for both sessions: 73519 tokens. The API answered `200` on a pre-flight one-token request, so no error path was exercised; there were no retries and no rate-limit responses to report.
+
+The two sessions are evidence that the harness and its tools work against the mount with a real model. They are **not** rows in the A/B/C/H matrix, because a model's choices vary between runs and would break the fixed-trace comparison.
+
+`go test` through the mount, run by the model: client_golang: `ok github.com/prometheus/client_golang/prometheus/testutil 0.016s`.
+
+Tool mix the model chose: client_golang: bash×1, read×1. agent-sandbox: glob×2, grep×2, read×6. The scripted-model session on `agent-sandbox` used 6 calls (bash×3, glob, grep, read) in 5.5 s; the real model on the same task used the calls above, which is expected because a script cannot imitate search strategy.
 
 ## Real tools on the mount, compared with the source tree
 
@@ -270,6 +287,6 @@ The policy used here is `example-untuned`, bundled with the harness to exercise 
 - cgroup-level isolation and memory pressure: the session runs under the harness cgroup only, and memory use is not capped per session.
 - Multi-threaded FUSE: the mount runs `SingleThreaded`, so the server serializes requests. A production mount with several readers would show different search and build times.
 - Concurrent tool processes: the script runs one command at a time. `mmap` and `O_DIRECT` were probed once, single-threaded, in the toolcheck script; behaviour under parallel readers is not measured.
-- A real model in the loop: the DeepSeek Harness ran against a scripted model endpoint, so token usage, retries, and model-driven command variation are out of scope. A real run needs `DEEPSEEK_API_KEY`.
+- A real model in the A/B/C/H matrix: the matrix uses a fixed trace, so it cannot include model choices. The two real-model sessions above show the harness and tools work, but their timings include model latency and are not comparable across variants.
 - `git` semantics on the agent workspaces: those snapshots come from `git archive` and contain no `.git`, so git commands fail identically on A and on the mount. The toolcheck comparison uses a separate snapshot of a copy that has a real `.git`.
 - `client_golang` tests run against `./prometheus/testutil`, because `./prometheus` needs generated files that the upstream test target produces in a separate step.

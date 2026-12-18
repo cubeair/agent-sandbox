@@ -1,0 +1,16 @@
+{
+  "bytesFetched": 3088839,
+  "commit": "92f7e358dcd597397163041082b44fe58c90bcb2",
+  "decompressed": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/agent-traces/real-model-2/dsh/agent-sandbox.session.jsonl",
+  "dirLoads": 594,
+  "diskFootprintBytes": 3088839,
+  "durationMs": 15120,
+  "exitCode": 0,
+  "log": "/workspace/agent-bench/data/dsh-runs/real-model-2/agent-sandbox/session.log",
+  "mountSetupUs": 3885,
+  "repo": "agent-sandbox",
+  "runID": "real-model-2",
+  "sessionLog": "/workspace/agent-bench/dsh-home-real2/sessions/--workspace-agent-bench-data-dsh-runs-real-model-2-agent-sandbox-mnt--/session-b9abb906-2413-46d0-a821-7c31e830b6f2/session.v4.jsonl.zstd",
+  "snapshotID": "dbf5c62ef5687d3dc4b5a95742d317d62151409543801a608841b1f6bd90a40e",
+  "task": "Inspect the repository, find SandboxClaim, and report what it does."
+}

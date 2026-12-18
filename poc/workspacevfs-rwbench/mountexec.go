@@ -100,6 +100,51 @@ func cmdMountExec(args []string) error {
 	return runMountExec(context.Background(), cfg)
 }
 
+// redactSecrets moves credential values into this process's environment and
+// returns the environment with a marker in their place. The child inherits the
+// real values, so the evidence directory never holds a key.
+func redactSecrets(env []string) []string {
+	out := make([]string, len(env))
+	for i, entry := range env {
+		name, value, ok := strings.Cut(entry, "=")
+		if !ok || !looksSecret(name) {
+			out[i] = entry
+			continue
+		}
+		_ = os.Setenv(name, value)
+		out[i] = name + "=" + inheritMarker
+	}
+	return out
+}
+
+// inheritMarker tells the child to read the value from its environment.
+const inheritMarker = "@inherit"
+
+// looksSecret reports whether an environment variable holds a credential.
+func looksSecret(name string) bool {
+	upper := strings.ToUpper(name)
+	for _, token := range []string{"KEY", "TOKEN", "SECRET", "PASSWORD"} {
+		if strings.Contains(upper, token) {
+			return true
+		}
+	}
+	return false
+}
+
+// expandInherited replaces the marker with the inherited value.
+func expandInherited(env []string) []string {
+	out := make([]string, len(env))
+	for i, entry := range env {
+		name, value, ok := strings.Cut(entry, "=")
+		if ok && value == inheritMarker {
+			out[i] = name + "=" + os.Getenv(name)
+			continue
+		}
+		out[i] = entry
+	}
+	return out
+}
+
 // runMountExec mounts the snapshot, runs the command, and records the result.
 func runMountExec(ctx context.Context, cfg mountExecConfig) error {
 	start := time.Now()
@@ -126,7 +171,7 @@ func runMountExec(ctx context.Context, cfg mountExecConfig) error {
 	if timeout <= 0 {
 		timeout = 30 * time.Minute
 	}
-	out, code, elapsed, runErr := runCommand(cfg.MountPoint, timeout, cfg.Env, cfg.Command[0], cfg.Command[1:]...)
+	out, code, elapsed, runErr := runCommand(cfg.MountPoint, timeout, expandInherited(cfg.Env), cfg.Command[0], cfg.Command[1:]...)
 	if err := writeText(cfg.LogPath, out); err != nil {
 		return err
 	}
@@ -157,9 +202,20 @@ func runMountCommand(ctx context.Context, cfg mountExecConfig) (mountExecResult,
 		return mountExecResult{}, err
 	}
 	configPath := filepath.Join(cfg.WorkDir, "mount-exec.json")
-	if err := writeJSON(configPath, cfg); err != nil {
+	// Never write a credential to disk. Secret values move into this process's
+	// environment, which the child inherits, and the file holds a marker.
+	onDisk := cfg
+	onDisk.Env = redactSecrets(cfg.Env)
+	if err := writeJSON(configPath, onDisk); err != nil {
 		return mountExecResult{}, err
 	}
+	defer func() {
+		for _, entry := range cfg.Env {
+			if name, _, ok := strings.Cut(entry, "="); ok && looksSecret(name) {
+				_ = os.Unsetenv(name)
+			}
+		}
+	}()
 	_ = os.Remove(cfg.ResultPath)
 	exe, err := os.Executable()
 	if err != nil {

@@ -1,0 +1,61 @@
+{
+  "runID": "real-model-2",
+  "repo": "agent-sandbox",
+  "sessionID": "session-b9abb906-2413-46d0-a821-7c31e830b6f2",
+  "model": "deepseek-flash",
+  "provider": "deepseek-official",
+  "exitCode": 0,
+  "durationMs": 15120,
+  "llmSteps": 6,
+  "inputTokens": 63725,
+  "outputTokens": 2571,
+  "tools": [
+    {
+      "name": "glob",
+      "arguments": "{\"pattern\": \"extensions/**/*sandboxclaim*\"}"
+    },
+    {
+      "name": "glob",
+      "arguments": "{\"pattern\": \"**/*claim*.go\"}"
+    },
+    {
+      "name": "read",
+      "arguments": "{\"file_path\": \"extensions/api/v1beta1/sandboxclaim_types.go\"}"
+    },
+    {
+      "name": "read",
+      "arguments": "{\"file_path\": \"extensions/controllers/sandboxclaim_controller.go\"}"
+    },
+    {
+      "name": "read",
+      "arguments": "{\"file_path\": \"extensions/controllers/sandboxclaim_controller.go\", \"offset\": 1167, \"limit\": 1000}"
+    },
+    {
+      "name": "grep",
+      "arguments": "{\"pattern\": \"SandboxClaim\", \"include\": \"*.md\"}"
+    },
+    {
+      "name": "grep",
+      "arguments": "{\"pattern\": \"^func \\\\(r \\\\*SandboxClaimReconciler\\\\)\", \"path\": \"extensions/controllers/sandboxclaim_controller.go\"}"
+    },
+    {
+      "name": "read",
+      "arguments": "{\"file_path\": \"docs/configuration.md\", \"offset\": 478, \"limit\": 80}"
+    },
+    {
+      "name": "read",
+      "arguments": "{\"file_path\": \"extensions/controllers/sandboxclaim_controller.go\", \"offset\": 2348, \"limit\": 230}"
+    },
+    {
+      "name": "read",
+      "arguments": "{\"file_path\": \"extensions/controllers/sandboxclaim_controller.go\", \"offset\": 2842, \"limit\": 70}"
+    }
+  ],
+  "events": 66,
+  "logPath": "/workspace/agent-bench/dsh-home-real2/sessions/--workspace-agent-bench-data-dsh-runs-real-model-2-agent-sandbox-mnt--/session-b9abb906-2413-46d0-a821-7c31e830b6f2/session.v4.jsonl.zstd",
+  "logSha256": "facdcaf84626c6bd64900b73b6a95af13fd869e6916ef454671c301aa32a1b28",
+  "logBytes": 131687,
+  "apiKey": "not-recorded",
+  "finalText": "## What `SandboxClaim` is\n\n`SandboxClaim` is a namespaced custom resource in the `extensions.agents.x-k8s.io/v1beta1` API group (short name `sandboxclaim`). It is the user-facing request for a sandbox: you name a `SandboxWarmPool`, and the controller gives you a running `Sandbox` \u2014 either by adopting a pre-warmed member of that pool (fast path) or by cold-starting one from the pool's `SandboxTemplate`.\n\nKey sources:\n- API type: `extensions/api/v1beta1/sandboxclaim_types.go`\n- Reconciler: `extensions/controllers/sandboxclaim_controller.go`\n- Identity docs: `docs/configuration.md` (\"SandboxClaim identity on Pods\")\n- Design background: `docs/keps/208-mutually-exclusive-field-in-sandboxclaim/`\n\n## API surface\n\nSpec (`SandboxClaimSpec`, lines 113\u2013148):\n- `warmPoolRef.name` (required) \u2014 the `SandboxWarmPool` to claim from.\n- `lifecycle` (optional) \u2014 `shutdownTime`, `ttlSecondsAfterFinished` (timer starts from the mirrored `Finished` condition), and `shutdownPolicy` (`Retain` default, `Delete`, `DeleteForeground`).\n- `additionalPodMetadata` \u2014 labels/annotations propagated to the Sandbox Pod. Labels must use an allowlisted domain (default `sandbox.users.io`); restricted annotation domains ",
+  "testLine": ""
+}

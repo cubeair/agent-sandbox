@@ -1,0 +1,16 @@
+{
+  "bytesFetched": 801145,
+  "commit": "8179a560819f2c64ef6ade70e6ae4c73aecaca3c",
+  "decompressed": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results/agent-traces/real-model-1/dsh/client_golang.session.jsonl",
+  "dirLoads": 6,
+  "diskFootprintBytes": 801145,
+  "durationMs": 40177,
+  "exitCode": 0,
+  "log": "/workspace/agent-bench/data/dsh-runs/real-model-1/client_golang/session.log",
+  "mountSetupUs": 3828,
+  "repo": "client_golang",
+  "runID": "real-model-1",
+  "sessionLog": "/workspace/agent-bench/dsh-home-real1/sessions/--workspace-agent-bench-data-dsh-runs-real-model-1-client_golang-mnt--/session-f319ec9a-19e3-4954-ac6f-808b00f02b59/session.v4.jsonl.zstd",
+  "snapshotID": "bf72ab8bc27a30de179ea02e239a5da0706fb86a576a12ccb339d91078d5c5a2",
+  "task": "Read go.mod, then run \"go test ./prometheus/testutil\" and report whether it passed. Do not modify any file."
+}
