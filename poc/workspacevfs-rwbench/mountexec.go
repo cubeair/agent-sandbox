@@ -283,6 +283,10 @@ func cmdDSHOnVFS(args []string) error {
 		endpoint = fmt.Sprintf("http://127.0.0.1:%d/v1", port)
 		fmt.Fprintf(os.Stderr, "dsh-run: scripted model at %s\n", endpoint)
 	}
+	apiKey := os.Getenv("DEEPSEEK_API_KEY")
+	if apiKey == "" {
+		apiKey = "mock-key"
+	}
 	dirs := mountExecConfig{
 		RunID: *runID, Repo: *repo, Commit: ws.Commit, SnapshotID: snap.SnapshotID, StoreDir: snap.StoreDir,
 		WorkDir: base, CacheDir: filepath.Join(base, "cache"), StateDir: filepath.Join(base, "state"),
@@ -294,7 +298,7 @@ func cmdDSHOnVFS(args []string) error {
 		Env: []string{
 			"DSH_HOME=" + *dshHome,
 			"DEEPSEEK_BASE_URL=" + endpoint,
-			"DEEPSEEK_API_KEY=mock-key",
+			"DEEPSEEK_API_KEY=" + apiKey,
 			"NO_PROXY=localhost,127.0.0.1", "no_proxy=localhost,127.0.0.1",
 		},
 	}

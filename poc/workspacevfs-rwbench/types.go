@@ -159,6 +159,11 @@ type SessionResult struct {
 	// Agent-session fields. They stay zero for the trace matrix, which has no
 	// phases, no planner, and no scripted actions.
 	Policy string `json:"policy,omitempty"`
+	// PolicyMode is the access layer's mode for this session (off, auto). It
+	// proves whether the adaptive policy ran or was silently bypassed.
+	PolicyMode string `json:"policyMode,omitempty"`
+	// ModelFile is the copied policy model for this session, when one existed.
+	ModelFile string `json:"modelFile,omitempty"`
 	// Actions is the number of scripted tool calls that ran.
 	Actions int64 `json:"actions,omitempty"`
 	// FirstFetchUs is session start to the first byte the cache fetched from

@@ -735,6 +735,73 @@ func writeShadowReport(dir string, cfg fuseConfig, plan Plan, tap *pathTap, resu
 	})
 }
 
+// copyModelArtifact copies the policy model next to the session evidence, so a
+// reader can check that variant C ran with a real model instead of silently
+// falling back to mode off. It returns the copied path, or "" when the state
+// directory holds no model.
+func copyModelArtifact(stateDir, targetDir, repo, variant string, rep int) (string, error) {
+	matches, err := filepath.Glob(filepath.Join(stateDir, "ws-*", "snap-*", "model.json"))
+	if err != nil || len(matches) == 0 {
+		return "", nil
+	}
+	data, err := os.ReadFile(matches[0])
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(targetDir, fmt.Sprintf("model-%s-%s-rep%d", repo, strings.ToLower(variant), rep))
+	if err := mkdirAll(dir); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "model.json")
+	if err := writeText(path, string(data)); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ensureAgentLearned teaches the adaptive policy in two unmeasured sessions
+// with the same script, then copies the learned state into the measured
+// session's state directory. Without this step variant C starts with an empty
+// model on every run and cannot plan anything.
+func ensureAgentLearned(ctx context.Context, common *commonFlags, flags agentRunFlags, dirs agentDirs, script AgentScript, prepared preparedRepo) error {
+	learnRoot := filepath.Join(common.dataDir, "agent-runs", flags.runID, dirs.repo, "agent", fmt.Sprintf("rep%d", dirs.rep), "learn")
+	stateDir := filepath.Join(learnRoot, "state")
+	marker := filepath.Join(learnRoot, ".done")
+	if _, err := os.Stat(marker); err != nil {
+		if err := os.RemoveAll(learnRoot); err != nil {
+			return err
+		}
+		for i := 1; i <= 2; i++ {
+			work := filepath.Join(learnRoot, fmt.Sprintf("warmup-%d", i))
+			if err := mkdirAll(work); err != nil {
+				return err
+			}
+			session := agentDirs{
+				base: work, cacheDir: filepath.Join(work, "cache"), stateDir: stateDir,
+				spoolDir: filepath.Join(work, "spool"), mountPoint: filepath.Join(work, "mnt"),
+				resultPath: filepath.Join(work, "result.json"),
+				trajectory: filepath.Join(learnRoot, fmt.Sprintf("warmup-%d.jsonl", i)),
+				repo: dirs.repo, variant: variantAdaptive, rep: -i,
+			}
+			if _, err := runFuseAgent(ctx, session, script, prepared, flags); err != nil {
+				return fmt.Errorf("learning session %d: %w", i, err)
+			}
+			cleanupAgentDirs(session)
+		}
+		if err := writeText(marker, fmt.Sprintf("two learning sessions for %s rep %d\n", dirs.repo, dirs.rep)); err != nil {
+			return err
+		}
+	}
+	if err := mkdirAll(dirs.stateDir); err != nil {
+		return err
+	}
+	out, code, _, err := runCommand("", time.Minute, nil, "cp", "-a", stateDir+"/.", dirs.stateDir+"/")
+	if err != nil || code != 0 {
+		return fmt.Errorf("copy learned state: %v %s", err, tail(out, 300))
+	}
+	return nil
+}
+
 // runAgentProc runs variant A: restore the snapshot, then run the session on the
 // restored directory.
 func runAgentProc(ctx context.Context, dirs agentDirs, script AgentScript, prepared preparedRepo, flags agentRunFlags) (SessionResult, error) {
@@ -971,6 +1038,13 @@ func runAgentOne(ctx context.Context, common *commonFlags, flags agentRunFlags, 
 		return err
 	}
 	defer cleanupAgentDirs(dirs)
+	if variant == variantAdaptive {
+		// Variant C must start with the model the policy learned, not with an
+		// empty state directory. Two unmeasured sessions teach it.
+		if err := ensureAgentLearned(ctx, common, flags, dirs, script, prepared); err != nil {
+			return err
+		}
+	}
 	var result SessionResult
 	var err error
 	switch variant {
@@ -1064,6 +1138,7 @@ func runAgentInMount(ctx context.Context, cfg fuseConfig, script AgentScript, op
 		}
 	}
 	preloadStart := time.Now()
+	preloadMs := int64(0)
 	if planner != nil {
 		files, err := readPlanFiles(script.FilesPath)
 		if err != nil {
@@ -1090,6 +1165,7 @@ func runAgentInMount(ctx context.Context, cfg fuseConfig, script AgentScript, op
 			}
 		}
 		_ = vfsView.Close()
+		preloadMs = time.Since(preloadStart).Milliseconds()
 	}
 
 	result, err := runAgentSession(ctx, agentSessionConfig{
@@ -1101,13 +1177,13 @@ func runAgentInMount(ctx context.Context, cfg fuseConfig, script AgentScript, op
 	if err != nil {
 		return result, err
 	}
-	result.PreloadMs = time.Since(preloadStart).Milliseconds()
+	result.PreloadMs = preloadMs
 	result.PreloadFiles = int64(plan.Files)
 	result.PreloadBytes = plan.Bytes
 	result.Policy = plan.Planner
 	if plan.Files > 0 {
 		result.Phases[phasePreload] = PhaseStat{
-			Ms: result.PreloadMs, Actions: int64(plan.Files), Reads: int64(plan.Files), BytesRequested: plan.Bytes,
+			Ms: preloadMs, Actions: int64(plan.Files), Reads: int64(plan.Files), BytesRequested: plan.Bytes,
 		}
 	}
 	result.SessionMs = time.Since(start).Milliseconds()
@@ -1122,6 +1198,7 @@ func runAgentInMount(ctx context.Context, cfg fuseConfig, script AgentScript, op
 	}
 	result.Hits = metrics.Hits
 	result.HitRatio = metrics.HitRatio
+	result.PolicyMode = metrics.Mode
 	result.PrefetchFiles = metrics.PrefetchFiles
 	result.PrefetchBytes = metrics.PrefetchBytes
 	result.PrefetchWasted = metrics.PrefetchWasted
@@ -1150,6 +1227,9 @@ func runAgentInMount(ctx context.Context, cfg fuseConfig, script AgentScript, op
 	result.DiskFootprintBytes = result.DiskPeakBytes + result.JournalBytes
 	if result.Policy == "" {
 		result.Policy = "none"
+	}
+	if modelFile, err := copyModelArtifact(cfg.StateDir, filepath.Dir(cfg.Trajectory), cfg.Repo, cfg.Variant, cfg.Rep); err == nil {
+		result.ModelFile = modelFile
 	}
 	// Variant H also emits a shadow record: what the planner asked for, what
 	// the session actually read, and the overlap. The algorithm side uses it to

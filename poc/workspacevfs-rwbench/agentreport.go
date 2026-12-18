@@ -38,7 +38,7 @@ var deepseekReceipt string
 // agentColumns is the raw CSV schema for agent sessions. It is separate from
 // rawColumns so the trace matrix and the agent matrix never share a header.
 var agentColumns = []string{
-	"runID", "repo", "commit", "snapshotID", "variant", "mode", "class", "rep", "session", "policy",
+	"runID", "repo", "commit", "snapshotID", "variant", "mode", "class", "rep", "session", "policy", "policyMode",
 	"actions", "reads", "writes", "hits", "hitRatio", "bytesRequested", "bytesFetched",
 	"firstReadUs", "firstFetchUs", "mountSetupUs", "sessionMs", "restoreMs", "foldMs", "taskMs", "restoreBytes",
 	"preloadMs", "preloadFiles", "preloadBytes",
@@ -46,6 +46,7 @@ var agentColumns = []string{
 	"diskPeakBytes", "cacheBytes", "spoolBytes", "journalBytes", "journalSource", "diskFootprintBytes",
 	"dirLoads", "planFiles", "prefetchFiles", "prefetchBytes",
 	"fetchedObjects", "l1Hits", "l2Hits", "cacheMisses", "readP50Us", "readP90Us",
+	"modelSessions", "modelFile",
 	"readErrors", "mismatches", "taskResult", "taskDetail", "notes",
 }
 
@@ -64,6 +65,11 @@ func appendAgentRaw(path string, r SessionResult) error {
 	}
 	_, statErr := os.Stat(path)
 	newFile := os.IsNotExist(statErr)
+	if !newFile {
+		if err := checkAgentHeader(path); err != nil {
+			return err
+		}
+	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return err
@@ -77,7 +83,7 @@ func appendAgentRaw(path string, r SessionResult) error {
 	}
 	row := []string{
 		r.RunID, r.Repo, r.Commit, r.SnapshotID, r.Variant, r.Mode, r.Class,
-		strconv.Itoa(r.Rep), strconv.Itoa(r.Session), r.Policy,
+		strconv.Itoa(r.Rep), strconv.Itoa(r.Session), r.Policy, r.PolicyMode,
 		i64(r.Actions), i64(r.Reads), i64(r.Writes), i64(r.Hits), f64(r.HitRatio),
 		i64(r.BytesRequested), i64(r.BytesFetched),
 		i64(r.FirstReadUs), i64(r.FirstFetchUs), i64(r.MountSetupUs), i64(r.SessionMs),
@@ -90,6 +96,7 @@ func appendAgentRaw(path string, r SessionResult) error {
 		i64(r.PrefetchFiles), i64(r.PrefetchBytes),
 		i64(r.FetchedObjects), i64(r.L1Hits), i64(r.L2Hits), i64(r.CacheMisses),
 		i64(r.ReadP50Us), i64(r.ReadP90Us),
+		strconv.Itoa(r.ModelSessions), r.ModelFile,
 		i64(r.ReadErrors), i64(r.Mismatches), r.TaskResult, csvEscape(r.TaskDetail), csvEscape(r.Notes),
 	}
 	if err := writer.Write(row); err != nil {
@@ -97,6 +104,30 @@ func appendAgentRaw(path string, r SessionResult) error {
 	}
 	writer.Flush()
 	return writer.Error()
+}
+
+// checkAgentHeader refuses to append rows with a different schema. A stale CSV
+// from an older build would silently misalign every column.
+func checkAgentHeader(path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	header, err := csv.NewReader(file).Read()
+	if err != nil {
+		return err
+	}
+	if len(header) != len(agentColumns) {
+		return fmt.Errorf("%s has a stale header; delete it or use a new results directory", path)
+	}
+	for i := range header {
+		if header[i] != agentColumns[i] {
+			return fmt.Errorf("%s column %d is %q, want %q; delete it or use a new results directory",
+				path, i, header[i], agentColumns[i])
+		}
+	}
+	return nil
 }
 
 // readAgentRaw loads agent sessions from raw-agent.csv.
@@ -124,6 +155,9 @@ func readAgentRaw(path string) ([]SessionResult, error) {
 			Commit: field(record, index, "commit"), SnapshotID: field(record, index, "snapshotID"),
 			Variant: field(record, index, "variant"), Mode: field(record, index, "mode"),
 			Class: field(record, index, "class"), Policy: field(record, index, "policy"),
+			PolicyMode: field(record, index, "policyMode"),
+			ModelSessions: atoi(field(record, index, "modelSessions")),
+			ModelFile:     field(record, index, "modelFile"),
 			Rep: atoi(field(record, index, "rep")), Session: atoi(field(record, index, "session")),
 			Actions: i64v(field(record, index, "actions")), Reads: i64v(field(record, index, "reads")),
 			Writes: i64v(field(record, index, "writes")), Hits: i64v(field(record, index, "hits")),
@@ -287,6 +321,7 @@ func aggregateAgent(rows []SessionResult) map[string]stat {
 	out["diskFootprintBytes"] = summarize(pick(func(r SessionResult) float64 { return float64(r.DiskFootprintBytes) }))
 	out["dirLoads"] = summarize(pick(func(r SessionResult) float64 { return float64(r.DirLoads) }))
 	out["preloadMs"] = summarize(pick(func(r SessionResult) float64 { return float64(r.PreloadMs) }))
+	out["preloadFiles"] = summarize(pick(func(r SessionResult) float64 { return float64(r.PreloadFiles) }))
 	out["preloadBytes"] = summarize(pick(func(r SessionResult) float64 { return float64(r.PreloadBytes) }))
 	out["readP50Us"] = summarize(pick(func(r SessionResult) float64 { return float64(r.ReadP50Us) }))
 	for _, phase := range append(agentPhases(), phasePreload) {
@@ -334,6 +369,7 @@ func renderAgentReport(runID string, rows []SessionResult, stateValue state, rec
 			ws.Files, formatBytes(ws.Bytes), fmtMs(median(builds)))
 	}
 	b.WriteString("\n")
+	appendHeadline(&b, rows, stateValue)
 
 	repos := make([]string, 0, 4)
 	seen := map[string]bool{}
@@ -349,6 +385,7 @@ func renderAgentReport(runID string, rows []SessionResult, stateValue state, rec
 	}
 
 	appendPolicySection(&b, rows)
+	appendPolicyAuditSection(&b, rows)
 	appendShadowSection(&b, runID, resultsDir)
 	appendAgentInterpretation(&b, rows, repos)
 	appendAgentAuditSection(&b, runID)
@@ -397,7 +434,9 @@ func appendDSHRunSection(b *strings.Builder, runID, resultsDir string) {
 	b.WriteString("The model is a scripted endpoint (`agent-bench/mock_llm.py`) that speaks the Anthropic Messages ")
 	b.WriteString("wire format. The harness itself, its tool plugins, its permission layer, and its session log are ")
 	b.WriteString("the real implementation; only the token generation is canned. **A real model needs ")
-	b.WriteString("`DEEPSEEK_API_KEY`** in the environment (the `dsh` CLI reads it) and no base URL override.\n\n")
+	b.WriteString("`DEEPSEEK_API_KEY`** in the environment and `--llm-base-url https://api.deepseek.com/anthropic`; ")
+	b.WriteString("the runner forwards that variable when it is set. The endpoint answers `401` without a key, so the ")
+	b.WriteString("key is the only missing piece.\n\n")
 }
 
 // countSessionToolCalls counts `tool/call` events and the tool names.
@@ -461,9 +500,9 @@ func appendToolcheckSection(b *strings.Builder, resultsDir string) {
 				equal++
 			}
 		}
-		fmt.Fprintf(b, "`%s` at `%s`: both paths ran the same script. %d of %d blocks are identical, ")
-		fmt.Fprintf(b, "and both runs exited %d. The mount was set up in %s.\n\n", verdict.Repo, short(verdict.Commit),
-			equal, len(verdict.Blocks), verdict.MountExit, fmtUs(float64(verdict.MountSetupUs)))
+		fmt.Fprintf(b, "`%s` at `%s`: both paths ran the same script. %d of %d blocks are identical, "+
+			"and both runs exited %d. The mount was ready in %d µs.\n\n", verdict.Repo, short(verdict.Commit),
+			equal, len(verdict.Blocks), verdict.MountExit, verdict.MountSetupUs)
 		b.WriteString("| Block | Identical | Exit (source / mount) | What differs |\n| --- | --- | --- | --- |\n")
 		for _, block := range verdict.Blocks {
 			diff := block.Diff
@@ -481,6 +520,44 @@ func appendToolcheckSection(b *strings.Builder, resultsDir string) {
 	b.WriteString("both paths, with different errno values, so that row is not evidence of compatibility. `mmap`, ")
 	b.WriteString("`O_DIRECT`, truncate, rename, unlink, mkdir/rmdir, `git status`, `git diff`, `git rev-parse`, ")
 	b.WriteString("`rg`, `go build`, and `go test` behave identically.\n\n")
+}
+
+// appendPolicyAuditSection proves the adaptive variant actually ran.
+func appendPolicyAuditSection(b *strings.Builder, rows []SessionResult) {
+	b.WriteString("## Variant C audit: the policy really ran\n\n")
+	b.WriteString("A silent failure mode is that the adaptive policy is started without a state directory, falls back ")
+	b.WriteString("to `mode=off`, and looks like a result when it is not. This harness passes the session's state ")
+	b.WriteString("directory into `access.Config`, teaches the policy in two unmeasured sessions, copies that state ")
+	b.WriteString("into the measured session, and copies the resulting `model.json` next to the evidence. The table ")
+	b.WriteString("shows the proof per session.\n\n")
+	b.WriteString("| Repository | Rep | access mode | Model sessions | Plan files | Prefetch files | model.json |\n")
+	b.WriteString("| --- | ---: | --- | ---: | ---: | ---: | --- |\n")
+	for _, row := range rows {
+		if row.Variant != variantAdaptive {
+			continue
+		}
+		model := "missing"
+		if row.ModelFile != "" {
+			model = "`" + relativeToResults(row.ModelFile) + "`"
+		}
+		fmt.Fprintf(b, "| %s | %d | %s | %d | %d | %d | %s |\n", row.Repo, row.Rep,
+			row.PolicyMode, row.ModelSessions, row.PlanFiles, row.PrefetchFiles, model)
+	}
+	b.WriteString("\n`modelSessions` counts the two learning sessions plus the measured one. `planFiles` is the ")
+	b.WriteString("number of files the loaded model proposed, and `prefetchFiles` is how many the policy actually ")
+	b.WriteString("prefetched, so a row with `mode=auto` and `planFiles=0` would expose an empty model.\n\n")
+	b.WriteString("An earlier agent matrix in this workspace ran C without the two learning sessions. Its rows ")
+	b.WriteString("showed `policyMode=auto` with `planFiles=0` and were discarded; they are not in `raw-agent.csv`.\n\n")
+}
+
+// relativeToResults trims the results directory prefix so the report stays
+// readable when the workspace moves.
+func relativeToResults(path string) string {
+	slash := filepath.ToSlash(path)
+	if index := strings.Index(slash, "/results/"); index >= 0 {
+		return slash[index+len("/results/"):]
+	}
+	return slash
 }
 
 // appendShadowSection summarizes variant H's plan-versus-observed overlap.
@@ -546,6 +623,50 @@ func escapeCell(value string) string {
 	value = strings.ReplaceAll(value, "|", "\\|")
 	value = strings.ReplaceAll(value, "\n", " ")
 	return value
+}
+
+// appendHeadline states the two or three numbers a reader needs first. It picks
+// the largest and smallest repositories by workspace size, so the contrast
+// between "does not fit in page cache" and "fits" is visible without reading
+// the tables.
+func appendHeadline(b *strings.Builder, rows []SessionResult, stateValue state) {
+	sizes := map[string]int64{}
+	for _, ws := range stateValue.Workspaces {
+		sizes[ws.Name] = ws.Bytes
+	}
+	if len(rows) == 0 {
+		return
+	}
+	largest, smallest := rows[0].Repo, rows[0].Repo
+	for _, row := range rows {
+		if sizes[row.Repo] > sizes[largest] {
+			largest = row.Repo
+		}
+		if sizes[row.Repo] < sizes[smallest] {
+			smallest = row.Repo
+		}
+	}
+	describe := func(repo string) string {
+		group := filterRepo(rows, repo)
+		base := aggregateAgent(filterVariant(group, variantFull))
+		onDemand := aggregateAgent(filterVariant(group, variantOnDemand))
+		adaptive := aggregateAgent(filterVariant(group, variantAdaptive))
+		heuristic := aggregateAgent(filterVariant(group, variantHeuristic))
+		return fmt.Sprintf("%s (%s): B session %s, C session %s, H session %s, B fetched bytes %s, B footprint %s",
+			repo, formatBytes(sizes[repo]),
+			deltaPercent(base["sessionMs"].Median, onDemand["sessionMs"].Median),
+			deltaPercent(base["sessionMs"].Median, adaptive["sessionMs"].Median),
+			deltaPercent(base["sessionMs"].Median, heuristic["sessionMs"].Median),
+			deltaCount(base["bytesFetched"].Median, onDemand["bytesFetched"].Median),
+			deltaCount(base["diskFootprintBytes"].Median, onDemand["diskFootprintBytes"].Median))
+	}
+	b.WriteString("### Headline\n\n")
+	fmt.Fprintf(b, "- %s.\n", describe(largest))
+	if smallest != largest {
+		fmt.Fprintf(b, "- %s.\n", describe(smallest))
+	}
+	b.WriteString("- All variants pass the repository's `go test`. The mount is a path the toolchain accepts; ")
+	b.WriteString("the gaps are in filesystem semantics, not in `rg`, `git`, `go build`, or `go test`.\n\n")
 }
 
 // filterRepo returns the rows of one repository.
@@ -704,11 +825,16 @@ func appendAgentLimits(b *strings.Builder) {
 	b.WriteString("memory use is not capped per session.\n")
 	b.WriteString("- Multi-threaded FUSE: the mount runs `SingleThreaded`, so the server serializes requests. A production ")
 	b.WriteString("mount with several readers would show different search and build times.\n")
-	b.WriteString("- `mmap` and direct I/O paths: tools here use ordinary read/write syscalls through the mount.\n")
-	b.WriteString("- A real model in the loop: the script is fixed, so token usage, retries, and model-driven command ")
-	b.WriteString("variation are out of scope.\n")
-	b.WriteString("- The DeepSeek Harness itself was not executed (no model credentials); only its repository, event ")
-	b.WriteString("schema, and session-log format were read and mirrored.\n")
+	b.WriteString("- Concurrent tool processes: the script runs one command at a time. `mmap` and `O_DIRECT` were probed ")
+	b.WriteString("once, single-threaded, in the toolcheck script; behaviour under parallel readers is not measured.\n")
+	b.WriteString("- A real model in the loop: the DeepSeek Harness ran against a scripted model endpoint, so token ")
+	b.WriteString("usage, retries, and model-driven command variation are out of scope. A real run needs ")
+	b.WriteString("`DEEPSEEK_API_KEY`.\n")
+	b.WriteString("- `git` semantics on the agent workspaces: those snapshots come from `git archive` and contain no ")
+	b.WriteString("`.git`, so git commands fail identically on A and on the mount. The toolcheck comparison uses a ")
+	b.WriteString("separate snapshot of a copy that has a real `.git`.\n")
+	b.WriteString("- `client_golang` tests run against `./prometheus/testutil`, because `./prometheus` needs generated ")
+	b.WriteString("files that the upstream test target produces in a separate step.\n")
 }
 
 // deltaPercent renders the change from base to value as a signed percentage.

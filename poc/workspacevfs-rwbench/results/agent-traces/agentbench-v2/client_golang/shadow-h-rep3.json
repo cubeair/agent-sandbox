@@ -1,0 +1,1326 @@
+{
+  "fetchedBytes": 1422080,
+  "hit": [
+    "README.md",
+    "go.mod",
+    "api/client.go",
+    "api/client_test.go",
+    "api/prometheus/v1/api.go",
+    "api/prometheus/v1/api_bench_test.go",
+    "api/prometheus/v1/api_test.go",
+    "api/prometheus/v1/example_test.go",
+    "examples/createdtimestamps/main.go",
+    "examples/customlabels/main.go",
+    "examples/exemplars/main.go",
+    "examples/gocollector/main.go",
+    "examples/middleware/httpmiddleware/httpmiddleware.go",
+    "examples/middleware/main.go",
+    "examples/random/main.go",
+    "examples/simple/main.go",
+    "examples/versioncollector/main.go",
+    "exp/api/remote/genproto/v2/symbols.go",
+    "exp/api/remote/genproto/v2/symbols_test.go",
+    "exp/api/remote/genproto/v2/types.pb.go",
+    "exp/api/remote/genproto/v2/types_vtproto.pb.go",
+    "exp/api/remote/remote_api.go",
+    "exp/api/remote/remote_api_test.go",
+    "exp/api/remote/remote_headers.go",
+    "exp/api/remote/remote_headers_test.go",
+    "exp/exp.go",
+    "exp/internal/github.com/efficientgo/core/backoff/backoff.go",
+    "exp/internal/github.com/efficientgo/core/backoff/backoff_test.go",
+    "exp/internal/github.com/planetscale/vtprotobuf/protohelpers/protohelpers.go",
+    "internal/github.com/golang/gddo/httputil/header/header.go",
+    "internal/github.com/golang/gddo/httputil/header/header_test.go",
+    "internal/github.com/golang/gddo/httputil/negotiate.go",
+    "internal/github.com/golang/gddo/httputil/negotiate_test.go",
+    "prometheus/benchmark_test.go",
+    "prometheus/build_info_collector.go",
+    "prometheus/collector.go",
+    "prometheus/collector_test.go",
+    "prometheus/collectorfunc.go",
+    "prometheus/collectorfunc_test.go",
+    "prometheus/collectors/collectors.go",
+    "prometheus/collectors/dbstats_collector.go",
+    "prometheus/collectors/dbstats_collector_test.go",
+    "prometheus/collectors/expvar_collector.go",
+    "prometheus/collectors/gen_go_collector_set.go",
+    "prometheus/collectors/go_collector_go116.go",
+    "prometheus/collectors/go_collector_go120_test.go",
+    "prometheus/collectors/go_collector_go121_test.go",
+    "prometheus/collectors/go_collector_go122_test.go",
+    "prometheus/collectors/go_collector_go123_test.go",
+    "prometheus/collectors/go_collector_go124_test.go",
+    "prometheus/collectors/go_collector_latest.go",
+    "prometheus/collectors/go_collector_latest_test.go",
+    "prometheus/collectors/process_collector.go",
+    "prometheus/collectors/version/version.go",
+    "prometheus/counter.go",
+    "prometheus/counter_test.go",
+    "prometheus/desc.go",
+    "prometheus/desc_test.go",
+    "prometheus/doc.go",
+    "prometheus/example_clustermanager_test.go",
+    "prometheus/example_metricvec_test.go",
+    "prometheus/example_timer_complex_test.go",
+    "prometheus/example_timer_gauge_test.go",
+    "prometheus/example_timer_test.go",
+    "prometheus/examples_test.go",
+    "prometheus/expvar_collector.go",
+    "prometheus/expvar_collector_test.go",
+    "prometheus/fnv.go",
+    "prometheus/gauge.go",
+    "prometheus/gauge_test.go",
+    "prometheus/gen_go_collector_metrics_set.go",
+    "prometheus/get_pid.go",
+    "prometheus/get_pid_gopherjs.go",
+    "prometheus/go_collector.go",
+    "prometheus/go_collector_go116.go",
+    "prometheus/go_collector_go116_test.go",
+    "prometheus/go_collector_latest.go",
+    "prometheus/go_collector_latest_test.go",
+    "prometheus/go_collector_metrics_go120_test.go",
+    "prometheus/go_collector_metrics_go121_test.go",
+    "prometheus/go_collector_metrics_go122_test.go",
+    "prometheus/go_collector_metrics_go123_test.go",
+    "prometheus/go_collector_metrics_go124_test.go",
+    "prometheus/go_collector_test.go",
+    "prometheus/graphite/bridge.go",
+    "prometheus/graphite/bridge_test.go",
+    "prometheus/histogram.go",
+    "prometheus/histogram_test.go",
+    "prometheus/internal/almost_equal.go",
+    "prometheus/internal/difflib.go",
+    "prometheus/internal/difflib_test.go",
+    "prometheus/internal/go_collector_options.go",
+    "prometheus/internal/go_runtime_metrics.go",
+    "prometheus/internal/go_runtime_metrics_test.go",
+    "prometheus/internal/metric.go",
+    "prometheus/labels.go",
+    "prometheus/metric.go",
+    "prometheus/metric_test.go",
+    "prometheus/num_threads.go",
+    "prometheus/num_threads_gopherjs.go",
+    "prometheus/observer.go",
+    "prometheus/process_collector.go",
+    "prometheus/process_collector_darwin.go",
+    "prometheus/process_collector_mem_cgo_darwin.go",
+    "prometheus/process_collector_mem_nocgo_darwin.go",
+    "prometheus/process_collector_not_supported.go",
+    "prometheus/process_collector_procfsenabled.go",
+    "prometheus/process_collector_test.go",
+    "prometheus/process_collector_windows.go",
+    "prometheus/process_collector_windows_test.go",
+    "prometheus/promauto/auto.go",
+    "prometheus/promauto/auto_test.go",
+    "prometheus/promhttp/delegator.go",
+    "prometheus/promhttp/delegator_test.go",
+    "prometheus/promhttp/http.go",
+    "prometheus/promhttp/http_test.go",
+    "prometheus/promhttp/instrument_client.go",
+    "prometheus/promhttp/instrument_client_test.go",
+    "prometheus/promhttp/instrument_server.go",
+    "prometheus/promhttp/instrument_server_test.go",
+    "prometheus/promhttp/internal/compression.go",
+    "prometheus/promhttp/option.go",
+    "prometheus/promhttp/option_test.go",
+    "prometheus/promhttp/zstd/zstd.go",
+    "prometheus/push/example_add_from_gatherer_test.go",
+    "prometheus/push/examples_test.go",
+    "prometheus/push/push.go",
+    "prometheus/push/push_test.go",
+    "prometheus/registry.go",
+    "prometheus/registry_test.go",
+    "prometheus/summary.go",
+    "prometheus/summary_test.go",
+    "prometheus/testutil/lint.go",
+    "prometheus/testutil/lint_test.go",
+    "prometheus/testutil/promlint/problem.go",
+    "prometheus/testutil/promlint/promlint.go",
+    "prometheus/testutil/promlint/promlint_test.go",
+    "prometheus/testutil/promlint/validation.go",
+    "prometheus/testutil/promlint/validations/counter_validations.go",
+    "prometheus/testutil/promlint/validations/duplicate_validations.go",
+    "prometheus/testutil/promlint/validations/generic_name_validations.go",
+    "prometheus/testutil/promlint/validations/help_validations.go",
+    "prometheus/testutil/promlint/validations/histogram_validations.go",
+    "prometheus/testutil/promlint/validations/units.go",
+    "prometheus/testutil/testutil.go",
+    "prometheus/testutil/testutil_test.go",
+    "prometheus/timer.go",
+    "prometheus/timer_test.go",
+    "prometheus/untyped.go",
+    "prometheus/utils_test.go",
+    "prometheus/value.go",
+    "prometheus/value_test.go",
+    "prometheus/vec.go",
+    "prometheus/vec_test.go",
+    "prometheus/vnext.go",
+    "prometheus/wrap.go",
+    "prometheus/wrap_test.go",
+    "tutorials/whatsup/internal/acceptance_test.go",
+    "tutorials/whatsup/internal/common.go",
+    "tutorials/whatsup/internal/playground_test.go",
+    "tutorials/whatsup/main.go",
+    "tutorials/whatsup/reference/main.go"
+  ],
+  "hitFiles": 162,
+  "hitRatio": 0.841254752851711,
+  "missed": [],
+  "missedFiles": 0,
+  "observedBytes": 24667,
+  "observedFiles": 167,
+  "planBytes": 1329010,
+  "planFiles": 162,
+  "planned": [
+    {
+      "path": "README.md",
+      "offset": 0,
+      "length": 3982,
+      "rule": "readme",
+      "size": 3982
+    },
+    {
+      "path": "go.mod",
+      "offset": 0,
+      "length": 1090,
+      "rule": "module",
+      "size": 1090
+    },
+    {
+      "path": "api/client.go",
+      "offset": 0,
+      "length": 3629,
+      "rule": "go-head",
+      "size": 3629
+    },
+    {
+      "path": "api/client_test.go",
+      "offset": 0,
+      "length": 4978,
+      "rule": "go-head",
+      "size": 4978
+    },
+    {
+      "path": "api/prometheus/v1/api.go",
+      "offset": 0,
+      "length": 44360,
+      "rule": "go-head",
+      "size": 44360
+    },
+    {
+      "path": "api/prometheus/v1/api_bench_test.go",
+      "offset": 0,
+      "length": 5703,
+      "rule": "go-head",
+      "size": 5703
+    },
+    {
+      "path": "api/prometheus/v1/api_test.go",
+      "offset": 0,
+      "length": 50893,
+      "rule": "go-head",
+      "size": 50893
+    },
+    {
+      "path": "api/prometheus/v1/example_test.go",
+      "offset": 0,
+      "length": 7381,
+      "rule": "go-head",
+      "size": 7381
+    },
+    {
+      "path": "examples/createdtimestamps/main.go",
+      "offset": 0,
+      "length": 1782,
+      "rule": "go-head",
+      "size": 1782
+    },
+    {
+      "path": "examples/customlabels/main.go",
+      "offset": 0,
+      "length": 2984,
+      "rule": "go-head",
+      "size": 2984
+    },
+    {
+      "path": "examples/exemplars/main.go",
+      "offset": 0,
+      "length": 2106,
+      "rule": "go-head",
+      "size": 2106
+    },
+    {
+      "path": "examples/gocollector/main.go",
+      "offset": 0,
+      "length": 2003,
+      "rule": "go-head",
+      "size": 2003
+    },
+    {
+      "path": "examples/middleware/httpmiddleware/httpmiddleware.go",
+      "offset": 0,
+      "length": 3176,
+      "rule": "go-head",
+      "size": 3176
+    },
+    {
+      "path": "examples/middleware/main.go",
+      "offset": 0,
+      "length": 1527,
+      "rule": "go-head",
+      "size": 1527
+    },
+    {
+      "path": "examples/random/main.go",
+      "offset": 0,
+      "length": 5263,
+      "rule": "go-head",
+      "size": 5263
+    },
+    {
+      "path": "examples/simple/main.go",
+      "offset": 0,
+      "length": 1455,
+      "rule": "go-head",
+      "size": 1455
+    },
+    {
+      "path": "examples/versioncollector/main.go",
+      "offset": 0,
+      "length": 1606,
+      "rule": "go-head",
+      "size": 1606
+    },
+    {
+      "path": "exp/api/remote/genproto/v2/symbols.go",
+      "offset": 0,
+      "length": 3011,
+      "rule": "go-head",
+      "size": 3011
+    },
+    {
+      "path": "exp/api/remote/genproto/v2/symbols_test.go",
+      "offset": 0,
+      "length": 2723,
+      "rule": "go-head",
+      "size": 2723
+    },
+    {
+      "path": "exp/api/remote/genproto/v2/types.pb.go",
+      "offset": 0,
+      "length": 47329,
+      "rule": "go-head",
+      "size": 47329
+    },
+    {
+      "path": "exp/api/remote/genproto/v2/types_vtproto.pb.go",
+      "offset": 0,
+      "length": 52315,
+      "rule": "go-head",
+      "size": 52315
+    },
+    {
+      "path": "exp/api/remote/remote_api.go",
+      "offset": 0,
+      "length": 17950,
+      "rule": "go-head",
+      "size": 17950
+    },
+    {
+      "path": "exp/api/remote/remote_api_test.go",
+      "offset": 0,
+      "length": 5611,
+      "rule": "go-head",
+      "size": 5611
+    },
+    {
+      "path": "exp/api/remote/remote_headers.go",
+      "offset": 0,
+      "length": 7844,
+      "rule": "go-head",
+      "size": 7844
+    },
+    {
+      "path": "exp/api/remote/remote_headers_test.go",
+      "offset": 0,
+      "length": 2826,
+      "rule": "go-head",
+      "size": 2826
+    },
+    {
+      "path": "exp/exp.go",
+      "offset": 0,
+      "length": 774,
+      "rule": "go-head",
+      "size": 774
+    },
+    {
+      "path": "exp/internal/github.com/efficientgo/core/backoff/backoff.go",
+      "offset": 0,
+      "length": 3205,
+      "rule": "go-head",
+      "size": 3205
+    },
+    {
+      "path": "exp/internal/github.com/efficientgo/core/backoff/backoff_test.go",
+      "offset": 0,
+      "length": 3493,
+      "rule": "go-head",
+      "size": 3493
+    },
+    {
+      "path": "exp/internal/github.com/planetscale/vtprotobuf/protohelpers/protohelpers.go",
+      "offset": 0,
+      "length": 2983,
+      "rule": "go-head",
+      "size": 2983
+    },
+    {
+      "path": "internal/github.com/golang/gddo/httputil/header/header.go",
+      "offset": 0,
+      "length": 3148,
+      "rule": "go-head",
+      "size": 3148
+    },
+    {
+      "path": "internal/github.com/golang/gddo/httputil/header/header_test.go",
+      "offset": 0,
+      "length": 1777,
+      "rule": "go-head",
+      "size": 1777
+    },
+    {
+      "path": "internal/github.com/golang/gddo/httputil/negotiate.go",
+      "offset": 0,
+      "length": 1036,
+      "rule": "go-head",
+      "size": 1036
+    },
+    {
+      "path": "internal/github.com/golang/gddo/httputil/negotiate_test.go",
+      "offset": 0,
+      "length": 1360,
+      "rule": "go-head",
+      "size": 1360
+    },
+    {
+      "path": "prometheus/benchmark_test.go",
+      "offset": 0,
+      "length": 6500,
+      "rule": "go-head",
+      "size": 6500
+    },
+    {
+      "path": "prometheus/build_info_collector.go",
+      "offset": 0,
+      "length": 1270,
+      "rule": "go-head",
+      "size": 1270
+    },
+    {
+      "path": "prometheus/collector.go",
+      "offset": 0,
+      "length": 5515,
+      "rule": "go-head",
+      "size": 5515
+    },
+    {
+      "path": "prometheus/collector_test.go",
+      "offset": 0,
+      "length": 1891,
+      "rule": "go-head",
+      "size": 1891
+    },
+    {
+      "path": "prometheus/collectorfunc.go",
+      "offset": 0,
+      "length": 1160,
+      "rule": "go-head",
+      "size": 1160
+    },
+    {
+      "path": "prometheus/collectorfunc_test.go",
+      "offset": 0,
+      "length": 1836,
+      "rule": "go-head",
+      "size": 1836
+    },
+    {
+      "path": "prometheus/collectors/collectors.go",
+      "offset": 0,
+      "length": 2052,
+      "rule": "go-head",
+      "size": 2052
+    },
+    {
+      "path": "prometheus/collectors/dbstats_collector.go",
+      "offset": 0,
+      "length": 4512,
+      "rule": "go-head",
+      "size": 4512
+    },
+    {
+      "path": "prometheus/collectors/dbstats_collector_test.go",
+      "offset": 0,
+      "length": 2447,
+      "rule": "go-head",
+      "size": 2447
+    },
+    {
+      "path": "prometheus/collectors/expvar_collector.go",
+      "offset": 0,
+      "length": 2846,
+      "rule": "go-head",
+      "size": 2846
+    },
+    {
+      "path": "prometheus/collectors/gen_go_collector_set.go",
+      "offset": 0,
+      "length": 6597,
+      "rule": "go-head",
+      "size": 6597
+    },
+    {
+      "path": "prometheus/collectors/go_collector_go116.go",
+      "offset": 0,
+      "length": 2427,
+      "rule": "go-head",
+      "size": 2427
+    },
+    {
+      "path": "prometheus/collectors/go_collector_go120_test.go",
+      "offset": 0,
+      "length": 4377,
+      "rule": "go-head",
+      "size": 4377
+    },
+    {
+      "path": "prometheus/collectors/go_collector_go121_test.go",
+      "offset": 0,
+      "length": 7288,
+      "rule": "go-head",
+      "size": 7288
+    },
+    {
+      "path": "prometheus/collectors/go_collector_go122_test.go",
+      "offset": 0,
+      "length": 8512,
+      "rule": "go-head",
+      "size": 8512
+    },
+    {
+      "path": "prometheus/collectors/go_collector_go123_test.go",
+      "offset": 0,
+      "length": 9444,
+      "rule": "go-head",
+      "size": 9444
+    },
+    {
+      "path": "prometheus/collectors/go_collector_go124_test.go",
+      "offset": 0,
+      "length": 9834,
+      "rule": "go-head",
+      "size": 9834
+    },
+    {
+      "path": "prometheus/collectors/go_collector_latest.go",
+      "offset": 0,
+      "length": 7397,
+      "rule": "go-head",
+      "size": 7397
+    },
+    {
+      "path": "prometheus/collectors/go_collector_latest_test.go",
+      "offset": 0,
+      "length": 8220,
+      "rule": "go-head",
+      "size": 8220
+    },
+    {
+      "path": "prometheus/collectors/process_collector.go",
+      "offset": 0,
+      "length": 2593,
+      "rule": "go-head",
+      "size": 2593
+    },
+    {
+      "path": "prometheus/collectors/version/version.go",
+      "offset": 0,
+      "length": 1501,
+      "rule": "go-head",
+      "size": 1501
+    },
+    {
+      "path": "prometheus/counter.go",
+      "offset": 0,
+      "length": 12807,
+      "rule": "go-head",
+      "size": 12807
+    },
+    {
+      "path": "prometheus/counter_test.go",
+      "offset": 0,
+      "length": 10370,
+      "rule": "go-head",
+      "size": 10370
+    },
+    {
+      "path": "prometheus/desc.go",
+      "offset": 0,
+      "length": 8044,
+      "rule": "go-head",
+      "size": 8044
+    },
+    {
+      "path": "prometheus/desc_test.go",
+      "offset": 0,
+      "length": 1604,
+      "rule": "go-head",
+      "size": 1604
+    },
+    {
+      "path": "prometheus/doc.go",
+      "offset": 0,
+      "length": 10101,
+      "rule": "go-head",
+      "size": 10101
+    },
+    {
+      "path": "prometheus/example_clustermanager_test.go",
+      "offset": 0,
+      "length": 5062,
+      "rule": "go-head",
+      "size": 5062
+    },
+    {
+      "path": "prometheus/example_metricvec_test.go",
+      "offset": 0,
+      "length": 4155,
+      "rule": "go-head",
+      "size": 4155
+    },
+    {
+      "path": "prometheus/example_timer_complex_test.go",
+      "offset": 0,
+      "length": 2713,
+      "rule": "go-head",
+      "size": 2713
+    },
+    {
+      "path": "prometheus/example_timer_gauge_test.go",
+      "offset": 0,
+      "length": 1578,
+      "rule": "go-head",
+      "size": 1578
+    },
+    {
+      "path": "prometheus/example_timer_test.go",
+      "offset": 0,
+      "length": 1368,
+      "rule": "go-head",
+      "size": 1368
+    },
+    {
+      "path": "prometheus/examples_test.go",
+      "offset": 0,
+      "length": 33459,
+      "rule": "go-head",
+      "size": 33459
+    },
+    {
+      "path": "prometheus/expvar_collector.go",
+      "offset": 0,
+      "length": 2269,
+      "rule": "go-head",
+      "size": 2269
+    },
+    {
+      "path": "prometheus/expvar_collector_test.go",
+      "offset": 0,
+      "length": 3370,
+      "rule": "go-head",
+      "size": 3370
+    },
+    {
+      "path": "prometheus/fnv.go",
+      "offset": 0,
+      "length": 1197,
+      "rule": "go-head",
+      "size": 1197
+    },
+    {
+      "path": "prometheus/gauge.go",
+      "offset": 0,
+      "length": 10785,
+      "rule": "go-head",
+      "size": 10785
+    },
+    {
+      "path": "prometheus/gauge_test.go",
+      "offset": 0,
+      "length": 4951,
+      "rule": "go-head",
+      "size": 4951
+    },
+    {
+      "path": "prometheus/gen_go_collector_metrics_set.go",
+      "offset": 0,
+      "length": 5584,
+      "rule": "go-head",
+      "size": 5584
+    },
+    {
+      "path": "prometheus/get_pid.go",
+      "offset": 0,
+      "length": 780,
+      "rule": "go-head",
+      "size": 780
+    },
+    {
+      "path": "prometheus/get_pid_gopherjs.go",
+      "offset": 0,
+      "length": 745,
+      "rule": "go-head",
+      "size": 745
+    },
+    {
+      "path": "prometheus/go_collector.go",
+      "offset": 0,
+      "length": 10193,
+      "rule": "go-head",
+      "size": 10193
+    },
+    {
+      "path": "prometheus/go_collector_go116.go",
+      "offset": 0,
+      "length": 3677,
+      "rule": "go-head",
+      "size": 3677
+    },
+    {
+      "path": "prometheus/go_collector_go116_test.go",
+      "offset": 0,
+      "length": 3115,
+      "rule": "go-head",
+      "size": 3115
+    },
+    {
+      "path": "prometheus/go_collector_latest.go",
+      "offset": 0,
+      "length": 19113,
+      "rule": "go-head",
+      "size": 19113
+    },
+    {
+      "path": "prometheus/go_collector_latest_test.go",
+      "offset": 0,
+      "length": 12051,
+      "rule": "go-head",
+      "size": 12051
+    },
+    {
+      "path": "prometheus/go_collector_metrics_go120_test.go",
+      "offset": 0,
+      "length": 4447,
+      "rule": "go-head",
+      "size": 4447
+    },
+    {
+      "path": "prometheus/go_collector_metrics_go121_test.go",
+      "offset": 0,
+      "length": 8132,
+      "rule": "go-head",
+      "size": 8132
+    },
+    {
+      "path": "prometheus/go_collector_metrics_go122_test.go",
+      "offset": 0,
+      "length": 9415,
+      "rule": "go-head",
+      "size": 9415
+    },
+    {
+      "path": "prometheus/go_collector_metrics_go123_test.go",
+      "offset": 0,
+      "length": 10931,
+      "rule": "go-head",
+      "size": 10931
+    },
+    {
+      "path": "prometheus/go_collector_metrics_go124_test.go",
+      "offset": 0,
+      "length": 11330,
+      "rule": "go-head",
+      "size": 11330
+    },
+    {
+      "path": "prometheus/go_collector_test.go",
+      "offset": 0,
+      "length": 4022,
+      "rule": "go-head",
+      "size": 4022
+    },
+    {
+      "path": "prometheus/graphite/bridge.go",
+      "offset": 0,
+      "length": 7306,
+      "rule": "go-head",
+      "size": 7306
+    },
+    {
+      "path": "prometheus/graphite/bridge_test.go",
+      "offset": 0,
+      "length": 12753,
+      "rule": "go-head",
+      "size": 12753
+    },
+    {
+      "path": "prometheus/histogram.go",
+      "offset": 0,
+      "length": 65536,
+      "rule": "go-head",
+      "size": 82189
+    },
+    {
+      "path": "prometheus/histogram_test.go",
+      "offset": 0,
+      "length": 60556,
+      "rule": "go-head",
+      "size": 60556
+    },
+    {
+      "path": "prometheus/internal/almost_equal.go",
+      "offset": 0,
+      "length": 2238,
+      "rule": "go-head",
+      "size": 2238
+    },
+    {
+      "path": "prometheus/internal/difflib.go",
+      "offset": 0,
+      "length": 19863,
+      "rule": "go-head",
+      "size": 19863
+    },
+    {
+      "path": "prometheus/internal/difflib_test.go",
+      "offset": 0,
+      "length": 6954,
+      "rule": "go-head",
+      "size": 6954
+    },
+    {
+      "path": "prometheus/internal/go_collector_options.go",
+      "offset": 0,
+      "length": 1291,
+      "rule": "go-head",
+      "size": 1291
+    },
+    {
+      "path": "prometheus/internal/go_runtime_metrics.go",
+      "offset": 0,
+      "length": 4931,
+      "rule": "go-head",
+      "size": 4931
+    },
+    {
+      "path": "prometheus/internal/go_runtime_metrics_test.go",
+      "offset": 0,
+      "length": 2333,
+      "rule": "go-head",
+      "size": 2333
+    },
+    {
+      "path": "prometheus/internal/metric.go",
+      "offset": 0,
+      "length": 3065,
+      "rule": "go-head",
+      "size": 3065
+    },
+    {
+      "path": "prometheus/labels.go",
+      "offset": 0,
+      "length": 5229,
+      "rule": "go-head",
+      "size": 5229
+    },
+    {
+      "path": "prometheus/metric.go",
+      "offset": 0,
+      "length": 9510,
+      "rule": "go-head",
+      "size": 9510
+    },
+    {
+      "path": "prometheus/metric_test.go",
+      "offset": 0,
+      "length": 11519,
+      "rule": "go-head",
+      "size": 11519
+    },
+    {
+      "path": "prometheus/num_threads.go",
+      "offset": 0,
+      "length": 838,
+      "rule": "go-head",
+      "size": 838
+    },
+    {
+      "path": "prometheus/num_threads_gopherjs.go",
+      "offset": 0,
+      "length": 769,
+      "rule": "go-head",
+      "size": 769
+    },
+    {
+      "path": "prometheus/observer.go",
+      "offset": 0,
+      "length": 2583,
+      "rule": "go-head",
+      "size": 2583
+    },
+    {
+      "path": "prometheus/process_collector.go",
+      "offset": 0,
+      "length": 5243,
+      "rule": "go-head",
+      "size": 5243
+    },
+    {
+      "path": "prometheus/process_collector_darwin.go",
+      "offset": 0,
+      "length": 4199,
+      "rule": "go-head",
+      "size": 4199
+    },
+    {
+      "path": "prometheus/process_collector_mem_cgo_darwin.go",
+      "offset": 0,
+      "length": 1599,
+      "rule": "go-head",
+      "size": 1599
+    },
+    {
+      "path": "prometheus/process_collector_mem_nocgo_darwin.go",
+      "offset": 0,
+      "length": 1310,
+      "rule": "go-head",
+      "size": 1310
+    },
+    {
+      "path": "prometheus/process_collector_not_supported.go",
+      "offset": 0,
+      "length": 1208,
+      "rule": "go-head",
+      "size": 1208
+    },
+    {
+      "path": "prometheus/process_collector_procfsenabled.go",
+      "offset": 0,
+      "length": 2912,
+      "rule": "go-head",
+      "size": 2912
+    },
+    {
+      "path": "prometheus/process_collector_test.go",
+      "offset": 0,
+      "length": 6454,
+      "rule": "go-head",
+      "size": 6454
+    },
+    {
+      "path": "prometheus/process_collector_windows.go",
+      "offset": 0,
+      "length": 3871,
+      "rule": "go-head",
+      "size": 3871
+    },
+    {
+      "path": "prometheus/process_collector_windows_test.go",
+      "offset": 0,
+      "length": 3951,
+      "rule": "go-head",
+      "size": 3951
+    },
+    {
+      "path": "prometheus/promauto/auto.go",
+      "offset": 0,
+      "length": 15415,
+      "rule": "go-head",
+      "size": 15415
+    },
+    {
+      "path": "prometheus/promauto/auto_test.go",
+      "offset": 0,
+      "length": 845,
+      "rule": "go-head",
+      "size": 845
+    },
+    {
+      "path": "prometheus/promhttp/delegator.go",
+      "offset": 0,
+      "length": 12016,
+      "rule": "go-head",
+      "size": 12016
+    },
+    {
+      "path": "prometheus/promhttp/delegator_test.go",
+      "offset": 0,
+      "length": 2143,
+      "rule": "go-head",
+      "size": 2143
+    },
+    {
+      "path": "prometheus/promhttp/http.go",
+      "offset": 0,
+      "length": 19976,
+      "rule": "go-head",
+      "size": 19976
+    },
+    {
+      "path": "prometheus/promhttp/http_test.go",
+      "offset": 0,
+      "length": 20408,
+      "rule": "go-head",
+      "size": 20408
+    },
+    {
+      "path": "prometheus/promhttp/instrument_client.go",
+      "offset": 0,
+      "length": 9372,
+      "rule": "go-head",
+      "size": 9372
+    },
+    {
+      "path": "prometheus/promhttp/instrument_client_test.go",
+      "offset": 0,
+      "length": 11256,
+      "rule": "go-head",
+      "size": 11256
+    },
+    {
+      "path": "prometheus/promhttp/instrument_server.go",
+      "offset": 0,
+      "length": 18972,
+      "rule": "go-head",
+      "size": 18972
+    },
+    {
+      "path": "prometheus/promhttp/instrument_server_test.go",
+      "offset": 0,
+      "length": 17520,
+      "rule": "go-head",
+      "size": 17520
+    },
+    {
+      "path": "prometheus/promhttp/internal/compression.go",
+      "offset": 0,
+      "length": 765,
+      "rule": "go-head",
+      "size": 765
+    },
+    {
+      "path": "prometheus/promhttp/option.go",
+      "offset": 0,
+      "length": 2911,
+      "rule": "go-head",
+      "size": 2911
+    },
+    {
+      "path": "prometheus/promhttp/option_test.go",
+      "offset": 0,
+      "length": 3891,
+      "rule": "go-head",
+      "size": 3891
+    },
+    {
+      "path": "prometheus/promhttp/zstd/zstd.go",
+      "offset": 0,
+      "length": 1822,
+      "rule": "go-head",
+      "size": 1822
+    },
+    {
+      "path": "prometheus/push/example_add_from_gatherer_test.go",
+      "offset": 0,
+      "length": 2769,
+      "rule": "go-head",
+      "size": 2769
+    },
+    {
+      "path": "prometheus/push/examples_test.go",
+      "offset": 0,
+      "length": 1213,
+      "rule": "go-head",
+      "size": 1213
+    },
+    {
+      "path": "prometheus/push/push.go",
+      "offset": 0,
+      "length": 12051,
+      "rule": "go-head",
+      "size": 12051
+    },
+    {
+      "path": "prometheus/push/push_test.go",
+      "offset": 0,
+      "length": 8493,
+      "rule": "go-head",
+      "size": 8493
+    },
+    {
+      "path": "prometheus/registry.go",
+      "offset": 0,
+      "length": 36142,
+      "rule": "go-head",
+      "size": 36142
+    },
+    {
+      "path": "prometheus/registry_test.go",
+      "offset": 0,
+      "length": 38840,
+      "rule": "go-head",
+      "size": 38840
+    },
+    {
+      "path": "prometheus/summary.go",
+      "offset": 0,
+      "length": 27144,
+      "rule": "go-head",
+      "size": 27144
+    },
+    {
+      "path": "prometheus/summary_test.go",
+      "offset": 0,
+      "length": 12043,
+      "rule": "go-head",
+      "size": 12043
+    },
+    {
+      "path": "prometheus/testutil/lint.go",
+      "offset": 0,
+      "length": 1747,
+      "rule": "go-head",
+      "size": 1747
+    },
+    {
+      "path": "prometheus/testutil/lint_test.go",
+      "offset": 0,
+      "length": 1984,
+      "rule": "go-head",
+      "size": 1984
+    },
+    {
+      "path": "prometheus/testutil/promlint/problem.go",
+      "offset": 0,
+      "length": 1048,
+      "rule": "go-head",
+      "size": 1048
+    },
+    {
+      "path": "prometheus/testutil/promlint/promlint.go",
+      "offset": 0,
+      "length": 3448,
+      "rule": "go-head",
+      "size": 3448
+    },
+    {
+      "path": "prometheus/testutil/promlint/promlint_test.go",
+      "offset": 0,
+      "length": 19187,
+      "rule": "go-head",
+      "size": 19187
+    },
+    {
+      "path": "prometheus/testutil/promlint/validation.go",
+      "offset": 0,
+      "length": 1135,
+      "rule": "go-head",
+      "size": 1135
+    },
+    {
+      "path": "prometheus/testutil/promlint/validations/counter_validations.go",
+      "offset": 0,
+      "length": 1357,
+      "rule": "go-head",
+      "size": 1357
+    },
+    {
+      "path": "prometheus/testutil/promlint/validations/duplicate_validations.go",
+      "offset": 0,
+      "length": 1046,
+      "rule": "go-head",
+      "size": 1046
+    },
+    {
+      "path": "prometheus/testutil/promlint/validations/generic_name_validations.go",
+      "offset": 0,
+      "length": 2954,
+      "rule": "go-head",
+      "size": 2954
+    },
+    {
+      "path": "prometheus/testutil/promlint/validations/help_validations.go",
+      "offset": 0,
+      "length": 975,
+      "rule": "go-head",
+      "size": 975
+    },
+    {
+      "path": "prometheus/testutil/promlint/validations/histogram_validations.go",
+      "offset": 0,
+      "length": 2078,
+      "rule": "go-head",
+      "size": 2078
+    },
+    {
+      "path": "prometheus/testutil/promlint/validations/units.go",
+      "offset": 0,
+      "length": 2633,
+      "rule": "go-head",
+      "size": 2633
+    },
+    {
+      "path": "prometheus/testutil/testutil.go",
+      "offset": 0,
+      "length": 13184,
+      "rule": "go-head",
+      "size": 13184
+    },
+    {
+      "path": "prometheus/testutil/testutil_test.go",
+      "offset": 0,
+      "length": 12197,
+      "rule": "go-head",
+      "size": 12197
+    },
+    {
+      "path": "prometheus/timer.go",
+      "offset": 0,
+      "length": 2522,
+      "rule": "go-head",
+      "size": 2522
+    },
+    {
+      "path": "prometheus/timer_test.go",
+      "offset": 0,
+      "length": 5785,
+      "rule": "go-head",
+      "size": 5785
+    },
+    {
+      "path": "prometheus/untyped.go",
+      "offset": 0,
+      "length": 1628,
+      "rule": "go-head",
+      "size": 1628
+    },
+    {
+      "path": "prometheus/utils_test.go",
+      "offset": 0,
+      "length": 2220,
+      "rule": "go-head",
+      "size": 2220
+    },
+    {
+      "path": "prometheus/value.go",
+      "offset": 0,
+      "length": 8719,
+      "rule": "go-head",
+      "size": 8719
+    },
+    {
+      "path": "prometheus/value_test.go",
+      "offset": 0,
+      "length": 2905,
+      "rule": "go-head",
+      "size": 2905
+    },
+    {
+      "path": "prometheus/vec.go",
+      "offset": 0,
+      "length": 22104,
+      "rule": "go-head",
+      "size": 22104
+    },
+    {
+      "path": "prometheus/vec_test.go",
+      "offset": 0,
+      "length": 29343,
+      "rule": "go-head",
+      "size": 29343
+    },
+    {
+      "path": "prometheus/vnext.go",
+      "offset": 0,
+      "length": 987,
+      "rule": "go-head",
+      "size": 987
+    },
+    {
+      "path": "prometheus/wrap.go",
+      "offset": 0,
+      "length": 8317,
+      "rule": "go-head",
+      "size": 8317
+    },
+    {
+      "path": "prometheus/wrap_test.go",
+      "offset": 0,
+      "length": 13334,
+      "rule": "go-head",
+      "size": 13334
+    },
+    {
+      "path": "tutorials/whatsup/internal/acceptance_test.go",
+      "offset": 0,
+      "length": 2139,
+      "rule": "go-head",
+      "size": 2139
+    },
+    {
+      "path": "tutorials/whatsup/internal/common.go",
+      "offset": 0,
+      "length": 3213,
+      "rule": "go-head",
+      "size": 3213
+    },
+    {
+      "path": "tutorials/whatsup/internal/playground_test.go",
+      "offset": 0,
+      "length": 4076,
+      "rule": "go-head",
+      "size": 4076
+    },
+    {
+      "path": "tutorials/whatsup/main.go",
+      "offset": 0,
+      "length": 5766,
+      "rule": "go-head",
+      "size": 5766
+    },
+    {
+      "path": "tutorials/whatsup/reference/main.go",
+      "offset": 0,
+      "length": 10061,
+      "rule": "go-head",
+      "size": 10061
+    }
+  ],
+  "policy": "example-untuned",
+  "precision": 1,
+  "recall": 0.9700598802395209,
+  "rep": 3,
+  "repo": "client_golang",
+  "runID": "agentbench-v2",
+  "unplanned": [
+    ".gitignore",
+    "prometheus/.gitignore",
+    "prometheus/process_collector_mem_cgo_darwin.c",
+    "prometheus/README.md",
+    "go.sum"
+  ],
+  "unplannedFiles": 5,
+  "variant": "H"
+}

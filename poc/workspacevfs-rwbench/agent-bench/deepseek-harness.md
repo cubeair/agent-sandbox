@@ -32,14 +32,20 @@
 
 ### Not verified
 
-- No DeepSeek Harness process was executed: there are no model credentials in
-  this environment. We did not produce or consume a real `session.jsonl` from
-  the harness.
+- The harness ran for real against the mount (see the next section), but with a scripted
+  model endpoint. No provider was called, so token usage, retries, and model-driven
+  command variation are not exercised.
 - The exact serialized payload of events beyond the TypeScript declarations
   (for example `AssistantStreamRecord`) was read, not round-tripped.
 - Compaction, spill, subagent scheduling, and checkpoint policies were not
   exercised. Their behavior is not reflected in this benchmark.
-- Our session log is a deliberate subset: `session/start`, `turn/start`,
+- The harness needs a provider key for a real model: `DEEPSEEK_API_KEY`. The CLI
+  talks the Anthropic Messages protocol to `$DEEPSEEK_BASE_URL/v1/messages`
+  (default `https://api.deepseek.com/anthropic`), and lists models under
+  `$DEEPSEEK_BASE_URL/v1/models`. In this environment `api.deepseek.com` answers
+  `401 Unauthorized` without a key, directly and through the `127.0.0.1:18080`
+  proxy.
+- Our own agent traces are a deliberate subset: `session/start`, `turn/start`,
   `tool/call`, `tool/result`, `turn/end`, `session/end`, with the tool arguments
-  under `arguments` and the outcome under `ok`/`detail`. It mirrors the
-  harness's event shape; it is not byte-compatible with a real DSH log.
+  under `arguments` and the outcome under `ok`/`detail`. The harness's log is not
+  byte-compatible with that shape.

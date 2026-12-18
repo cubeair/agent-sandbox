@@ -1,0 +1,12 @@
+{
+  "cacheBytes": 536870912,
+  "command": "/workspace/agent-bench/bin/rwbench agent-run --repo-root /workspace/agent-bench/poc --data /workspace/agent-bench/data --results /workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results --run-id agentbench-v2 --repos agent-sandbox,cilium,client_golang --variants A,B,C,H --reps 3 --policy /workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/agent-bench/policy-example.json",
+  "concurrency": 2,
+  "memoryBytes": 268435456,
+  "policy": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/agent-bench/policy-example.json",
+  "reps": 3,
+  "runID": "agentbench-v2",
+  "seed": 20261217,
+  "startedAt": "2026-12-18T02:41:19.553608584Z",
+  "version": "rwbench-1"
+}
