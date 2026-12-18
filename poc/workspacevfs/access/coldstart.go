@@ -411,8 +411,8 @@ func (s *Session) coldGate(planBytes int64) []string {
 	case planBytes > s.cfg.CacheMaxBytes/8:
 		failed = append(failed, "cold_g3_budget")
 	}
-	if s.model != nil && s.model.Totals.PrefetchSession > 0 && s.model.Totals.PrefetchBytes > 0 {
-		if ratio := float64(s.model.Totals.PrefetchWasted) / float64(s.model.Totals.PrefetchBytes); ratio > 0.20 {
+	if s.model != nil && s.model.Totals.ColdSessions > 0 && s.model.Totals.ColdBytes > 0 {
+		if ratio := float64(s.model.Totals.ColdWasted) / float64(s.model.Totals.ColdBytes); ratio > 0.20 {
 			failed = append(failed, "cold_g4_waste")
 		}
 	}

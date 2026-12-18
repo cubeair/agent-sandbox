@@ -268,6 +268,7 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 						StateDir:    stateDir,
 						CacheBytes:  cacheBytes,
 						MemoryBytes: memoryBytes,
+						WorkspaceID: string(workload),
 						SessionID:   fmt.Sprintf("%s-%s-r%d-s%d", workload, variant, rep, trace.Session),
 						Policy:      variantPolicy(basePolicy, variant),
 					})
@@ -415,6 +416,7 @@ func runWarmup(ctx context.Context, local *store.Local, snapshot format.Digest, 
 		StateDir:    stateDir,
 		CacheBytes:  cacheBytes,
 		MemoryBytes: memoryBytes,
+		WorkspaceID: string(workload),
 		SessionID:   fmt.Sprintf("%s-warmup-%d", workload, time.Now().UnixNano()),
 		Policy:      policy,
 	})

@@ -383,10 +383,19 @@ Current values: `model_version=1`, `stat_version=2`, `feature_version=1`.
   fold.
 - `totals` also records the last measured session overlap (gate G1) and the
   prefetch volume and waste (gate G4), so a gate can be judged from history.
+  Prefetch and cold-start traffic have separate counters: the cold-start plan
+  runs through the same workers, but adding it to the prefetch volume would
+  dilute the G4 ratio.
   The overlap compares the previous session's **complete** read set with the
   current one. The hot table cannot stand in for it: it is truncated to the
   byte cap, so comparing it with a larger read set would cap the Jaccard at
   `hotEntries/readPaths` and gate G1 could never open on a bulk trace.
+- The read set is stored as sorted 64-bit path hashes, capped at 32 768 entries
+  (256 KiB per model file, written twice). Past the cap the smallest hashes are
+  kept, which makes the overlap a deterministic uniform sample rather than an
+  exact ratio.
+- A session that reads nothing clears the overlap and its observation count, so
+  G1 cannot judge the next session on stale evidence.
 - The hot table is capped by bytes, not by a prefix. An entry that does not fit
   is skipped, so one large file cannot crowd out every smaller file below it.
 - Snapshot models are pruned to eight per workspace and never expire; the

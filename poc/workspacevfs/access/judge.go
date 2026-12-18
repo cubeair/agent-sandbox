@@ -150,18 +150,20 @@ func judgeRegression(name, requirement string, pairs []Pair, first func(Metrics)
 	return row
 }
 
-// judgeColdstart checks that the first session of a snapshot fetches no more
-// than the baseline: without a model it must not guess.
+// judgeColdstart checks the first session of a snapshot fetches no more than
+// the baseline. Only a session that actually ran the cold-start heuristic
+// counts: a warm-up session leaves an exact model behind, so the measured
+// session of T1 and T2 never scores a plan and has nothing to report here.
 func judgeColdstart(pairs []Pair) Judgement {
 	row := Judgement{Name: "coldstart_bytes", Requirement: "first session fetched bytes stay within 2% of the baseline"}
 	var cold []Pair
 	for _, pair := range pairs {
-		if pair.Session == 1 {
+		if pair.Session == 1 && pair.Adaptive.ColdFiles > 0 && pair.Adaptive.Coldstart != string(ColdstartOff) {
 			cold = append(cold, pair)
 		}
 	}
 	if len(cold) == 0 {
-		row.Note = "no first-session pair"
+		row.Note = "no measured cold-start session in the C/B set"
 		return row
 	}
 	adaptive := make([]float64, 0, len(cold))

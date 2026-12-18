@@ -74,6 +74,11 @@ type RunOptions struct {
 	CacheDir string
 	StateDir string
 
+	// WorkspaceID names the workspace the policy state belongs to. An empty ID
+	// hashes to the same key for every run, which hides bleed between
+	// workspaces in a state directory.
+	WorkspaceID string
+
 	// CacheBytes and MemoryBytes bound the cache.
 	CacheBytes  int64
 	MemoryBytes int64
@@ -273,6 +278,9 @@ func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult
 	// mode=off and folds nothing, so C and H would silently measure the
 	// on-demand path twice.
 	policyCfg.StateDir = opts.StateDir
+	if opts.WorkspaceID != "" {
+		policyCfg.WorkspaceID = opts.WorkspaceID
+	}
 	if policyCfg.CacheMaxBytes <= 0 {
 		policyCfg.CacheMaxBytes = opts.CacheBytes
 	}

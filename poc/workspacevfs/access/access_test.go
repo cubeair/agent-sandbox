@@ -641,8 +641,37 @@ func TestOverlapUsesCompleteReadSets(t *testing.T) {
 	if model.Totals.Overlap != 0 {
 		t.Fatalf("disjoint read sets overlapped %v, want 0", model.Totals.Overlap)
 	}
-	if len(model.LastReadSet) != len(other) || model.LastReadSession != 3 {
-		t.Fatalf("last read set = %d paths of session %d", len(model.LastReadSet), model.LastReadSession)
+	if len(model.LastReadHashes) != len(other) || model.LastReadSession != 3 {
+		t.Fatalf("last read set = %d hashes of session %d", len(model.LastReadHashes), model.LastReadSession)
+	}
+	// A session that reads nothing must not leave the previous ratio in place:
+	// G1 would then judge the next session on stale evidence.
+	before := model.Totals.Overlap
+	foldSummary(model, sessionSummary{paths: map[string]*usage{}}, 4, lookup, params)
+	if model.Totals.Overlap != 0 || model.Totals.OverlapSessions != 0 {
+		t.Fatalf("a zero-read session kept overlap %v over %d observations (was %v)",
+			model.Totals.Overlap, model.Totals.OverlapSessions, before)
+	}
+	if len(model.LastReadHashes) != 0 {
+		t.Fatalf("a zero-read session kept %d hashes", len(model.LastReadHashes))
+	}
+}
+
+// TestFoldKeepsColdTrafficApart checks the cold-start volume does not enter the
+// prefetch ratio that gate G4 reads.
+func TestFoldKeepsColdTrafficApart(t *testing.T) {
+	model := &Model{ModelVersion: ModelVersion}
+	lookup := func(path string) (int64, string, bool) { return 10, "hash-" + path, true }
+	params := foldParams{
+		hotSetCap: 10, hotSetCapBytes: DefaultHotSetCapBytes, maxAffinity: 10,
+		halfLife: DefaultDecayHalfLifeSessions, coldBytes: 100, coldWasted: 40,
+	}
+	foldSummary(model, summaryReading([]string{"a"}), 1, lookup, params)
+	if model.Totals.ColdBytes != 100 || model.Totals.ColdWasted != 40 || model.Totals.ColdSessions != 1 {
+		t.Fatalf("cold totals = %+v", model.Totals)
+	}
+	if model.Totals.PrefetchBytes != 0 || model.Totals.PrefetchSession != 0 {
+		t.Fatalf("cold traffic leaked into the prefetch totals: %+v", model.Totals)
 	}
 }
 

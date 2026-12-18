@@ -567,6 +567,9 @@ func TestJudgeRows(t *testing.T) {
 	pairs := []Pair{
 		{Trace: "T2", Session: 1, Adaptive: metrics(800, 700, 1000, 100, 1000), Baseline: metrics(1000, 1000, 0, 0, 990)},
 	}
+	// The cold-start row only counts a session that actually scored a plan.
+	pairs[0].Adaptive.Coldstart = string(ColdstartOn)
+	pairs[0].Adaptive.ColdFiles = 3
 	rows := Judge(pairs)
 	if len(rows) != 6 {
 		t.Fatalf("judgement has %d rows, want 6", len(rows))
@@ -604,5 +607,52 @@ func TestObserveStillRecordsWhenColdstartRuns(t *testing.T) {
 	}
 	if metrics.ColdHitFiles != 1 || metrics.ColdWastedBytes != 0 {
 		t.Fatalf("the shadow plan did not settle its hits: %+v", metrics)
+	}
+}
+
+// TestColdstartTrafficStaysOutOfPrefetchTotals checks the fold does not report
+// cold-start fetches as prefetch traffic: they share a worker pool, and mixing
+// them would make gate G4 read a ratio that describes another decision.
+func TestColdstartTrafficStaysOutOfPrefetchTotals(t *testing.T) {
+	stateDir := t.TempDir()
+	core := flatTree(map[string]int64{"make": 8192, "main.go": 4096})
+	cfg := Config{
+		Mode: ModeAuto, StateDir: stateDir, WorkspaceID: "ws-cold",
+		SessionID: "cold-1", SnapshotID: "snap-cold", CacheMaxBytes: 8 << 20,
+		Coldstart: ColdstartOn, Prefetch: PrefetchOff, Now: time.Now,
+	}
+	session, err := Start(context.Background(), cfg, core)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for core.attemptCount() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if core.attemptCount() == 0 {
+		t.Fatal("the cold-start plan fetched nothing")
+	}
+	// One read gives the session a journal, which is what fold persists.
+	observeRead(session, "make", 10, 0)
+	metrics, err := session.Close(context.Background())
+	if err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if metrics.PrefetchBytes != 0 || metrics.PrefetchWasted != 0 {
+		t.Fatalf("cold-start traffic was reported as prefetch: %+v", metrics)
+	}
+	layout, err := newStateLayout(stateDir, "ws-cold")
+	if err != nil {
+		t.Fatalf("newStateLayout: %v", err)
+	}
+	model, _ := loadModel(layout.snapshotModelPath("snap-cold"), "", 0, time.Now(), DefaultDecayHalfLifeSessions)
+	if model == nil {
+		t.Fatal("the session folded no model")
+	}
+	if model.Totals.ColdBytes == 0 || model.Totals.ColdSessions != 1 {
+		t.Fatalf("cold totals = %+v", model.Totals)
+	}
+	if model.Totals.PrefetchBytes != 0 || model.Totals.PrefetchSession != 0 {
+		t.Fatalf("cold traffic leaked into prefetch totals: %+v", model.Totals)
 	}
 }

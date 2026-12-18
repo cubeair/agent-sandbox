@@ -893,16 +893,22 @@ func (s *Session) fold(_ context.Context) error {
 		folded[name] = struct{}{}
 	}
 	sessionNumber := model.SessionsObserved
-	prefetchFiles, prefetchBytes, _, _ := s.pool.stats()
+	prefetchFiles, poolBytes, _, _ := s.pool.stats()
 	_ = prefetchFiles
+	coldBytes, coldWasted := s.coldVolumes()
+	// The cold-start plan runs through the same pool, so its bytes are already
+	// inside poolBytes and s.fetched. Subtract them: the prefetch counters and
+	// gate G4 describe the prefetch decision only.
 	params := foldParams{
 		hotSetCap:      s.cfg.HotSetCap,
 		hotSetCapBytes: s.cfg.HotSetCapBytes,
 		halfLife:       s.cfg.DecayHalfLifeSessions,
 		maxAffinity:    2048,
 		originID:       s.originID,
-		prefetchBytes:  prefetchBytes,
-		prefetchWasted: s.wastedBytes(),
+		prefetchBytes:  poolBytes - coldBytes,
+		prefetchWasted: s.wastedBytes() - coldWasted,
+		coldBytes:      coldBytes,
+		coldWasted:     coldWasted,
 	}
 	// This session's usage is already aggregated in memory, so folding it does
 	// not have to parse the journal it just wrote. Only journals left behind by
@@ -974,6 +980,28 @@ func (s *Session) wastedBytes() int64 {
 		}
 	}
 	return wasted
+}
+
+// coldVolumes reports the cold-start traffic this session caused and the part
+// the session never read. Only mode on fetches; shadow writes a plan but no
+// bytes. The numbers are kept apart from the prefetch counters so the G4 ratio
+// is not diluted by the cold-start decision.
+func (s *Session) coldVolumes() (fetched, wasted int64) {
+	if s.cfg.Mode != ModeAuto || s.cfg.Coldstart != ColdstartOn || len(s.coldPlan) == 0 {
+		return 0, 0
+	}
+	if len(s.coldGated) > 0 {
+		return 0, 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, item := range s.coldPlan {
+		fetched += item.Bytes
+		if _, read := s.read[item.Path]; !read {
+			wasted += item.Bytes
+		}
+	}
+	return fetched, wasted
 }
 
 // pruneJournals keeps the most recent journals for debugging.

@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -101,11 +102,20 @@ type Model struct {
 	Totals           Totals     `json:"totals"`
 	Retention        Retention  `json:"retention"`
 
-	// LastReadSet is the complete read set of the last folded session, and
-	// LastReadSession says which session it belongs to. Gate G1 compares this
-	// set with the current session's reads. The hot table cannot stand in for
-	// it: the hot table is truncated to the byte cap, so its Jaccard against a
-	// larger read set can never reach the gate threshold.
+	// LastReadHashes is the complete read set of the last folded session as
+	// 64-bit path hashes, and LastReadSession says which session it belongs to.
+	// Gate G1 compares this set with the current session's reads. The hot table
+	// cannot stand in for it: the hot table is truncated to the byte cap, so its
+	// Jaccard against a larger read set can never reach the gate threshold.
+	//
+	// Hashes instead of paths keep the model small: 32 768 entries is 256 KiB,
+	// and the file is written both per snapshot and per workspace. A collision
+	// between two paths would count one shared path extra, which is harmless for
+	// a ratio.
+	LastReadHashes []uint64 `json:"last_read_hashes,omitempty"`
+
+	// LastReadSet is the pre-hash representation. It is read only to convert an
+	// older model and is never written.
 	LastReadSet     []string `json:"last_read_set,omitempty"`
 	LastReadSession int      `json:"last_read_session,omitempty"`
 }
@@ -162,10 +172,16 @@ type Totals struct {
 	OverlapSessions int     `json:"overlap_sessions"`
 
 	// PrefetchBytes and PrefetchWasted are the measured volume and the part of
-	// it the session never read. Gate G4 divides one by the other.
+	// it the session never read. Gate G4 divides one by the other. Cold-start
+	// traffic has its own counters: it runs through the same pool, but it is a
+	// different decision with a different gate.
 	PrefetchBytes   int64 `json:"prefetch_bytes"`
 	PrefetchWasted  int64 `json:"prefetch_wasted"`
 	PrefetchSession int   `json:"prefetch_sessions"`
+
+	ColdBytes    int64 `json:"cold_bytes"`
+	ColdWasted   int64 `json:"cold_wasted"`
+	ColdSessions int   `json:"cold_sessions"`
 }
 
 // stateLayout is the directory layout of one workspace's state.
@@ -304,6 +320,7 @@ func loadModel(path, chunkConfig string, ttl time.Duration, now time.Time, halfL
 		model.Totals = Totals{}
 		model.Retention = Retention{}
 		model.FoldedJournals = nil
+		model.LastReadHashes = nil
 		model.LastReadSet = nil
 		model.LastReadSession = 0
 		model.SessionsObserved = 0
@@ -312,6 +329,16 @@ func loadModel(path, chunkConfig string, ttl time.Duration, now time.Time, halfL
 	if model.FeatureVersion != FeatureVersion {
 		state.FeatureReset = true
 	}
+	// A model written before the read set moved to hashes stores paths. Convert
+	// it once so the next overlap uses the same representation.
+	if len(model.LastReadHashes) == 0 && len(model.LastReadSet) > 0 {
+		paths := make(map[string]struct{}, len(model.LastReadSet))
+		for _, path := range model.LastReadSet {
+			paths[path] = struct{}{}
+		}
+		model.LastReadHashes = readHashes(paths)
+	}
+	model.LastReadSet = nil
 	// Score is derived: recompute it from the persisted counters so a plan
 	// never uses a value a previous build wrote.
 	for i := range model.Hot {
@@ -335,10 +362,11 @@ func scoreOf(freq float64, deltaSessions int, halfLife float64) float64 {
 	return freq * math.Pow(0.5, float64(deltaSessions)/halfLife)
 }
 
-// maxLastReadSet bounds the persisted read set. A bulk session can read tens of
-// thousands of paths; past this many the overlap measure is approximate rather
-// than exact, and the model file would grow without a bound of its own.
-const maxLastReadSet = 50000
+// maxLastReadSet bounds the persisted read set. 32 768 hashes are 256 KiB; the
+// model is written twice (snapshot and workspace), so the pair stays under
+// 512 KiB. Past this many reads the overlap is measured on a uniform sample
+// rather than on the exact set.
+const maxLastReadSet = 32768
 
 // saveModel writes a model atomically. Score is derived, so it is cleared from
 // the copy that goes to disk.
@@ -355,7 +383,8 @@ func saveModel(path string, model *Model) error {
 	onDisk := *model
 	onDisk.Hot = make([]HotEntry, len(model.Hot))
 	copy(onDisk.Hot, model.Hot)
-	onDisk.LastReadSet = slices.Clone(model.LastReadSet)
+	onDisk.LastReadHashes = slices.Clone(model.LastReadHashes)
+	onDisk.LastReadSet = nil
 	for i := range onDisk.Hot {
 		onDisk.Hot[i].Score = 0
 	}
@@ -533,6 +562,11 @@ type foldParams struct {
 	// instead of from the current session alone.
 	prefetchBytes  int64
 	prefetchWasted int64
+
+	// coldBytes and coldWasted are the cold-start volume, kept apart so H's
+	// traffic never enters the prefetch ratio.
+	coldBytes  int64
+	coldWasted int64
 }
 
 // hotCandidate is one path the fold may keep, before the block list and content
@@ -660,16 +694,22 @@ func foldSummary(model *Model, summary sessionSummary, sessionNumber int, lookup
 			current[path] = struct{}{}
 		}
 	}
-	if sessionNumber > 1 && model.LastReadSession == sessionNumber-1 && len(model.LastReadSet) > 0 {
-		prior := make(map[string]struct{}, len(model.LastReadSet))
-		for _, path := range model.LastReadSet {
-			prior[path] = struct{}{}
+	if len(current) == 0 {
+		// A session that read nothing says nothing about overlap. Keeping the
+		// previous ratio would let G1 judge this session on stale evidence.
+		model.Totals.Overlap = 0
+		model.Totals.OverlapSessions = 0
+		model.LastReadHashes = nil
+		model.LastReadSession = sessionNumber
+	} else {
+		currentHashes := readHashes(current)
+		if sessionNumber > 1 && model.LastReadSession == sessionNumber-1 && len(model.LastReadHashes) > 0 {
+			model.Totals.Overlap = jaccardHashes(model.LastReadHashes, currentHashes)
+			model.Totals.OverlapSessions++
 		}
-		model.Totals.Overlap = jaccard(prior, current)
-		model.Totals.OverlapSessions++
+		model.LastReadHashes = currentHashes
+		model.LastReadSession = sessionNumber
 	}
-	model.LastReadSet = readSet(current)
-	model.LastReadSession = sessionNumber
 	// A bulk session reads tens of thousands of paths while the model keeps at
 	// most hotSetCap, so the fold keeps a bounded heap of the best candidates
 	// instead of sorting every path it saw.
@@ -751,17 +791,52 @@ func foldSummary(model *Model, summary sessionSummary, sessionNumber int, lookup
 	if params.prefetchBytes > 0 {
 		model.Totals.PrefetchSession++
 	}
+	model.Totals.ColdBytes += params.coldBytes
+	model.Totals.ColdWasted += params.coldWasted
+	if params.coldBytes > 0 {
+		model.Totals.ColdSessions++
+	}
 }
 
-// jaccard returns the overlap of two path sets, in [0, 1].
-func jaccard(a, b map[string]struct{}) float64 {
-	if len(a) == 0 && len(b) == 0 {
-		return 1
+// readHashes turns a path set into the sorted hash slice the model persists.
+// Keeping the smallest hashes when the set is larger than the cap is a
+// deterministic uniform sample: two runs that see the same paths store the same
+// slice. A capped set makes the next overlap an estimate, which is why the cap
+// is far above the read sets the benchmark produces.
+func readHashes(paths map[string]struct{}) []uint64 {
+	out := make([]uint64, 0, len(paths))
+	for path := range paths {
+		out = append(out, pathHash(path))
 	}
-	shared := 0
-	for path := range a {
-		if _, ok := b[path]; ok {
+	slices.Sort(out)
+	if len(out) > maxLastReadSet {
+		out = out[:maxLastReadSet]
+	}
+	return out
+}
+
+// pathHash is the 64-bit identity of a path in the read-set record.
+func pathHash(path string) uint64 {
+	sum := sha256.Sum256([]byte(path))
+	return binary.LittleEndian.Uint64(sum[:8])
+}
+
+// jaccardHashes returns the overlap of two sorted hash slices, in [0, 1].
+func jaccardHashes(a, b []uint64) float64 {
+	if len(a) == 0 || len(b) == 0 {
+		return 0
+	}
+	var shared int
+	for i, j := 0, 0; i < len(a) && j < len(b); {
+		switch {
+		case a[i] == b[j]:
 			shared++
+			i++
+			j++
+		case a[i] < b[j]:
+			i++
+		default:
+			j++
 		}
 	}
 	union := len(a) + len(b) - shared
@@ -769,22 +844,6 @@ func jaccard(a, b map[string]struct{}) float64 {
 		return 1
 	}
 	return float64(shared) / float64(union)
-}
-
-// readSet turns a path set into the sorted slice the model persists. Sorting
-// keeps the file stable; the cap keeps a bulk session from writing a model as
-// large as its trace. A capped set makes the next overlap approximate, which is
-// why the cap is far above the read sets the benchmark produces.
-func readSet(paths map[string]struct{}) []string {
-	out := make([]string, 0, len(paths))
-	for path := range paths {
-		out = append(out, path)
-	}
-	slices.Sort(out)
-	if len(out) > maxLastReadSet {
-		out = out[:maxLastReadSet]
-	}
-	return out
 }
 
 // foldAffinity records the edges between consecutive first reads.
