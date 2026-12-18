@@ -187,14 +187,23 @@ func TestColdstartLearningRollbackClampAndReset(t *testing.T) {
 		t.Fatalf("stats = %+v", state.Stats)
 	}
 
-	// Every weight stays inside the clamp, however many sessions agree.
+	// Every weight stays inside its own clamp, however many sessions agree. The
+	// penalty has a negative interval: clamping it to the positive one would
+	// turn the exclude feature into a bonus.
 	for range 200 {
 		updateColdWeights(state, hit)
 	}
 	for _, name := range coldFeatureNames {
-		if value := state.Weights.get(name); value > coldWeightMax || value < coldWeightMin {
-			t.Fatalf("%s = %v, outside [%v, %v]", name, value, coldWeightMin, coldWeightMax)
+		low, high := coldWeightMin, coldWeightMax
+		if name == coldPenalty {
+			low, high = coldPenaltyMin, coldPenaltyMax
 		}
+		if value := state.Weights.get(name); value > high || value < low {
+			t.Fatalf("%s = %v, outside [%v, %v]", name, value, low, high)
+		}
+	}
+	if state.Weights.Penalty >= 0 {
+		t.Fatalf("the penalty weight became non-negative: %v", state.Weights.Penalty)
 	}
 
 	// Three sessions in a row that lose hit ratio roll the weights back.
@@ -230,6 +239,39 @@ func TestColdstartLearningRollbackClampAndReset(t *testing.T) {
 	}
 	if reloaded.Stats[coldManifest].Plans == 0 {
 		t.Fatal("the diagnostic counters were dropped with the weights")
+	}
+}
+
+// TestColdstartPenaltyLowersScore is the counter-proof to the clamp bug: an
+// excluded path must rank below an otherwise identical one, and learning from a
+// wasted exclude hit must push the penalty further negative, never positive.
+func TestColdstartPenaltyLowersScore(t *testing.T) {
+	session := &Session{}
+	files := []coldFile{
+		{path: "vendor/gen.go", depth: 1, size: 1024},
+		{path: "src/gen.go", depth: 1, size: 1024},
+	}
+	scores := make(map[string]float64)
+	for _, item := range session.scoreColdFiles(files) {
+		scores[item.path] = item.score
+	}
+	if scores["vendor/gen.go"] >= scores["src/gen.go"] {
+		t.Fatalf("vendor scored %v, src scored %v: the exclude feature did not lower the score",
+			scores["vendor/gen.go"], scores["src/gen.go"])
+	}
+
+	state, _ := loadColdState(filepath.Join(t.TempDir(), "missing"+".json"))
+	for range 50 {
+		updateColdWeights(state, []coldPlanItem{{
+			Path:     "vendor/gen.go",
+			Features: []coldFeatureValue{{coldPenalty, 1}},
+		}})
+	}
+	if state.Weights.Penalty >= 0 {
+		t.Fatalf("learning from a wasted exclude hit turned the penalty positive: %v", state.Weights.Penalty)
+	}
+	if state.Weights.Penalty < coldPenaltyMin || state.Weights.Penalty > coldPenaltyMax {
+		t.Fatalf("penalty = %v, outside [%v, %v]", state.Weights.Penalty, coldPenaltyMin, coldPenaltyMax)
 	}
 }
 
@@ -438,7 +480,7 @@ func TestRetentionMaskIsRecomputed(t *testing.T) {
 	if _, err := session.Close(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	reloaded, _ := loadModel(layout.snapshotModelPath("snap-1"), "", 0, time.Now())
+	reloaded, _ := loadModel(layout.snapshotModelPath("snap-1"), "", 0, time.Now(), DefaultDecayHalfLifeSessions)
 	if reloaded == nil || !slices.Equal(reloaded.Retention.Paths, []string{"a.txt"}) {
 		t.Fatalf("retention mask was not rewritten: %+v", reloaded)
 	}
@@ -464,11 +506,11 @@ func TestModelPersistsNoScoreAndRecomputesIt(t *testing.T) {
 	if strings.Contains(string(data), `"score"`) {
 		t.Fatalf("score was persisted: %s", data)
 	}
-	loaded, _ := loadModel(path, "", 0, time.Now())
+	loaded, _ := loadModel(path, "", 0, time.Now(), DefaultDecayHalfLifeSessions)
 	if loaded == nil {
 		t.Fatal("model did not load")
 	}
-	want := scoreOf(3, 2)
+	want := scoreOf(3, 2, DefaultDecayHalfLifeSessions)
 	if math.Abs(loaded.Hot[0].Score-want) > 1e-9 {
 		t.Fatalf("derived score = %v, want %v", loaded.Hot[0].Score, want)
 	}
@@ -498,21 +540,21 @@ func TestModelVersionBits(t *testing.T) {
 		}
 		return path
 	}
-	if model, _ := loadModel(write("struct.json", func(m *Model) { m.ModelVersion = 99 }), "", 0, time.Now()); model != nil {
+	if model, _ := loadModel(write("struct.json", func(m *Model) { m.ModelVersion = 99 }), "", 0, time.Now(), DefaultDecayHalfLifeSessions); model != nil {
 		t.Fatal("a struct version bump did not invalidate the model")
 	}
-	if model, _ := loadModel(write("chunk.json", func(m *Model) { m.ChunkConfig = "65536/65536" }), "1048576/65536", 0, time.Now()); model != nil {
+	if model, _ := loadModel(write("chunk.json", func(m *Model) { m.ChunkConfig = "65536/65536" }), "1048576/65536", 0, time.Now(), DefaultDecayHalfLifeSessions); model != nil {
 		t.Fatal("a chunk layout change did not invalidate the model")
 	}
-	model, state := loadModel(write("stat.json", func(m *Model) { m.StatVersion = 1 }), "", 0, time.Now())
+	model, state := loadModel(write("stat.json", func(m *Model) { m.StatVersion = 1 }), "", 0, time.Now(), DefaultDecayHalfLifeSessions)
 	if model == nil || !state.StatDropped || len(model.Hot) != 0 || model.Totals.Sessions != 0 {
 		t.Fatalf("a stat version bump did not drop the statistics: %+v %+v", model, state)
 	}
-	model, state = loadModel(write("feature.json", func(m *Model) { m.FeatureVersion = 9 }), "", 0, time.Now())
+	model, state = loadModel(write("feature.json", func(m *Model) { m.FeatureVersion = 9 }), "", 0, time.Now(), DefaultDecayHalfLifeSessions)
 	if model == nil || !state.FeatureReset || len(model.Hot) != 1 {
 		t.Fatalf("a feature version bump did not keep the statistics: %+v %+v", model, state)
 	}
-	model, _ = loadModel(write("expired.json", func(m *Model) { m.UpdatedAt = time.Now().Add(-15 * 24 * time.Hour) }), "", DefaultModelTTL, time.Now())
+	model, _ = loadModel(write("expired.json", func(m *Model) { m.UpdatedAt = time.Now().Add(-15 * 24 * time.Hour) }), "", DefaultModelTTL, time.Now(), DefaultDecayHalfLifeSessions)
 	if model != nil {
 		t.Fatal("an expired workspace model was used")
 	}

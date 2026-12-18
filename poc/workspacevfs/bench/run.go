@@ -269,6 +269,13 @@ func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult
 	policyCfg := opts.Policy
 	policyCfg.SessionID = opts.SessionID
 	policyCfg.SnapshotID = string(opts.SnapshotID)
+	// The policy needs the state directory: without it access.Start runs in
+	// mode=off and folds nothing, so C and H would silently measure the
+	// on-demand path twice.
+	policyCfg.StateDir = opts.StateDir
+	if policyCfg.CacheMaxBytes <= 0 {
+		policyCfg.CacheMaxBytes = opts.CacheBytes
+	}
 	session, err := access.Start(ctx, policyCfg, access.VFSCore{FS: volume})
 	if err != nil {
 		return result, err

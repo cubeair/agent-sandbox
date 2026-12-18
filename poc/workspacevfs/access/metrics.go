@@ -32,6 +32,8 @@ import (
 //   - FirstReadUs is session start to the first successful read of at least one
 //     byte.
 //   - PrefetchWasted counts prefetched bytes of files the session never read.
+//     It is only reported when the prefetch strategy is on: cold-start traffic
+//     has its own Cold* fields.
 //   - GateBlocked names the prefetch gates that stopped the plan; GateNotes
 //     names the gates that passed only because their evidence does not exist
 //     yet.

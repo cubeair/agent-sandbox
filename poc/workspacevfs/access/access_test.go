@@ -295,7 +295,7 @@ func TestFoldAccumulatesAndPrunesByDistance(t *testing.T) {
 		t.Fatalf("score was persisted: %+v", model.Hot[0])
 	}
 	// The score is derived: two sessions of evidence, no distance yet.
-	if got := scoreOf(model.Hot[0].Freq, 0); got != 2 {
+	if got := scoreOf(model.Hot[0].Freq, 0, DefaultDecayHalfLifeSessions); got != 2 {
 		t.Fatalf("derived score = %v, want 2", got)
 	}
 	// Thirteen sessions without a read is more than eight half-lives, so the
@@ -603,5 +603,185 @@ func TestSessionConcurrentObserve(t *testing.T) {
 	defer cancel()
 	if _, err := session.Close(ctx); err != nil {
 		t.Fatalf("Close: %v", err)
+	}
+}
+
+// TestOverlapUsesCompleteReadSets is the G1 regression. The gate compares the
+// previous session's complete read set with the current one. Deriving the prior
+// set from the hot table capped the Jaccard at hotEntries/readPaths, so a bulk
+// trace could never open the gate.
+func TestOverlapUsesCompleteReadSets(t *testing.T) {
+	paths := make([]string, 2000)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("p%04d", i)
+	}
+	lookup := func(path string) (int64, string, bool) { return 1024, "hash-" + path, true }
+	// An 8 KiB byte cap keeps eight entries hot, far fewer than the read set.
+	params := foldParams{hotSetCap: 512, hotSetCapBytes: 8 << 10, maxAffinity: 10, halfLife: DefaultDecayHalfLifeSessions}
+	model := &Model{ModelVersion: ModelVersion}
+	foldSummary(model, summaryReading(paths), 1, lookup, params)
+	if len(model.Hot) >= len(paths) {
+		t.Fatalf("the test needs a truncated hot table, got %d entries", len(model.Hot))
+	}
+	if model.Totals.OverlapSessions != 0 {
+		t.Fatalf("one session cannot measure overlap: %+v", model.Totals)
+	}
+	foldSummary(model, summaryReading(paths), 2, lookup, params)
+	if model.Totals.OverlapSessions != 1 {
+		t.Fatalf("overlap was not measured: %+v", model.Totals)
+	}
+	if model.Totals.Overlap != 1 {
+		t.Fatalf("two identical read sets overlapped %v, want 1", model.Totals.Overlap)
+	}
+	other := make([]string, 2000)
+	for i := range other {
+		other[i] = fmt.Sprintf("q%04d", i)
+	}
+	foldSummary(model, summaryReading(other), 3, lookup, params)
+	if model.Totals.Overlap != 0 {
+		t.Fatalf("disjoint read sets overlapped %v, want 0", model.Totals.Overlap)
+	}
+	if len(model.LastReadSet) != len(other) || model.LastReadSession != 3 {
+		t.Fatalf("last read set = %d paths of session %d", len(model.LastReadSet), model.LastReadSession)
+	}
+}
+
+// TestHotSetCapSkipsOversizedEntry checks the byte cap is a budget, not a
+// prefix: one large entry must not crowd out the small entries below it.
+func TestHotSetCapSkipsOversizedEntry(t *testing.T) {
+	sizes := map[string]int64{"big-a": 10 << 20, "big-b": 10 << 20, "tiny": 1 << 20}
+	lookup := func(path string) (int64, string, bool) {
+		size, ok := sizes[path]
+		return size, "hash-" + path, ok
+	}
+	model := &Model{ModelVersion: ModelVersion, Hot: []HotEntry{
+		{Path: "big-a", Freq: 5, LastSession: 1},
+		{Path: "big-b", Freq: 4, LastSession: 1},
+		{Path: "tiny", Freq: 3, LastSession: 1},
+	}}
+	summary := sessionSummary{paths: map[string]*usage{
+		"big-a": {read: true}, "big-b": {read: true}, "tiny": {read: true},
+	}}
+	params := foldParams{hotSetCap: 10, hotSetCapBytes: 15 << 20, maxAffinity: 10, halfLife: DefaultDecayHalfLifeSessions}
+	foldSummary(model, summary, 2, lookup, params)
+	if len(model.Hot) != 2 {
+		t.Fatalf("kept %d entries, want 2: %+v", len(model.Hot), model.Hot)
+	}
+	if model.Hot[1].Path != "tiny" {
+		t.Fatalf("the small entry was crowded out: %+v", model.Hot)
+	}
+	if model.Totals.HotBytes != 11<<20 {
+		t.Fatalf("hot bytes = %d, want %d", model.Totals.HotBytes, 11<<20)
+	}
+}
+
+// TestScoreHonoursConfiguredHalfLife proves the flag reaches the arithmetic: a
+// short half-life decays old evidence faster than a long one.
+func TestScoreHonoursConfiguredHalfLife(t *testing.T) {
+	fast := scoreOf(4, 3, 1.0)
+	slow := scoreOf(4, 3, 1.5)
+	if fast >= slow {
+		t.Fatalf("half-life 1.0 scored %v, half-life 1.5 scored %v", fast, slow)
+	}
+	path := filepath.Join(t.TempDir(), "model.json")
+	stored := &Model{
+		ModelVersion: ModelVersion, StatVersion: StatVersion, FeatureVersion: FeatureVersion,
+		Scope: ScopeSnapshot, SessionsObserved: 4,
+		Hot: []HotEntry{{Path: "a", Freq: 4, LastSession: 1}},
+	}
+	if err := saveModel(path, stored); err != nil {
+		t.Fatalf("saveModel: %v", err)
+	}
+	quick, _ := loadModel(path, "", 0, time.Now(), 1.0)
+	slowLoad, _ := loadModel(path, "", 0, time.Now(), 1.5)
+	if quick.Hot[0].Score != fast || slowLoad.Hot[0].Score != slow {
+		t.Fatalf("loaded scores = %v / %v, want %v / %v", quick.Hot[0].Score, slowLoad.Hot[0].Score, fast, slow)
+	}
+}
+
+// TestPlanOrdersByConfiguredHalfLife shows the ordering a session plans with
+// depends on the configured half-life, not on a constant.
+func TestPlanOrdersByConfiguredHalfLife(t *testing.T) {
+	stateDir := t.TempDir()
+	layout, err := newStateLayout(stateDir, "ws-test")
+	if err != nil {
+		t.Fatalf("newStateLayout: %v", err)
+	}
+	model := &Model{
+		ModelVersion: ModelVersion, StatVersion: StatVersion, FeatureVersion: FeatureVersion,
+		Scope: ScopeSnapshot, WorkspaceID: "ws-test", SnapshotID: "snap-1", SessionsObserved: 3,
+		Hot: []HotEntry{
+			{Path: "recent", Freq: 1.4, LastSession: 3},
+			{Path: "old", Freq: 3, LastSession: 0},
+		},
+	}
+	if err := saveModel(layout.snapshotModelPath("snap-1"), model); err != nil {
+		t.Fatalf("saveModel: %v", err)
+	}
+	core := newFakeCore(map[string]int64{"recent": 10, "old": 10})
+	core.total = 1 << 30
+	short := newSession(t, stateDir, ModeAuto, core, func(cfg *Config) {
+		cfg.DecayHalfLifeSessions = 1.0
+		cfg.MinScore = 1.0
+		cfg.Prefetch = PrefetchOff
+	})
+	if got := short.candidates(); len(got) != 1 || got[0].path != "recent" {
+		t.Fatalf("half-life 1.0 planned %+v, want only the recent file", got)
+	}
+	long := newSession(t, stateDir, ModeAuto, core, func(cfg *Config) {
+		cfg.DecayHalfLifeSessions = 10
+		cfg.MinScore = 1.0
+		cfg.Prefetch = PrefetchOff
+	})
+	got := long.candidates()
+	if len(got) != 2 || got[0].path != "old" {
+		t.Fatalf("half-life 10 planned %+v, want the older frequent file first", got)
+	}
+	if _, err := short.Close(context.Background()); err != nil {
+		t.Fatalf("close short: %v", err)
+	}
+	if _, err := long.Close(context.Background()); err != nil {
+		t.Fatalf("close long: %v", err)
+	}
+}
+
+// TestColdstartRule covers the documented trigger: score a plan whenever the
+// snapshot has no exact model, even if a workspace fallback exists.
+func TestColdstartRule(t *testing.T) {
+	session := &Session{cfg: Config{Coldstart: ColdstartShadow}}
+	if !session.coldstartWanted() {
+		t.Fatal("a session with no model did not score a cold-start plan")
+	}
+	session.model = &Model{Scope: ScopeWorkspace}
+	session.modelExact = false
+	if !session.coldstartWanted() {
+		t.Fatal("a workspace fallback suppressed the cold-start plan")
+	}
+	session.modelExact = true
+	if session.coldstartWanted() {
+		t.Fatal("an exact snapshot model did not stop the cold-start plan")
+	}
+	session.modelExact = false
+	session.cfg.Coldstart = ColdstartOff
+	if session.coldstartWanted() {
+		t.Fatal("--coldstart=off still scored a plan")
+	}
+}
+
+// TestPrefetchWasteOnlyWithPrefetch checks a prefetch-off session does not
+// report cold-start traffic as prefetch waste.
+func TestPrefetchWasteOnlyWithPrefetch(t *testing.T) {
+	stateDir := t.TempDir()
+	core := newFakeCore(map[string]int64{"a": 10})
+	session := newSession(t, stateDir, ModeAuto, core, func(cfg *Config) {
+		cfg.Prefetch = PrefetchOff
+	})
+	session.fetched["a"] = 10
+	metrics, err := session.Close(context.Background())
+	if err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if metrics.PrefetchWasted != 0 || metrics.PrefetchBytes != 0 {
+		t.Fatalf("prefetch counters were reported with prefetch off: %+v", metrics)
 	}
 }

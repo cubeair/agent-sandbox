@@ -100,6 +100,14 @@ type Model struct {
 	Affinity         []Affinity `json:"affinity"`
 	Totals           Totals     `json:"totals"`
 	Retention        Retention  `json:"retention"`
+
+	// LastReadSet is the complete read set of the last folded session, and
+	// LastReadSession says which session it belongs to. Gate G1 compares this
+	// set with the current session's reads. The hot table cannot stand in for
+	// it: the hot table is truncated to the byte cap, so its Jaccard against a
+	// larger read set can never reach the gate threshold.
+	LastReadSet     []string `json:"last_read_set,omitempty"`
+	LastReadSession int      `json:"last_read_session,omitempty"`
 }
 
 // Retention is the mask a session asked the cache to keep. The next session
@@ -267,7 +275,7 @@ type modelState struct {
 // definition drops the statistics but keeps the identity. A changed feature
 // table keeps everything and only asks the cold-start weights to reset. An
 // expired workspace model is treated as absent.
-func loadModel(path, chunkConfig string, ttl time.Duration, now time.Time) (*Model, modelState) {
+func loadModel(path, chunkConfig string, ttl time.Duration, now time.Time, halfLife float64) (*Model, modelState) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, modelState{}
@@ -296,6 +304,8 @@ func loadModel(path, chunkConfig string, ttl time.Duration, now time.Time) (*Mod
 		model.Totals = Totals{}
 		model.Retention = Retention{}
 		model.FoldedJournals = nil
+		model.LastReadSet = nil
+		model.LastReadSession = 0
 		model.SessionsObserved = 0
 		state.StatDropped = true
 	}
@@ -305,22 +315,30 @@ func loadModel(path, chunkConfig string, ttl time.Duration, now time.Time) (*Mod
 	// Score is derived: recompute it from the persisted counters so a plan
 	// never uses a value a previous build wrote.
 	for i := range model.Hot {
-		model.Hot[i].Score = scoreOf(model.Hot[i].Freq, model.SessionsObserved-model.Hot[i].LastSession)
+		model.Hot[i].Score = scoreOf(model.Hot[i].Freq, model.SessionsObserved-model.Hot[i].LastSession, halfLife)
 	}
 	return model, state
 }
 
 // scoreOf is the only place the decay half-life applies. It is a pure function
 // of persisted counters, so a load, a fold, and a plan agree on the ordering.
-func scoreOf(freq float64, deltaSessions int) float64 {
+func scoreOf(freq float64, deltaSessions int, halfLife float64) float64 {
 	if freq <= 0 {
 		return 0
 	}
 	if deltaSessions < 0 {
 		deltaSessions = 0
 	}
-	return freq * math.Pow(0.5, float64(deltaSessions)/DefaultDecayHalfLifeSessions)
+	if halfLife <= 0 {
+		halfLife = DefaultDecayHalfLifeSessions
+	}
+	return freq * math.Pow(0.5, float64(deltaSessions)/halfLife)
 }
+
+// maxLastReadSet bounds the persisted read set. A bulk session can read tens of
+// thousands of paths; past this many the overlap measure is approximate rather
+// than exact, and the model file would grow without a bound of its own.
+const maxLastReadSet = 50000
 
 // saveModel writes a model atomically. Score is derived, so it is cleared from
 // the copy that goes to disk.
@@ -337,6 +355,7 @@ func saveModel(path string, model *Model) error {
 	onDisk := *model
 	onDisk.Hot = make([]HotEntry, len(model.Hot))
 	copy(onDisk.Hot, model.Hot)
+	onDisk.LastReadSet = slices.Clone(model.LastReadSet)
 	for i := range onDisk.Hot {
 		onDisk.Hot[i].Score = 0
 	}
@@ -504,6 +523,11 @@ type foldParams struct {
 	maxAffinity    int
 	originID       string
 
+	// halfLife is the configured decay half-life in sessions. Folding derives
+	// the score, so the same evidence ranks differently under a different
+	// half-life without touching the persisted counters.
+	halfLife float64
+
 	// prefetchBytes and prefetchWasted are this session's prefetch volume. The
 	// fold adds them to the model so gate G4 can be evaluated from history
 	// instead of from the current session alone.
@@ -630,24 +654,22 @@ func foldSummary(model *Model, summary sessionSummary, sessionNumber int, lookup
 	for _, hot := range model.Hot {
 		previous[hot.Path] = hot
 	}
-	if sessionNumber > 1 {
-		prior := make(map[string]struct{}, len(model.Hot))
-		for _, hot := range model.Hot {
-			if hot.LastSession == sessionNumber-1 {
-				prior[hot.Path] = struct{}{}
-			}
-		}
-		current := make(map[string]struct{}, len(summary.paths))
-		for path, used := range summary.paths {
-			if used.read {
-				current[path] = struct{}{}
-			}
-		}
-		if len(prior) > 0 || len(current) > 0 {
-			model.Totals.Overlap = jaccard(prior, current)
-			model.Totals.OverlapSessions++
+	current := make(map[string]struct{}, len(summary.paths))
+	for path, used := range summary.paths {
+		if used.read {
+			current[path] = struct{}{}
 		}
 	}
+	if sessionNumber > 1 && model.LastReadSession == sessionNumber-1 && len(model.LastReadSet) > 0 {
+		prior := make(map[string]struct{}, len(model.LastReadSet))
+		for _, path := range model.LastReadSet {
+			prior[path] = struct{}{}
+		}
+		model.Totals.Overlap = jaccard(prior, current)
+		model.Totals.OverlapSessions++
+	}
+	model.LastReadSet = readSet(current)
+	model.LastReadSession = sessionNumber
 	// A bulk session reads tens of thousands of paths while the model keeps at
 	// most hotSetCap, so the fold keeps a bounded heap of the best candidates
 	// instead of sorting every path it saw.
@@ -663,7 +685,7 @@ func foldSummary(model *Model, summary sessionSummary, sessionNumber int, lookup
 			delete(previous, path)
 		}
 		candidate.freq++
-		candidate.score = scoreOf(candidate.freq, 0)
+		candidate.score = scoreOf(candidate.freq, 0, params.halfLife)
 		candidates.push(candidate)
 	}
 	for _, hot := range previous {
@@ -679,7 +701,7 @@ func foldSummary(model *Model, summary sessionSummary, sessionNumber int, lookup
 			readSessions: hot.ReadSessions,
 		}
 		candidate.previous = &hot
-		candidate.score = scoreOf(candidate.freq, sessionNumber-candidate.lastSession)
+		candidate.score = scoreOf(candidate.freq, sessionNumber-candidate.lastSession, params.halfLife)
 		candidates.push(candidate)
 	}
 	kept := candidates.sorted()
@@ -693,8 +715,12 @@ func foldSummary(model *Model, summary sessionSummary, sessionNumber int, lookup
 		if !ok {
 			continue
 		}
+		// The cap is a byte budget, not a prefix: a large entry that does not
+		// fit is skipped so smaller entries behind it still get their chance.
+		// Truncating at the first overflow would let one 10 MiB file crowd out
+		// every 1 KiB file that scores below it.
 		if hotBytes+size > params.hotSetCapBytes {
-			break
+			continue
 		}
 		entry := HotEntry{
 			Path:         candidate.path,
@@ -743,6 +769,22 @@ func jaccard(a, b map[string]struct{}) float64 {
 		return 1
 	}
 	return float64(shared) / float64(union)
+}
+
+// readSet turns a path set into the sorted slice the model persists. Sorting
+// keeps the file stable; the cap keeps a bulk session from writing a model as
+// large as its trace. A capped set makes the next overlap approximate, which is
+// why the cap is far above the read sets the benchmark produces.
+func readSet(paths map[string]struct{}) []string {
+	out := make([]string, 0, len(paths))
+	for path := range paths {
+		out = append(out, path)
+	}
+	slices.Sort(out)
+	if len(out) > maxLastReadSet {
+		out = out[:maxLastReadSet]
+	}
+	return out
 }
 
 // foldAffinity records the edges between consecutive first reads.

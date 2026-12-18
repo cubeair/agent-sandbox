@@ -86,13 +86,7 @@ func judgeImprovement(name, requirement string, pairs []Pair, value func(Metrics
 		return row
 	}
 	row.Change = (row.Adaptive - row.Baseline) / row.Baseline
-	// A negative limit asks for an improvement; a positive one allows a
-	// regression.
-	if limit < 0 {
-		row.Pass = row.Change <= limit
-	} else {
-		row.Pass = row.Change <= limit
-	}
+	row.Pass = row.Change <= limit
 	return row
 }
 
@@ -106,7 +100,7 @@ func judgeWaste(pairs []Pair) Judgement {
 		wasted += pair.Adaptive.PrefetchWasted
 	}
 	if bytes == 0 {
-		row.Note = "no prefetch traffic"
+		row.Note = "prefetch is off or measured no traffic"
 		return row
 	}
 	row.Adaptive = float64(wasted) / float64(bytes)
@@ -187,8 +181,8 @@ func judgeColdstart(pairs []Pair) Judgement {
 	return row
 }
 
-// medianOf returns the median of a sample. An even count keeps the lower
-// middle value so every reported number is a measured one.
+// medianOf returns the median of a sample. An even count returns the upper
+// middle value, so every reported number is one that was actually measured.
 func medianOf(values []float64) float64 {
 	if len(values) == 0 {
 		return 0

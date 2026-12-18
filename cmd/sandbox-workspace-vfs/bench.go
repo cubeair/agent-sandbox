@@ -128,6 +128,10 @@ func variantPolicy(base access.Config, variant bench.Variant) access.Config {
 		cfg.Retention = false
 	case bench.VariantAdaptive:
 		cfg.Mode = access.ModeAuto
+		// C measures the learned prefetch, so it turns the strategy on. Without
+		// this, C would be B plus retention hints and the gates would never be
+		// exercised.
+		cfg.Prefetch = access.PrefetchHybrid
 	case bench.VariantColdstart:
 		cfg.Mode = access.ModeAuto
 		cfg.Prefetch = access.PrefetchOff

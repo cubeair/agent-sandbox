@@ -23,7 +23,7 @@ Three comparison points are implemented and measured by
 | --- | --- |
 | A | restores the whole snapshot, then reads a real directory |
 | B | serves the snapshot through the VFS with no access policy |
-| C | serves the snapshot through the VFS with the learned prefetch model |
+| C | serves the snapshot through the VFS with the learned prefetch model (`--prefetch=hybrid`) |
 | H | the cold-start injection point: the B path with `--coldstart=on` |
 
 ## 2. Package layout
@@ -383,6 +383,12 @@ Current values: `model_version=1`, `stat_version=2`, `feature_version=1`.
   fold.
 - `totals` also records the last measured session overlap (gate G1) and the
   prefetch volume and waste (gate G4), so a gate can be judged from history.
+  The overlap compares the previous session's **complete** read set with the
+  current one. The hot table cannot stand in for it: it is truncated to the
+  byte cap, so comparing it with a larger read set would cap the Jaccard at
+  `hotEntries/readPaths` and gate G1 could never open on a bulk trace.
+- The hot table is capped by bytes, not by a prefix. An entry that does not fit
+  is skipped, so one large file cannot crowd out every smaller file below it.
 - Snapshot models are pruned to eight per workspace and never expire; the
   workspace model expires after 14 days.
 - Every entry stores the size, content hash, and origin ID it was learned with.
@@ -390,15 +396,20 @@ Current values: `model_version=1`, `stat_version=2`, `feature_version=1`.
 
 ### 5.3 The policy
 
-- **Plan, session start.** Candidates are `hot` entries with `score >= 1.5`.
+- **Plan, session start.** Candidates are `hot` entries with `score >= 1.5`,
+  where `score = freq × 0.5^(Δsessions / --decay-half-life-sessions)`. The
+  half-life comes from the flag, so the same evidence ranks differently at 1.0
+  and 1.5 sessions.
   Small files (≤ 1 MiB) are prefetched whole; larger ones prefetch their hot
   blocks. The budget is `min(--prefetch-budget-bytes, 10% of the snapshot)`,
   defaults to `max(256 KiB, cache/8)`, and is never more than `cache/4`.
-- **Gates.** Prefetch runs only when all four hold: session overlap ≥ 0.75
-  (G1), `cacheMaxBytes ≥ 2 × hotSetBytes` (G2), budget ≤ `cache/8` (G3), and
-  measured prefetch waste ≤ 20% (G4). A gate with no history yet passes and is
-  named in `gate_notes`; a failed gate empties the plan and is named in
-  `gate_blocked`.
+- **Gates.** Prefetch runs only when all four hold: Jaccard overlap of the last
+  two complete read sets ≥ 0.75 (G1), `cacheMaxBytes ≥ 2 × hotSetBytes` (G2),
+  budget ≤ `cache/8` (G3), and measured prefetch waste ≤ 20% (G4). A gate with
+  no history yet passes and is named in `gate_notes`; a failed gate empties the
+  plan and is named in `gate_blocked`. `prefetch_wasted` and the other prefetch
+  counters are only reported when `--prefetch` is on; cold-start traffic has its
+  own `cold_*` fields.
 - **Affinity, first read.** With `--prefetch=sequence`, edges from a path with
   `prob >= 0.6` and at least three sessions of evidence prefetch up to two
   successors, bounded by a separate per-session budget.
@@ -407,13 +418,15 @@ Current values: `model_version=1`, `stat_version=2`, `feature_version=1`.
   previous session pinned and this one does not need are released, so a cooling
   file cannot leak its pin. Retention changes eviction preference only.
 - **Cold start.** When a snapshot has no exact model, `--coldstart` scores the
-  root and one level of subdirectories from metadata alone, using nine features
-  and a per-workspace weight table. `off` does nothing; `shadow` (the default)
-  records the plan and settles which files were read without fetching; `on`
-  fetches the plan when the cold-start gates pass. Budget:
-  `min(4 MiB, cache/8)`, at most 64 files, 200 block fetches, 1 MiB per file.
-  The only priors are generic token tables; a test asserts that no repository
-  file name appears in the scoring code.
+  root and **two** levels of subdirectories from metadata alone, using nine
+  features and a per-workspace weight table. A workspace fallback model does not
+  suppress the plan: it describes another snapshot, so it only feeds the
+  `history` feature; the heuristic stops as soon as the snapshot has its own
+  model. `off` does nothing; `shadow` (the default) records the plan and settles
+  which files were read without fetching; `on` fetches the plan when the
+  cold-start gates pass. Budget: `min(4 MiB, cache/8)`, at most 64 files, 200
+  block fetches, 1 MiB per file. The only priors are generic token tables; a
+  test asserts that no repository file name appears in the scoring code.
 - **Failure is contained.** `Start` never fails because of policy state: an
   unreadable model is reported as `model_corrupt` and the session runs cold. A
   failed prefetch increments `prefetch_failed` and the read path is untouched:
@@ -435,7 +448,7 @@ set disagree.
 | `--policy` | `lru` |
 | `--cache-max-bytes` | `0` (falls back to `--cache-bytes`) |
 | `--decay-half-life-sessions` | `1.5` |
-| `--hot-set-cap` | `0` (derives `min(32 MiB, cache/4)`) |
+| `--hot-set-cap` | `0` (bytes; derives `min(32 MiB, cache/4)`) |
 | `--min-score` | `1.5` |
 | `--retention` | `true` |
 | `--prefetch` | `off` |

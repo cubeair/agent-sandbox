@@ -194,3 +194,65 @@ func TestRunSessionEndToEnd(t *testing.T) {
 		}
 	}
 }
+
+// TestRunSessionPersistsPolicyState is the regression for the missing state
+// directory: C and H used to run with mode=off, fold no model, and collect no
+// cold-start judgement data, so the benchmark compared B with B.
+func TestRunSessionPersistsPolicyState(t *testing.T) {
+	root := t.TempDir()
+	info, err := Generate(context.Background(), smallSpec(), filepath.Join(root, "src"))
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	local, err := store.OpenLocal(filepath.Join(root, "store"))
+	if err != nil {
+		t.Fatalf("OpenLocal: %v", err)
+	}
+	build, err := vfs.Build(context.Background(), local, local, filepath.Join(root, "src"), vfs.BuildOptions{Layout: format.DefaultLayout()})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	traces, err := GenerateTraces(TraceSparse, info, filepath.Join(root, "traces"), DefaultTraceOptions())
+	if err != nil {
+		t.Fatalf("GenerateTraces: %v", err)
+	}
+	for _, variant := range []Variant{VariantAdaptive, VariantColdstart} {
+		stateDir := filepath.Join(root, "run", string(variant), "state")
+		result, err := RunSession(context.Background(), RunOptions{
+			Snapshots:   local,
+			Source:      local,
+			Writes:      local,
+			SnapshotID:  build.ID,
+			Trace:       traces[0],
+			Variant:     variant,
+			Rep:         1,
+			WorkDir:     filepath.Join(root, "run", string(variant), "work"),
+			CacheDir:    filepath.Join(root, "run", string(variant), "cache"),
+			StateDir:    stateDir,
+			CacheBytes:  8 << 20,
+			MemoryBytes: 8 << 20,
+			Policy:      access.Config{Mode: access.ModeAuto, Coldstart: access.ColdstartShadow},
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", variant, err)
+		}
+		if result.Metrics.Mode == "off" {
+			t.Fatalf("%s ran with mode=off; the state directory was dropped", variant)
+		}
+		workspaces, err := filepath.Glob(filepath.Join(stateDir, "ws-*"))
+		if err != nil || len(workspaces) == 0 {
+			t.Fatalf("%s wrote no workspace state under %s: %v", variant, stateDir, err)
+		}
+		models, err := filepath.Glob(filepath.Join(workspaces[0], "snap-*", "model.json"))
+		if err != nil || len(models) == 0 {
+			t.Fatalf("%s folded no snapshot model: %v", variant, err)
+		}
+		cold, err := filepath.Glob(filepath.Join(workspaces[0], "coldstart", "cold-*.json"))
+		if err != nil || len(cold) == 0 {
+			t.Fatalf("%s wrote no cold-start judgement record: %v", variant, err)
+		}
+		if result.Metrics.ColdFiles == 0 {
+			t.Fatalf("%s scored an empty cold-start plan: %+v", variant, result.Metrics)
+		}
+	}
+}

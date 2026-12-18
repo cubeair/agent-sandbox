@@ -85,8 +85,8 @@ func TestFoldHeapKeepsHighestScores(t *testing.T) {
 		t.Fatalf("kept %d entries, want %d", len(model.Hot), len(want))
 	}
 	if len(model.Hot) > 1 {
-		first := scoreOf(model.Hot[0].Freq, 1)
-		last := scoreOf(model.Hot[len(model.Hot)-1].Freq, 1)
+		first := scoreOf(model.Hot[0].Freq, 1, DefaultDecayHalfLifeSessions)
+		last := scoreOf(model.Hot[len(model.Hot)-1].Freq, 1, DefaultDecayHalfLifeSessions)
 		if last > first {
 			t.Fatalf("derived scores are not descending: %v then %v", first, last)
 		}
@@ -135,7 +135,7 @@ func expectedPrevious(previous []HotEntry, session, cap int) []HotEntry {
 		}
 		hot.Size = 1
 		hot.Hash = "hash"
-		items = append(items, scored{entry: hot, score: scoreOf(hot.Freq, distance)})
+		items = append(items, scored{entry: hot, score: scoreOf(hot.Freq, distance, DefaultDecayHalfLifeSessions)})
 	}
 	slices.SortFunc(items, func(a, b scored) int {
 		if a.score != b.score {

@@ -50,9 +50,14 @@ const (
 
 	// coldEta is the learning rate, and the clamp keeps one repository from
 	// dragging the weights away from the universal prior.
-	coldEta        = 0.05
-	coldWeightMin  = 0.2
-	coldWeightMax  = 5.0
+	coldEta       = 0.05
+	coldWeightMin = 0.2
+	coldWeightMax = 5.0
+
+	// coldPenaltyMin and coldPenaltyMax bound the exclude feature. It stays
+	// negative: a path under vendor/ or node_modules must never gain score.
+	coldPenaltyMin = -5.0
+	coldPenaltyMax = -0.2
 	coldNormalize  = 5
 	coldRollbackAt = 3
 
@@ -152,15 +157,21 @@ func (w *coldWeights) set(name string, value float64) {
 	}
 }
 
-// clamp keeps every weight inside the documented bounds.
+// clamp keeps every weight inside the documented bounds. The penalty is a
+// negative feature: clamping it to the positive interval would turn "this path
+// looks like vendor code" into a bonus, so it keeps its own negative interval.
 func (w coldWeights) clamp() coldWeights {
 	for _, name := range coldFeatureNames {
-		value := w.get(name)
-		if value > coldWeightMax {
-			value = coldWeightMax
+		low, high := coldWeightMin, coldWeightMax
+		if name == coldPenalty {
+			low, high = coldPenaltyMin, coldPenaltyMax
 		}
-		if value < coldWeightMin {
-			value = coldWeightMin
+		value := w.get(name)
+		if value > high {
+			value = high
+		}
+		if value < low {
+			value = low
 		}
 		w.set(name, value)
 	}
@@ -408,9 +419,10 @@ func (s *Session) coldGate(planBytes int64) []string {
 	return failed
 }
 
-// collectTree lists the root and one level of subdirectories. Directory
-// metadata is free compared with content, and the plan never needs to descend
-// further.
+// collectTree lists the root, its direct children, and their children. That is
+// two levels, not one: the walk queues directories at depth < coldMaxDepth and
+// keeps files at depth <= coldMaxDepth. Directory metadata is nearly free
+// compared with content, and the plan never needs to descend further.
 func (s *Session) collectTree(ctx context.Context, lister Lister) ([]coldFile, error) {
 	dirs := []string{""}
 	listed := 0

@@ -176,7 +176,9 @@ type Config struct {
 	// Prefetch selects the prefetch strategy: off, hybrid, or sequence.
 	Prefetch string
 
-	// HotSetCap bounds the hot table by entry count.
+	// HotSetCap bounds the hot table by entry count. It is the memory bound of
+	// the fold heap and has no flag of its own; the cap a user sets with
+	// --hot-set-cap is the byte cap below.
 	HotSetCap int
 
 	// HotSetCapBytes bounds it by bytes. Zero derives min(32 MiB, cache/4).
@@ -404,8 +406,8 @@ func (s *Session) loadModel() {
 	if source, ok := s.core.(chunkConfiger); ok {
 		s.chunkConfig = source.ChunkConfig()
 	}
-	exact, exactState := loadModel(s.layout.snapshotModelPath(s.rec.cfg.SnapshotID), s.chunkConfig, 0, s.cfg.Now())
-	fallback, fallbackState := loadModel(s.layout.workspaceModelPath(), s.chunkConfig, DefaultModelTTL, s.cfg.Now())
+	exact, exactState := loadModel(s.layout.snapshotModelPath(s.rec.cfg.SnapshotID), s.chunkConfig, 0, s.cfg.Now(), s.cfg.DecayHalfLifeSessions)
+	fallback, fallbackState := loadModel(s.layout.workspaceModelPath(), s.chunkConfig, DefaultModelTTL, s.cfg.Now(), s.cfg.DecayHalfLifeSessions)
 	s.modelCorrupt = exactState.Invalid || fallbackState.Invalid
 	s.modelStatDropped = exactState.StatDropped || fallbackState.StatDropped
 	s.modelFeatureNew = exactState.FeatureReset || fallbackState.FeatureReset
@@ -421,9 +423,13 @@ func (s *Session) loadModel() {
 	}
 }
 
-// coldstartWanted reports whether this session scores a cold-start plan. The
-// heuristic only runs without an exact snapshot model: guessing is for the
-// first session of a snapshot, not for a snapshot whose usage is known.
+// coldstartWanted reports whether this session scores a cold-start plan.
+//
+// The rule: run when no exact snapshot model exists, even when a workspace
+// fallback model does. The fallback describes another snapshot, so it can only
+// contribute the history feature, not this snapshot's block usage. Once the
+// snapshot has a model of its own, the heuristic stops and the hot-set plan
+// takes over.
 func (s *Session) coldstartWanted() bool {
 	return s.cfg.Coldstart != ColdstartOff && !s.modelExact
 }
@@ -542,8 +548,11 @@ func (s *Session) applyRetention(ctx context.Context) {
 	keep := make(map[string]struct{})
 	var bytes int64
 	for _, item := range s.candidates() {
+		// Byte budget, not prefix: skip an entry that does not fit so smaller
+		// entries below it are still pinned. Stopping at the first overflow
+		// would let one large file evict every small file from the mask.
 		if bytes+item.size > budget {
-			break
+			continue
 		}
 		// A failed hint only changes which cache entry eviction prefers.
 		if err := s.core.SetRetention(ctx, item.path, 2); err != nil {
@@ -795,7 +804,6 @@ func (s *Session) buildMetrics(counters SessionCounters, wasted int64) Metrics {
 		GateNotes:      strings.Join(s.gateNotes, ","),
 		RetentionFiles: s.retainedFiles,
 		RetentionBytes: s.retainedBytes,
-		PrefetchWasted: wasted,
 		Coldstart:      string(s.cfg.Coldstart),
 		ColdFiles:      len(s.coldPlan),
 		ColdTruncated:  s.coldTruncated(),
@@ -827,12 +835,18 @@ func (s *Session) buildMetrics(counters SessionCounters, wasted int64) Metrics {
 		metrics.ActiveMs = counters.LastReadAt.Sub(s.started).Milliseconds()
 	}
 	metrics.SessionMs = s.cfg.Now().Sub(s.started).Milliseconds()
-	if s.pool != nil {
-		files, bytes, failed, dropped := s.pool.stats()
-		metrics.PrefetchFiles = files
-		metrics.PrefetchBytes = bytes
-		metrics.PrefetchFailed = failed
-		metrics.PrefetchDropped = dropped
+	// Prefetch counters describe the prefetch strategy only. Cold-start traffic
+	// runs through the same pool, so reporting it here would make a prefetch-off
+	// session look like it prefetched; its own Cold* fields carry those numbers.
+	if s.cfg.Prefetch != PrefetchOff {
+		metrics.PrefetchWasted = wasted
+		if s.pool != nil {
+			files, bytes, failed, dropped := s.pool.stats()
+			metrics.PrefetchFiles = files
+			metrics.PrefetchBytes = bytes
+			metrics.PrefetchFailed = failed
+			metrics.PrefetchDropped = dropped
+		}
 	}
 	return metrics
 }
@@ -858,7 +872,7 @@ func (s *Session) fold(_ context.Context) error {
 		return nil
 	}
 	slices.Sort(journals)
-	model, state := loadModel(s.layout.snapshotModelPath(s.rec.cfg.SnapshotID), s.chunkConfig, 0, s.cfg.Now())
+	model, state := loadModel(s.layout.snapshotModelPath(s.rec.cfg.SnapshotID), s.chunkConfig, 0, s.cfg.Now(), s.cfg.DecayHalfLifeSessions)
 	_ = state
 	if model == nil {
 		model = &Model{
@@ -884,6 +898,7 @@ func (s *Session) fold(_ context.Context) error {
 	params := foldParams{
 		hotSetCap:      s.cfg.HotSetCap,
 		hotSetCapBytes: s.cfg.HotSetCapBytes,
+		halfLife:       s.cfg.DecayHalfLifeSessions,
 		maxAffinity:    2048,
 		originID:       s.originID,
 		prefetchBytes:  prefetchBytes,
