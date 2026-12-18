@@ -1,0 +1,128 @@
+{
+  "workspaces": [
+    {
+      "name": "agent-sandbox",
+      "kind": "medium",
+      "url": "https://github.com/cubeair/agent-sandbox.git",
+      "ref": "main",
+      "commit": "92f7e358dcd597397163041082b44fe58c90bcb2",
+      "dir": "/workspace/wsvfs-size-data/workspaces/agent-sandbox",
+      "files": 2110,
+      "dirs": 594,
+      "symlinks": 1,
+      "bytes": 20883658,
+      "unchangedFiles": 0
+    },
+    {
+      "name": "client_golang",
+      "kind": "medium",
+      "url": "https://github.com/prometheus/client_golang.git",
+      "ref": "v1.23.2",
+      "commit": "8179a560819f2c64ef6ade70e6ae4c73aecaca3c",
+      "dir": "/workspace/wsvfs-size-data/workspaces/client_golang",
+      "files": 207,
+      "dirs": 52,
+      "symlinks": 0,
+      "bytes": 2471619,
+      "unchangedFiles": 0
+    },
+    {
+      "name": "cilium",
+      "kind": "large",
+      "url": "https://github.com/cilium/cilium.git",
+      "ref": "v1.18.0",
+      "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+      "dir": "/workspace/wsvfs-size-data/workspaces/cilium",
+      "files": 21456,
+      "dirs": 4706,
+      "symlinks": 6,
+      "bytes": 212684737,
+      "unchangedFiles": 0
+    },
+    {
+      "name": "synth-64m",
+      "kind": "synthetic",
+      "commit": "45e52018a5e6032b498a89bb3b98e93c04e1a8b1",
+      "dir": "/workspace/wsvfs-size-data/workspaces/synth-64m",
+      "files": 7998,
+      "dirs": 2493,
+      "symlinks": 0,
+      "bytes": 67388048,
+      "unchangedFiles": 0
+    },
+    {
+      "name": "synth-512m",
+      "kind": "synthetic",
+      "commit": "574e9061cb4dc878595a7b85369fdf48c18877db",
+      "dir": "/workspace/wsvfs-size-data/workspaces/synth-512m",
+      "files": 49998,
+      "dirs": 12555,
+      "symlinks": 0,
+      "bytes": 539403307,
+      "unchangedFiles": 0
+    }
+  ],
+  "snapshots": [
+    {
+      "repo": "agent-sandbox",
+      "commit": "92f7e358dcd597397163041082b44fe58c90bcb2",
+      "snapshotID": "dbf5c62ef5687d3dc4b5a95742d317d62151409543801a608841b1f6bd90a40e",
+      "storeDir": "/workspace/wsvfs-size-data/stores/agent-sandbox-r1",
+      "objects": 4705,
+      "newBytes": 20724593,
+      "buildMs": 2752,
+      "files": 2110,
+      "bytes": 20883658,
+      "rep": 1
+    },
+    {
+      "repo": "client_golang",
+      "commit": "8179a560819f2c64ef6ade70e6ae4c73aecaca3c",
+      "snapshotID": "bf72ab8bc27a30de179ea02e239a5da0706fb86a576a12ccb339d91078d5c5a2",
+      "storeDir": "/workspace/wsvfs-size-data/stores/client_golang-r1",
+      "objects": 466,
+      "newBytes": 2543479,
+      "buildMs": 285,
+      "files": 207,
+      "bytes": 2471619,
+      "rep": 1
+    },
+    {
+      "repo": "cilium",
+      "commit": "274205f001bb24b89d19f0fe7c3fb3aca20030c2",
+      "snapshotID": "8ab37721bbcce7778664d73bd8bb2cc27ce9626cc9f9654d3a25b93be3437e9c",
+      "storeDir": "/workspace/wsvfs-size-data/stores/cilium-r1",
+      "objects": 45957,
+      "newBytes": 217659615,
+      "buildMs": 28553,
+      "files": 21456,
+      "bytes": 212684737,
+      "rep": 1
+    },
+    {
+      "repo": "synth-64m",
+      "commit": "45e52018a5e6032b498a89bb3b98e93c04e1a8b1",
+      "snapshotID": "ece747c94f655bec288610e9a1536e2169aebb9f1483c1a0d226ac121cfea0f4",
+      "storeDir": "/workspace/wsvfs-size-data/stores/synth-64m-r1",
+      "objects": 18489,
+      "newBytes": 70189142,
+      "buildMs": 8980,
+      "files": 7998,
+      "bytes": 67388048,
+      "rep": 1
+    },
+    {
+      "repo": "synth-512m",
+      "commit": "574e9061cb4dc878595a7b85369fdf48c18877db",
+      "snapshotID": "3194c8d5f4e9d81ca52e38b71b97534facca6145d12493cea314d19f02cd50b6",
+      "storeDir": "/workspace/wsvfs-size-data/stores/synth-512m-r1",
+      "objects": 112551,
+      "newBytes": 556525389,
+      "buildMs": 73393,
+      "files": 49998,
+      "bytes": 539403307,
+      "rep": 1
+    }
+  ],
+  "traces": null
+}

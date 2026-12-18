@@ -1,0 +1,16 @@
+{
+  "bytesFetched": 1075260,
+  "commit": "8179a560819f2c64ef6ade70e6ae4c73aecaca3c",
+  "decompressed": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results-sizes/agent-traces/dsh-real-sizes-07deee8b/dsh/client_golang.session.jsonl",
+  "dirLoads": 14,
+  "diskFootprintBytes": 1075260,
+  "durationMs": 12997,
+  "exitCode": 0,
+  "log": "/workspace/wsvfs-size-data/dsh-runs/dsh-real-sizes-07deee8b/client_golang/session.log",
+  "mountSetupUs": 4630,
+  "repo": "client_golang",
+  "runID": "dsh-real-sizes-07deee8b",
+  "sessionLog": "/workspace/dsh-homes/dsh-real-sizes-07deee8b-client_golang/sessions/--workspace-wsvfs-size-data-dsh-runs-dsh-real-sizes-07deee8b-client_golang-mnt--/session-ccae4141-dae3-4bee-9388-5b43b701b97d/session.v4.jsonl.zstd",
+  "snapshotID": "bf72ab8bc27a30de179ea02e239a5da0706fb86a576a12ccb339d91078d5c5a2",
+  "task": "Find the Go file that defines the symbol `Collector` under prometheus. Read that file, then build `./prometheus` and run `go test ./prometheus/testutil` in the workspace. Report whether the tests passed, and do not modify any files."
+}

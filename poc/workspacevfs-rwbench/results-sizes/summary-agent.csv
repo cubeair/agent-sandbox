@@ -1,0 +1,11 @@
+repo,variant,policy,n,sessionMs,firstReadUs,firstFetchUs,bytesFetched,hitRatio,diskFootprintBytes,dirLoads,exploreMs,searchMs,readMs,editMs,verifyMs,preloadMs,taskResult,runId,pocCommit,pocTree
+agent-sandbox,A,full-restore,3,4935,3139658,2836246,20883658,0.0000,20883745,0,146,165,2,1,1791,0,pass,sizes-07deee8b,,
+agent-sandbox,B,none,3,5547,3642775,23420,20294618,0.3316,20299194,594,593,3043,2,2,1899,0,pass,sizes-07deee8b,,
+cilium,A,full-restore,3,44328,31875096,30878864,212684737,0.0000,212693317,0,825,171,2,1,12556,0,pass,sizes-07deee8b,,
+cilium,B,none,3,21506,6721164,24470,38526258,0.6579,38714324,4706,3523,3189,2,2,14741,0,pass,sizes-07deee8b,,
+client_golang,A,full-restore,3,2560,363194,229680,2471619,0.0000,2471689,0,64,61,3,0,2193,0,pass,sizes-07deee8b,,
+client_golang,B,none,3,2492,407208,26143,1095904,0.8528,1102759,52,113,284,2,2,2070,0,pass,sizes-07deee8b,,
+synth-512m,A,full-restore,3,77055,76163278,71767556,539403307,0.0000,539403377,0,2078,2332,3,1,887,0,pass,sizes-07deee8b,,
+synth-512m,B,none,3,107344,106428298,27508,556525244,0.0058,536882690,12555,9159,97263,3,2,895,0,pass,sizes-07deee8b,,
+synth-64m,A,full-restore,3,13030,12201585,11345898,67388048,0.0000,67388118,0,441,426,2,1,851,0,pass,sizes-07deee8b,,
+synth-64m,B,none,3,13518,12620106,24202,70188997,0.0353,70205963,2493,1855,10798,3,2,867,0,pass,sizes-07deee8b,,

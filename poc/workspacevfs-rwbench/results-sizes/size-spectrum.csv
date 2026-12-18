@@ -1,0 +1,6 @@
+tier,type,actualMiB,files,dirs,symlinks,depth,commit,tree,url,ref,generator
+client_golang,real,2.36,207,52,0,n/a,8179a560819f2c64ef6ade70e6ae4c73aecaca3c,c9a2ca657442b5a1760fc4e7d6016d6e6e5cb747,https://github.com/prometheus/client_golang.git,v1.23.2,
+agent-sandbox,real,19.92,2110,594,1,n/a,92f7e358dcd597397163041082b44fe58c90bcb2,d9957451550080ec5d947035ba73beb0282e03e0,https://github.com/cubeair/agent-sandbox.git,main,
+synth-64m,synthetic,64.27,7998,2493,0,4-6,45e52018a5e6032b498a89bb3b98e93c04e1a8b1,20f6330bb0fe86b05498f5dc384a5196bb72cb9b,/workspace/synth/synth-64m,git commit,gen_synth.py --out /workspace/synth/synth-64m --mib 64 --files 8000
+cilium,real,202.83,21456,4706,6,n/a,274205f001bb24b89d19f0fe7c3fb3aca20030c2,c199e93fe9d743c01b97618b6458386d582b05ea,https://github.com/cilium/cilium.git,v1.18.0,
+synth-512m,synthetic,514.42,49998,12555,0,4-6,574e9061cb4dc878595a7b85369fdf48c18877db,ca3760e94c87dbfa0779db61dc3a4f7a8098de2d,/workspace/synth/synth-512m,git commit,gen_synth.py --out /workspace/synth/synth-512m --mib 512 --files 50000

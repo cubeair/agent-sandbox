@@ -14,8 +14,39 @@
 
 package main
 
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+)
+
 // defaultSeed is fixed so every trace and every run is reproducible.
 const defaultSeed int64 = 20261217
+
+// extraReposEnv points at a JSON array of additional RepoSpec values. The
+// size-spectrum run uses it for generated workspaces; the code path that
+// executes a session is unchanged.
+const extraReposEnv = "WSVFS_EXTRA_REPOS"
+
+// loadExtraRepos appends the specs named by extraReposEnv. A malformed file is
+// reported and ignored so a typo cannot silently shrink the matrix.
+func loadExtraRepos(base []RepoSpec) []RepoSpec {
+	path := os.Getenv(extraReposEnv)
+	if path == "" {
+		return base
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "repos: read %s: %v\n", path, err)
+		return base
+	}
+	var extra []RepoSpec
+	if err := json.Unmarshal(data, &extra); err != nil {
+		fmt.Fprintf(os.Stderr, "repos: parse %s: %v\n", path, err)
+		return base
+	}
+	return append(base, extra...)
+}
 
 // repos returns the pinned workspaces.
 //
@@ -26,7 +57,7 @@ const defaultSeed int64 = 20261217
 // runnable offline. client_golang is the third repository: a mid-sized library
 // with a complete `go build` and `go test` chain and no vendor directory.
 func repos(repoRoot string) []RepoSpec {
-	return []RepoSpec{
+	specs := []RepoSpec{
 		{
 			Name:       "agent-sandbox",
 			Kind:       "medium",
@@ -69,6 +100,7 @@ func repos(repoRoot string) []RepoSpec {
 			Vendor:     false,
 		},
 	}
+	return loadExtraRepos(specs)
 }
 
 // specByName returns the repository spec or an error.

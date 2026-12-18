@@ -1,0 +1,6 @@
+repo,runID,model,provider,durationMs,mountSetupUs,dirLoads,bytesFetched,diskFootprintBytes,toolCalls,tools,inputTokens,outputTokens,cacheReadTokens,exitCode,finalTextChars,sessionLogBytes
+agent-sandbox,dsh-mock-sizes-07deee8b,deepseek-flash,deepseek-official,16777,3720,53,625200,625200,6,"bash,bash,bash,bash,bash,bash",84,154,0,0,58,85106
+cilium,dsh-mock-sizes-07deee8b,deepseek-flash,deepseek-official,12982,3943,290,12116437,12116437,6,"bash,bash,bash,bash,bash,bash",84,154,0,0,58,54759
+client_golang,dsh-mock-sizes-07deee8b,deepseek-flash,deepseek-official,9951,3485,32,941559,941559,6,"bash,bash,bash,bash,bash,bash",84,154,0,0,58,54761
+synth-512m,dsh-mock-sizes-07deee8b,deepseek-flash,deepseek-official,7237,7403,27,505124,505124,6,"bash,bash,bash,bash,bash,bash",84,154,0,0,58,56217
+synth-64m,dsh-mock-sizes-07deee8b,deepseek-flash,deepseek-official,9160,3863,28,367354,367354,6,"bash,bash,bash,bash,bash,bash",84,154,0,0,58,56202

@@ -1,0 +1,50 @@
+{
+  "note": "Fixed script for the size-spectrum DSH runs; only symbol and package lists differ per tier.",
+  "steps": [
+    {
+      "tool": "bash",
+      "input": {
+        "command": "pwd; ls | head -8",
+        "description": "Inspect the workspace root"
+      }
+    },
+    {
+      "tool": "bash",
+      "input": {
+        "command": "rg -l -m 1 -g '*.go' 'Endpoint' . | head -5",
+        "description": "Locate the symbol"
+      }
+    },
+    {
+      "tool": "bash",
+      "input": {
+        "command": "f=$(rg -l -m 1 -g '*.go' 'Endpoint' . | head -1); echo \"file: $f\"; sed -n '1,40p' \"$f\"",
+        "description": "Read the file that defines the symbol"
+      }
+    },
+    {
+      "tool": "bash",
+      "input": {
+        "command": "go build -buildvcs=false ./pkg/option ./pkg/defaults",
+        "description": "Build the target packages"
+      }
+    },
+    {
+      "tool": "bash",
+      "input": {
+        "command": "go test -count=1 -buildvcs=false ./pkg/option",
+        "description": "Run the target tests"
+      }
+    },
+    {
+      "tool": "bash",
+      "input": {
+        "command": "git status --porcelain | head -5",
+        "description": "Check the git state"
+      }
+    },
+    {
+      "text": "DONE: located the symbol, read its file, and ran the tests"
+    }
+  ]
+}

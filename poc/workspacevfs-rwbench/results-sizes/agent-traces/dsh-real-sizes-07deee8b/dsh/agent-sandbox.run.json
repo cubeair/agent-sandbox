@@ -1,0 +1,16 @@
+{
+  "bytesFetched": 6713486,
+  "commit": "92f7e358dcd597397163041082b44fe58c90bcb2",
+  "decompressed": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results-sizes/agent-traces/dsh-real-sizes-07deee8b/dsh/agent-sandbox.session.jsonl",
+  "dirLoads": 585,
+  "diskFootprintBytes": 6713486,
+  "durationMs": 20990,
+  "exitCode": 0,
+  "log": "/workspace/wsvfs-size-data/dsh-runs/dsh-real-sizes-07deee8b/agent-sandbox/session.log",
+  "mountSetupUs": 3426,
+  "repo": "agent-sandbox",
+  "runID": "dsh-real-sizes-07deee8b",
+  "sessionLog": "/workspace/dsh-homes/dsh-real-sizes-07deee8b-agent-sandbox/sessions/--workspace-wsvfs-size-data-dsh-runs-dsh-real-sizes-07deee8b-agent-sandbox-mnt--/session-a9b1f595-2cf0-4b39-b2ac-e411a459ee00/session.v4.jsonl.zstd",
+  "snapshotID": "dbf5c62ef5687d3dc4b5a95742d317d62151409543801a608841b1f6bd90a40e",
+  "task": "Find the Go file that defines the symbol `SandboxClaim` under the repository. Read that file, then build `./internal/utils ./internal/version` and run `go test ./internal/utils` in the workspace. Report whether the tests passed, and do not modify any files."
+}

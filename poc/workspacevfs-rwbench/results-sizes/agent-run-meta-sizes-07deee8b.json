@@ -1,0 +1,12 @@
+{
+  "cacheBytes": 536870912,
+  "command": "/workspace/rwbench agent-run --repo-root /workspace/poc --data /workspace/wsvfs-size-data --results /workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results-sizes --repos client_golang,agent-sandbox,synth-64m,cilium,synth-512m --variants A,B --reps 3 --run-id sizes-07deee8b",
+  "concurrency": 2,
+  "memoryBytes": 268435456,
+  "policy": "",
+  "reps": 3,
+  "runID": "sizes-07deee8b",
+  "seed": 20261217,
+  "startedAt": "2026-12-18T06:24:17.076508175Z",
+  "version": "rwbench-1"
+}

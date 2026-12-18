@@ -1,0 +1,6 @@
+repo,runID,model,provider,durationMs,mountSetupUs,dirLoads,bytesFetched,diskFootprintBytes,toolCalls,tools,inputTokens,outputTokens,cacheReadTokens,exitCode,finalTextChars,sessionLogBytes
+agent-sandbox,dsh-real-sizes-07deee8b,deepseek-flash,deepseek-official,20990,3426,585,6713486,6713486,4,"grep,bash,read,bash",10781,436,32256,0,332,106331
+cilium,dsh-real-sizes-07deee8b,deepseek-flash,deepseek-official,44829,3558,816,32928521,32928521,11,"grep,bash,bash,bash,bash,read,read,bash,bash,bash,bash",13279,1765,100864,0,251,169840
+client_golang,dsh-real-sizes-07deee8b,deepseek-flash,deepseek-official,12997,4630,14,1075260,1075260,4,"grep,bash,read,bash",7299,444,23552,0,345,89539
+synth-512m,dsh-real-sizes-07deee8b,deepseek-flash,deepseek-official,55451,4605,12555,189021672,189021672,12,"grep,glob,bash,bash,bash,read,read,bash,read,read,bash,bash",14842,1994,64512,0,361,145886
+synth-64m,dsh-real-sizes-07deee8b,deepseek-flash,deepseek-official,27965,4286,2493,70189142,70189142,6,"grep,bash,bash,bash,read,bash",13703,949,39680,0,416,131645

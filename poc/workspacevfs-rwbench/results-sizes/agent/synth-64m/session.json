@@ -1,0 +1,203 @@
+{
+  "repo": "synth-64m",
+  "commit": "45e52018a5e6032b498a89bb3b98e93c04e1a8b1",
+  "seed": 20261217,
+  "symbol": "SynthHandler",
+  "path": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results-sizes/agent/synth-64m/session.json",
+  "rules": [
+    "the script is generated once per commit and seed and replayed byte for byte",
+    "search runs the real ripgrep binary over modules",
+    "read opens the 8 files with the most matches, 4 KiB around the first match",
+    "edit appends a no-op comment to 2 files under modules/b/6/p0 and reads it back",
+    "verify searches for the marker with ripgrep, then runs go build and go test"
+  ],
+  "actions": [
+    {
+      "seq": 1,
+      "phase": "explore",
+      "tool": "bash",
+      "command": "find . -maxdepth 2 -type d -not -path '*/.*' | sort | head -30",
+      "note": "tree shape"
+    },
+    {
+      "seq": 2,
+      "phase": "explore",
+      "tool": "bash",
+      "command": "head -60 README.md",
+      "note": "project overview"
+    },
+    {
+      "seq": 3,
+      "phase": "explore",
+      "tool": "bash",
+      "command": "find . -type f -name '*.go' | wc -l",
+      "note": "Go file count"
+    },
+    {
+      "seq": 4,
+      "phase": "search",
+      "tool": "grep",
+      "command": "rg -n --no-heading -m 1 -F SynthHandler modules | head -60",
+      "expect": "SynthHandler",
+      "note": "locate the symbol"
+    },
+    {
+      "seq": 5,
+      "phase": "search",
+      "tool": "bash",
+      "command": "rg -c -F 'SynthHandler' 'modules' | sort -t: -k2,2nr | head -10",
+      "note": "which files match most"
+    },
+    {
+      "seq": 6,
+      "phase": "read",
+      "tool": "read",
+      "path": "modules/0/0/8/p3j/core.go",
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 7,
+      "phase": "read",
+      "tool": "read",
+      "path": "modules/0/0/8/p3j/core_test.go",
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 8,
+      "phase": "read",
+      "tool": "read",
+      "path": "modules/0/0/8/p3j/handler.go",
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 9,
+      "phase": "read",
+      "tool": "read",
+      "path": "modules/0/0/a/6/pjb/core.go",
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 10,
+      "phase": "read",
+      "tool": "read",
+      "path": "modules/0/0/a/6/pjb/core_test.go",
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 11,
+      "phase": "read",
+      "tool": "read",
+      "path": "modules/0/0/a/6/pjb/handler.go",
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 12,
+      "phase": "read",
+      "tool": "read",
+      "path": "modules/0/0/e/psd/core.go",
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 13,
+      "phase": "read",
+      "tool": "read",
+      "path": "modules/0/0/e/psd/core_test.go",
+      "length": 4096,
+      "note": "snippet around the first match"
+    },
+    {
+      "seq": 14,
+      "phase": "edit",
+      "tool": "read",
+      "path": "modules/b/6/p0/core.go",
+      "length": 8448,
+      "note": "open before edit"
+    },
+    {
+      "seq": 15,
+      "phase": "edit",
+      "tool": "writeat",
+      "path": "modules/b/6/p0/core.go",
+      "offset": 8448,
+      "length": 35,
+      "data": "\n// wsvfs-agentbench edit 20261217\n",
+      "note": "append the marker"
+    },
+    {
+      "seq": 16,
+      "phase": "edit",
+      "tool": "read",
+      "path": "modules/b/6/p0/core.go",
+      "offset": 8448,
+      "length": 35,
+      "note": "read the edit back"
+    },
+    {
+      "seq": 17,
+      "phase": "edit",
+      "tool": "read",
+      "path": "modules/b/6/p0/core_test.go",
+      "length": 8448,
+      "note": "open before edit"
+    },
+    {
+      "seq": 18,
+      "phase": "edit",
+      "tool": "writeat",
+      "path": "modules/b/6/p0/core_test.go",
+      "offset": 8448,
+      "length": 35,
+      "data": "\n// wsvfs-agentbench edit 20261217\n",
+      "note": "append the marker"
+    },
+    {
+      "seq": 19,
+      "phase": "edit",
+      "tool": "read",
+      "path": "modules/b/6/p0/core_test.go",
+      "offset": 8448,
+      "length": 35,
+      "note": "read the edit back"
+    },
+    {
+      "seq": 20,
+      "phase": "verify",
+      "tool": "bash",
+      "command": "rg -n -F 'wsvfs-agentbench edit 20261217' 'modules/b/6/p0/core.go' 'modules/b/6/p0/core_test.go'",
+      "expect": "wsvfs-agentbench edit 20261217",
+      "note": "the edit is visible to a real search",
+      "timeoutSec": 300
+    },
+    {
+      "seq": 21,
+      "phase": "verify",
+      "tool": "bash",
+      "command": "go build -buildvcs=false ./modules/b/6/p0 ./modules/3/5/6/p1",
+      "note": "repository build",
+      "timeoutSec": 900
+    },
+    {
+      "seq": 22,
+      "phase": "verify",
+      "tool": "bash",
+      "command": "go test -count=1 -buildvcs=false ./modules/b/6/p0",
+      "note": "repository tests",
+      "timeoutSec": 1200
+    }
+  ],
+  "phases": [
+    "explore",
+    "search",
+    "read",
+    "edit",
+    "verify"
+  ],
+  "filesPath": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results-sizes/agent/synth-64m/files.jsonl"
+}

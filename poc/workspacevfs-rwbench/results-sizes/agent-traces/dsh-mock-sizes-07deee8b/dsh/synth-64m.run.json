@@ -1,0 +1,16 @@
+{
+  "bytesFetched": 367354,
+  "commit": "45e52018a5e6032b498a89bb3b98e93c04e1a8b1",
+  "decompressed": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results-sizes/agent-traces/dsh-mock-sizes-07deee8b/dsh/synth-64m.session.jsonl",
+  "dirLoads": 28,
+  "diskFootprintBytes": 367354,
+  "durationMs": 9160,
+  "exitCode": 0,
+  "log": "/workspace/wsvfs-size-data/dsh-runs/dsh-mock-sizes-07deee8b/synth-64m/session.log",
+  "mountSetupUs": 3863,
+  "repo": "synth-64m",
+  "runID": "dsh-mock-sizes-07deee8b",
+  "sessionLog": "/workspace/dsh-homes/dsh-mock-sizes-07deee8b-synth-64m/sessions/--workspace-wsvfs-size-data-dsh-runs-dsh-mock-sizes-07deee8b-synth-64m-mnt--/session-c3008601-7b36-4160-b313-a0e17c81943d/session.v4.jsonl.zstd",
+  "snapshotID": "ece747c94f655bec288610e9a1536e2169aebb9f1483c1a0d226ac121cfea0f4",
+  "task": "Find the Go file that defines the symbol `SynthHandler` under modules. Read that file, then build `./modules/b/6/p0 ./modules/3/5/6/p1` and run `go test ./modules/b/6/p0` in the workspace. Report whether the tests passed, and do not modify any files."
+}

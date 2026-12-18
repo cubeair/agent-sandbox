@@ -1,0 +1,38 @@
+[
+  {
+    "Name": "synth-64m",
+    "Kind": "synthetic",
+    "LocalGit": "/workspace/synth/synth-64m",
+    "Commit": "45e52018a5e6032b498a89bb3b98e93c04e1a8b1",
+    "Symbol": "SynthHandler",
+    "LocateRoot": "modules",
+    "FixDir": "modules/b/6/p0",
+    "BulkRoot": "",
+    "BuildPkgs": [
+      "./modules/b/6/p0",
+      "./modules/3/5/6/p1"
+    ],
+    "TestPkgs": [
+      "./modules/b/6/p0"
+    ],
+    "Vendor": false
+  },
+  {
+    "Name": "synth-512m",
+    "Kind": "synthetic",
+    "LocalGit": "/workspace/synth/synth-512m",
+    "Commit": "574e9061cb4dc878595a7b85369fdf48c18877db",
+    "Symbol": "SynthHandler",
+    "LocateRoot": "modules",
+    "FixDir": "modules/b/6/p0",
+    "BulkRoot": "",
+    "BuildPkgs": [
+      "./modules/b/6/p0",
+      "./modules/3/5/6/p1"
+    ],
+    "TestPkgs": [
+      "./modules/b/6/p0"
+    ],
+    "Vendor": false
+  }
+]

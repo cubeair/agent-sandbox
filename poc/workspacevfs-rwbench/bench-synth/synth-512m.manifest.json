@@ -1,0 +1,25 @@
+{
+  "path": "/workspace/synth/synth-512m",
+  "module": "example.com/synth-512m",
+  "seed": "20261218",
+  "targetMiB": 512,
+  "bytes": 539403307,
+  "mib": 514.42,
+  "files": 49998,
+  "packages": 7142,
+  "depthMin": 4,
+  "depthMax": 6,
+  "commit": "574e9061cb4dc878595a7b85369fdf48c18877db",
+  "tree": "ca3760e94c87dbfa0779db61dc3a4f7a8098de2d",
+  "buildPkgs": [
+    "./modules/b/6/p0",
+    "./modules/3/5/6/p1"
+  ],
+  "testPkgs": [
+    "./modules/b/6/p0"
+  ],
+  "fixDir": "modules/b/6/p0",
+  "symbol": "SynthHandler",
+  "generator": "poc/workspacevfs-rwbench/bench-synth/gen_synth.py",
+  "command": "gen_synth.py --out /workspace/synth/synth-512m --mib 512 --files 50000"
+}

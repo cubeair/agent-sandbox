@@ -1,0 +1,7 @@
+{
+  "client_golang": "Find the Go file that defines the symbol `Collector` under prometheus. Read that file, then build `./prometheus` and run `go test ./prometheus/testutil` in the workspace. Report whether the tests passed, and do not modify any files.",
+  "agent-sandbox": "Find the Go file that defines the symbol `SandboxClaim` under the repository. Read that file, then build `./internal/utils ./internal/version` and run `go test ./internal/utils` in the workspace. Report whether the tests passed, and do not modify any files.",
+  "synth-64m": "Find the Go file that defines the symbol `SynthHandler` under modules. Read that file, then build `./modules/b/6/p0 ./modules/3/5/6/p1` and run `go test ./modules/b/6/p0` in the workspace. Report whether the tests passed, and do not modify any files.",
+  "cilium": "Find the Go file that defines the symbol `Endpoint` under pkg. Read that file, then build `./pkg/option ./pkg/defaults` and run `go test ./pkg/option` in the workspace. Report whether the tests passed, and do not modify any files.",
+  "synth-512m": "Find the Go file that defines the symbol `SynthHandler` under modules. Read that file, then build `./modules/b/6/p0 ./modules/3/5/6/p1` and run `go test ./modules/b/6/p0` in the workspace. Report whether the tests passed, and do not modify any files."
+}
