@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,8 +33,29 @@ import (
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/store"
 )
 
-// ModelVersion is the schema version of model.json.
-const ModelVersion = 1
+// The four version bits of a model, checked in this order. model_version
+// describes the file structure, stat_version the meaning of the counters,
+// FeatureVersion the weight table and half-life, and chunk_config the block
+// numbering. A mismatch has a different consequence at every bit, so a reader
+// cannot collapse them into one number.
+const (
+	// ModelVersion is the schema version of model.json.
+	ModelVersion = 1
+
+	// StatVersion says what freq counts: session occurrences, with block
+	// indices deduplicated per session. A file written under another meaning
+	// cannot be compared with minScore.
+	StatVersion = 2
+
+	// FeatureVersion covers the weight table, the token tables, and the decay
+	// half-life. A mismatch keeps the statistics and resets derived weights.
+	FeatureVersion = 1
+)
+
+// DefaultDecayHalfLifeSessions is the decay half-life in sessions. Decay is
+// applied when a plan is built, never when a model is written, so repeated
+// folds cannot decay the same evidence twice.
+const DefaultDecayHalfLifeSessions = 1.5
 
 // Model scopes. A snapshot-scoped model is exact; a workspace-scoped model is
 // the fallback when a new snapshot has no model yet, and every entry is guarded
@@ -46,13 +68,17 @@ const (
 // Defaults from the access design.
 const (
 	DefaultHotSetCap      = 512
-	DefaultDecay          = 0.7
 	DefaultMinScore       = 1.5
 	DefaultMaxPrefetchSet = 256
 	DefaultRetentionRatio = 0.25
 	DefaultModelTTL       = 14 * 24 * time.Hour
 	DefaultMaxSnapModels  = 8
 	DefaultKeepJournals   = 5
+
+	// DefaultHotSetCapBytes bounds the hot table by bytes. The effective cap is
+	// min(this, cacheMaxBytes/4), because a hot set that does not fit the
+	// cache only competes with itself.
+	DefaultHotSetCapBytes int64 = 32 << 20
 )
 
 // Model is what the policy reads. It is derived from journals and replaced
@@ -60,6 +86,10 @@ const (
 // partial one.
 type Model struct {
 	ModelVersion     int        `json:"model_version"`
+	StatVersion      int        `json:"stat_version"`
+	FeatureVersion   int        `json:"feature_version"`
+	ChunkConfig      string     `json:"chunk_config,omitempty"`
+	OriginID         string     `json:"origin_id,omitempty"`
 	Scope            string     `json:"scope"`
 	WorkspaceID      string     `json:"workspace_id"`
 	SnapshotID       string     `json:"snapshot_id"`
@@ -69,13 +99,28 @@ type Model struct {
 	Hot              []HotEntry `json:"hot"`
 	Affinity         []Affinity `json:"affinity"`
 	Totals           Totals     `json:"totals"`
+	Retention        Retention  `json:"retention"`
+}
+
+// Retention is the mask a session asked the cache to keep. The next session
+// recomputes it and releases what dropped out; a mask that were never rewritten
+// would leak pins forever.
+type Retention struct {
+	CapBytes int64    `json:"cap_bytes"`
+	Paths    []string `json:"paths"`
 }
 
 // HotEntry is one file the model expects to be read.
+//
+// Score is derived, never persisted, and never compared across models: a
+// reader recomputes it from freq and the session distance. Writing it back
+// would freeze a stale decay and would make "keep the statistics, reset the
+// weights" impossible to implement correctly.
 type HotEntry struct {
 	Path         string   `json:"path"`
+	OriginID     string   `json:"origin_id,omitempty"`
 	Freq         float64  `json:"freq"`
-	Score        float64  `json:"score"`
+	Score        float64  `json:"score,omitempty"`
 	LastSession  int      `json:"last_session"`
 	Size         int64    `json:"size"`
 	Hash         string   `json:"hash"`
@@ -98,6 +143,21 @@ type Totals struct {
 	Sessions     int   `json:"sessions"`
 	Reads        int64 `json:"reads"`
 	BytesFetched int64 `json:"bytes_fetched"`
+
+	// HotBytes is the size of the hot set after the byte cap truncated it.
+	HotBytes int64 `json:"hot_bytes"`
+
+	// Overlap is the Jaccard overlap of the last two sessions' read sets, and
+	// OverlapSessions says how many times it has been observed. Gate G1 needs
+	// both: a measured zero is different from no measurement.
+	Overlap         float64 `json:"overlap"`
+	OverlapSessions int     `json:"overlap_sessions"`
+
+	// PrefetchBytes and PrefetchWasted are the measured volume and the part of
+	// it the session never read. Gate G4 divides one by the other.
+	PrefetchBytes   int64 `json:"prefetch_bytes"`
+	PrefetchWasted  int64 `json:"prefetch_wasted"`
+	PrefetchSession int   `json:"prefetch_sessions"`
 }
 
 // stateLayout is the directory layout of one workspace's state.
@@ -141,14 +201,15 @@ func (l stateLayout) snapshotModelPath(snapshotID string) string {
 	return filepath.Join(l.workspaceDir(), "snap-"+keyOf(snapshotID), "model.json")
 }
 
-// snapshotDir returns the directory holding one snapshot's model.
-func (l stateLayout) snapshotDir(snapshotID string) string {
-	return filepath.Join(l.workspaceDir(), "snap-"+keyOf(snapshotID))
-}
-
 // workspaceModelPath returns the fallback model.
 func (l stateLayout) workspaceModelPath() string {
 	return filepath.Join(l.workspaceDir(), "ws-model.json")
+}
+
+// coldstartPath returns the learned weights of the cold-start heuristic. They
+// are per workspace and never leave it.
+func (l stateLayout) coldstartPath() string {
+	return filepath.Join(l.workspaceDir(), coldstartFileBase+coldstartFileExt)
 }
 
 // metricsDir holds per-session metrics files.
@@ -185,32 +246,101 @@ func secureName(value string) string {
 	return "h-" + keyOf(value)
 }
 
-// loadModel reads and validates one model file. A missing file, an unknown
-// version, or malformed JSON all mean "no model": the session starts cold
-// instead of failing.
-func loadModel(path string) (*Model, bool) {
+// modelState says why a model file was ignored or downgraded. A caller reports
+// it; it never changes a read.
+type modelState struct {
+	// Invalid means a file was present but unusable: a struct version bump, a
+	// changed chunk layout, or malformed JSON.
+	Invalid bool
+	// StatDropped means the counters were written under another definition and
+	// were discarded, leaving the identity skeleton only.
+	StatDropped bool
+	// FeatureReset means the feature table changed, so derived weights must be
+	// reset to the universal prior. The statistics stay valid.
+	FeatureReset bool
+}
+
+// loadModel reads and validates one model file.
+//
+// The checks run in version order. A changed chunk config invalidates the whole
+// file because block indices would point at different bytes. A changed counter
+// definition drops the statistics but keeps the identity. A changed feature
+// table keeps everything and only asks the cold-start weights to reset. An
+// expired workspace model is treated as absent.
+func loadModel(path, chunkConfig string, ttl time.Duration, now time.Time) (*Model, modelState) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, false
+		return nil, modelState{}
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	model := &Model{}
 	if err := decoder.Decode(model); err != nil {
-		return nil, true
+		return nil, modelState{Invalid: true}
 	}
+	state := modelState{}
 	if model.ModelVersion != ModelVersion || model.Scope == "" {
-		return nil, true
+		return nil, modelState{Invalid: true}
 	}
-	return model, false
+	if model.ChunkConfig != "" && chunkConfig != "" && model.ChunkConfig != chunkConfig {
+		return nil, modelState{Invalid: true}
+	}
+	if ttl > 0 && !model.UpdatedAt.IsZero() && now.Sub(model.UpdatedAt) > ttl {
+		return nil, modelState{}
+	}
+	if model.StatVersion != StatVersion {
+		// The paths are still usable as an identity skeleton, but no counter,
+		// no block list and no edge survives: their meaning is unknown.
+		model.Hot = nil
+		model.Affinity = nil
+		model.Totals = Totals{}
+		model.Retention = Retention{}
+		model.FoldedJournals = nil
+		model.SessionsObserved = 0
+		state.StatDropped = true
+	}
+	if model.FeatureVersion != FeatureVersion {
+		state.FeatureReset = true
+	}
+	// Score is derived: recompute it from the persisted counters so a plan
+	// never uses a value a previous build wrote.
+	for i := range model.Hot {
+		model.Hot[i].Score = scoreOf(model.Hot[i].Freq, model.SessionsObserved-model.Hot[i].LastSession)
+	}
+	return model, state
 }
 
-// saveModel writes a model atomically.
+// scoreOf is the only place the decay half-life applies. It is a pure function
+// of persisted counters, so a load, a fold, and a plan agree on the ordering.
+func scoreOf(freq float64, deltaSessions int) float64 {
+	if freq <= 0 {
+		return 0
+	}
+	if deltaSessions < 0 {
+		deltaSessions = 0
+	}
+	return freq * math.Pow(0.5, float64(deltaSessions)/DefaultDecayHalfLifeSessions)
+}
+
+// saveModel writes a model atomically. Score is derived, so it is cleared from
+// the copy that goes to disk.
 func saveModel(path string, model *Model) error {
 	if model.UpdatedAt.IsZero() {
 		model.UpdatedAt = time.Now().UTC()
 	}
-	data, err := json.Marshal(model)
+	if model.StatVersion == 0 {
+		model.StatVersion = StatVersion
+	}
+	if model.FeatureVersion == 0 {
+		model.FeatureVersion = FeatureVersion
+	}
+	onDisk := *model
+	onDisk.Hot = make([]HotEntry, len(model.Hot))
+	copy(onDisk.Hot, model.Hot)
+	for i := range onDisk.Hot {
+		onDisk.Hot[i].Score = 0
+	}
+	data, err := json.Marshal(&onDisk)
 	if err != nil {
 		return fmt.Errorf("encode model: %w", err)
 	}
@@ -369,9 +499,16 @@ type lookupFunc func(path string) (size int64, hash string, ok bool)
 
 // foldParams are the tuning parameters of a fold.
 type foldParams struct {
-	hotSetCap   int
-	decay       float64
-	maxAffinity int
+	hotSetCap      int
+	hotSetCapBytes int64
+	maxAffinity    int
+	originID       string
+
+	// prefetchBytes and prefetchWasted are this session's prefetch volume. The
+	// fold adds them to the model so gate G4 can be evaluated from history
+	// instead of from the current session alone.
+	prefetchBytes  int64
+	prefetchWasted int64
 }
 
 // hotCandidate is one path the fold may keep, before the block list and content
@@ -476,21 +613,40 @@ func (h *hotHeap) sorted() []hotCandidate {
 //
 // Frequency counts sessions, not reads: reading one file a hundred times is
 // still one session of evidence that the file is hot, which keeps a single
-// noisy session from dominating the set.
+// noisy session from dominating the set. Frequency is never decayed here;
+// scoreOf applies the half-life when a plan is built, so folding the same
+// journal twice cannot decay the same evidence twice.
 func foldSummary(model *Model, summary sessionSummary, sessionNumber int, lookup lookupFunc, params foldParams) {
 	if params.hotSetCap <= 0 {
 		params.hotSetCap = DefaultHotSetCap
 	}
-	if params.decay <= 0 || params.decay >= 1 {
-		params.decay = DefaultDecay
+	if params.hotSetCapBytes <= 0 {
+		params.hotSetCapBytes = DefaultHotSetCapBytes
 	}
 	if params.maxAffinity <= 0 {
 		params.maxAffinity = 2048
 	}
 	previous := make(map[string]HotEntry, len(model.Hot))
 	for _, hot := range model.Hot {
-		hot.Freq *= params.decay
 		previous[hot.Path] = hot
+	}
+	if sessionNumber > 1 {
+		prior := make(map[string]struct{}, len(model.Hot))
+		for _, hot := range model.Hot {
+			if hot.LastSession == sessionNumber-1 {
+				prior[hot.Path] = struct{}{}
+			}
+		}
+		current := make(map[string]struct{}, len(summary.paths))
+		for path, used := range summary.paths {
+			if used.read {
+				current[path] = struct{}{}
+			}
+		}
+		if len(prior) > 0 || len(current) > 0 {
+			model.Totals.Overlap = jaccard(prior, current)
+			model.Totals.OverlapSessions++
+		}
 	}
 	// A bulk session reads tens of thousands of paths while the model keeps at
 	// most hotSetCap, so the fold keeps a bounded heap of the best candidates
@@ -507,11 +663,13 @@ func foldSummary(model *Model, summary sessionSummary, sessionNumber int, lookup
 			delete(previous, path)
 		}
 		candidate.freq++
-		candidate.score = candidate.freq * recency(candidate.lastSession, sessionNumber)
+		candidate.score = scoreOf(candidate.freq, 0)
 		candidates.push(candidate)
 	}
 	for _, hot := range previous {
-		if hot.Freq < 0.3 || sessionNumber-hot.LastSession > 3 {
+		// Eight half-lives of distance: the entry cannot reach minScore again,
+		// so it is dropped instead of being carried forever.
+		if sessionNumber-hot.LastSession > 12 {
 			continue
 		}
 		candidate := hotCandidate{
@@ -521,21 +679,31 @@ func foldSummary(model *Model, summary sessionSummary, sessionNumber int, lookup
 			readSessions: hot.ReadSessions,
 		}
 		candidate.previous = &hot
-		candidate.score = candidate.freq * recency(candidate.lastSession, sessionNumber)
+		candidate.score = scoreOf(candidate.freq, sessionNumber-candidate.lastSession)
 		candidates.push(candidate)
 	}
 	kept := candidates.sorted()
-	// Resolve only the entries that survive the cap. A file that is gone from
-	// this snapshot is dropped: a prediction about it can only produce wasted
-	// prefetch.
+	// Resolve only the entries that survive the count cap and the byte cap. A
+	// file that is gone from this snapshot is dropped: a prediction about it
+	// can only produce wasted prefetch.
 	hot := make([]HotEntry, 0, len(kept))
+	var hotBytes int64
 	for _, candidate := range kept {
+		size, hash, ok := lookup(candidate.path)
+		if !ok {
+			continue
+		}
+		if hotBytes+size > params.hotSetCapBytes {
+			break
+		}
 		entry := HotEntry{
 			Path:         candidate.path,
+			OriginID:     params.originID,
 			Freq:         candidate.freq,
-			Score:        candidate.score,
 			LastSession:  candidate.lastSession,
 			ReadSessions: candidate.readSessions,
+			Size:         size,
+			Hash:         hash,
 		}
 		switch {
 		case candidate.blocks != nil:
@@ -543,19 +711,38 @@ func foldSummary(model *Model, summary sessionSummary, sessionNumber int, lookup
 		case candidate.previous != nil:
 			entry.HotBlocks = candidate.previous.HotBlocks
 		}
-		size, hash, ok := lookup(candidate.path)
-		if !ok {
-			continue
-		}
-		entry.Size = size
-		entry.Hash = hash
 		hot = append(hot, entry)
+		hotBytes += size
 	}
 	model.Hot = hot
 	foldAffinity(model, summary, sessionNumber, params.maxAffinity)
 	model.Totals.Sessions = sessionNumber
 	model.Totals.Reads += summary.reads
 	model.Totals.BytesFetched += summary.fetched
+	model.Totals.HotBytes = hotBytes
+	model.Totals.PrefetchBytes += params.prefetchBytes
+	model.Totals.PrefetchWasted += params.prefetchWasted
+	if params.prefetchBytes > 0 {
+		model.Totals.PrefetchSession++
+	}
+}
+
+// jaccard returns the overlap of two path sets, in [0, 1].
+func jaccard(a, b map[string]struct{}) float64 {
+	if len(a) == 0 && len(b) == 0 {
+		return 1
+	}
+	shared := 0
+	for path := range a {
+		if _, ok := b[path]; ok {
+			shared++
+		}
+	}
+	union := len(a) + len(b) - shared
+	if union == 0 {
+		return 1
+	}
+	return float64(shared) / float64(union)
 }
 
 // foldAffinity records the edges between consecutive first reads.
@@ -654,18 +841,10 @@ func topBlocks(counts map[uint32]int, n int) []uint32 {
 	return out
 }
 
-// recency weights an entry seen in the previous session fully and older ones
-// less, so a stale hot set decays out of the plan.
-func recency(lastSession, current int) float64 {
-	if lastSession >= current-1 {
-		return 1.0
-	}
-	return 0.8
-}
-
 // pruneSnapModels deletes old snapshot models of a workspace, keeping the most
-// recently modified ones. It also removes models older than ttl.
-func pruneSnapModels(layout stateLayout, keep int, ttl time.Duration, now time.Time) {
+// recently modified ones. A snapshot model has no TTL: it describes exactly one
+// content-addressed snapshot, so keeping it cannot go stale.
+func pruneSnapModels(layout stateLayout, keep int) {
 	entries, err := os.ReadDir(layout.workspaceDir())
 	if err != nil {
 		return
@@ -688,7 +867,7 @@ func pruneSnapModels(layout stateLayout, keep int, ttl time.Duration, now time.T
 	}
 	slices.SortFunc(models, func(a, b candidate) int { return b.mod.Compare(a.mod) })
 	for i, model := range models {
-		if i >= keep || now.Sub(model.mod) > ttl {
+		if i >= keep {
 			_ = os.Remove(model.path)
 		}
 	}

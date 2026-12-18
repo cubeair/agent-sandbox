@@ -28,17 +28,6 @@ import (
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
 
-// vfsCore adapts a volume to Core.
-type vfsCore struct {
-	*vfs.FS
-}
-
-// Lookup returns the size and content hash of a path.
-func (c vfsCore) Lookup(path string) (int64, string, bool) {
-	size, digest, ok := c.FS.Lookup(path)
-	return size, digest.String(), ok
-}
-
 // slot defers observer attachment until the session exists.
 type slot struct {
 	mu    sync.RWMutex
@@ -151,13 +140,16 @@ func TestPolicyDrivesRealVolume(t *testing.T) {
 	slot1 := &slot{}
 	firstHarness := openHarness(t, local, build.ID, slot1, filepath.Join(t.TempDir(), "cache"))
 	first, err := Start(context.Background(), Config{
-		Mode:        ModeAuto,
-		StateDir:    stateDir,
-		WorkspaceID: "ws",
-		SessionID:   "learn-1",
-		SnapshotID:  string(build.ID),
-		MinScore:    1.0,
-	}, vfsCore{firstHarness.volume})
+		Mode:          ModeAuto,
+		StateDir:      stateDir,
+		WorkspaceID:   "ws",
+		SessionID:     "learn-1",
+		SnapshotID:    string(build.ID),
+		MinScore:      1.0,
+		CacheMaxBytes: 256 << 20,
+		Prefetch:      PrefetchHybrid,
+		Coldstart:     ColdstartOff,
+	}, VFSCore{firstHarness.volume})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -177,13 +169,16 @@ func TestPolicyDrivesRealVolume(t *testing.T) {
 	slot2 := &slot{}
 	secondHarness := openHarness(t, local, build.ID, slot2, filepath.Join(t.TempDir(), "cache"))
 	second, err := Start(context.Background(), Config{
-		Mode:        ModeAuto,
-		StateDir:    stateDir,
-		WorkspaceID: "ws",
-		SessionID:   "test-2",
-		SnapshotID:  string(build.ID),
-		MinScore:    1.0,
-	}, vfsCore{secondHarness.volume})
+		Mode:          ModeAuto,
+		StateDir:      stateDir,
+		WorkspaceID:   "ws",
+		SessionID:     "test-2",
+		SnapshotID:    string(build.ID),
+		MinScore:      1.0,
+		CacheMaxBytes: 256 << 20,
+		Prefetch:      PrefetchHybrid,
+		Coldstart:     ColdstartOff,
+	}, VFSCore{secondHarness.volume})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

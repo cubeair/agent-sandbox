@@ -126,6 +126,10 @@ func newSession(t *testing.T, stateDir string, mode Mode, core Core, tune func(*
 		SessionID:   fmt.Sprintf("%s-%d", t.Name(), sessionCounter.Add(1)),
 		SnapshotID:  "snap-1",
 		Now:         time.Now,
+		// The prefetch gates need a cache quota; without one G2 and G3 cannot
+		// be evaluated. Hybrid is what auto mode used before the flag existed.
+		CacheMaxBytes: 512 << 20,
+		Prefetch:      PrefetchHybrid,
 	}
 	if tune != nil {
 		tune(&cfg)
@@ -271,22 +275,32 @@ func TestJournalToleratesTruncatedLine(t *testing.T) {
 	}
 }
 
-func TestFoldDecaysAndPrunes(t *testing.T) {
+func TestFoldAccumulatesAndPrunesByDistance(t *testing.T) {
 	lookup := func(path string) (int64, string, bool) {
 		return 100, "hash-" + path, true
 	}
 	model := &Model{ModelVersion: ModelVersion, Scope: ScopeSnapshot}
-	params := foldParams{hotSetCap: 10, decay: 0.5, maxAffinity: 10}
+	params := foldParams{hotSetCap: 10, hotSetCapBytes: DefaultHotSetCapBytes, maxAffinity: 10}
 	foldSummary(model, sessionSummary{paths: map[string]*usage{"a.txt": {read: true}}, firstReads: []string{"a.txt"}}, 1, lookup, params)
 	if len(model.Hot) != 1 || model.Hot[0].Freq != 1 {
 		t.Fatalf("after session 1: %+v", model.Hot)
 	}
+	// Frequency counts sessions and is never decayed on write: folding twice
+	// cannot decay the same evidence twice.
 	foldSummary(model, sessionSummary{paths: map[string]*usage{"a.txt": {read: true}}, firstReads: []string{"a.txt"}}, 2, lookup, params)
-	if model.Hot[0].Freq != 1.5 {
-		t.Fatalf("freq = %v, want 1.5", model.Hot[0].Freq)
+	if model.Hot[0].Freq != 2 {
+		t.Fatalf("freq = %v, want 2", model.Hot[0].Freq)
 	}
-	// Four sessions without a read push the entry out.
-	for session := 3; session <= 6; session++ {
+	if model.Hot[0].Score != 0 {
+		t.Fatalf("score was persisted: %+v", model.Hot[0])
+	}
+	// The score is derived: two sessions of evidence, no distance yet.
+	if got := scoreOf(model.Hot[0].Freq, 0); got != 2 {
+		t.Fatalf("derived score = %v, want 2", got)
+	}
+	// Thirteen sessions without a read is more than eight half-lives, so the
+	// entry cannot reach minScore again and is dropped.
+	for session := 3; session <= 15; session++ {
 		foldSummary(model, sessionSummary{paths: map[string]*usage{"other.txt": {read: true}}, firstReads: []string{"other.txt"}}, session, lookup, params)
 	}
 	for _, hot := range model.Hot {
@@ -294,7 +308,7 @@ func TestFoldDecaysAndPrunes(t *testing.T) {
 			t.Fatalf("stale entry survived: %+v", hot)
 		}
 	}
-	if model.Totals.Sessions != 6 {
+	if model.Totals.Sessions != 15 {
 		t.Fatalf("totals = %+v", model.Totals)
 	}
 }
@@ -302,7 +316,7 @@ func TestFoldDecaysAndPrunes(t *testing.T) {
 func TestFoldAffinityNeedsEvidence(t *testing.T) {
 	lookup := func(string) (int64, string, bool) { return 10, "hash", true }
 	model := &Model{ModelVersion: ModelVersion}
-	params := foldParams{hotSetCap: 10, decay: 0.7, maxAffinity: 10}
+	params := foldParams{hotSetCap: 10, hotSetCapBytes: DefaultHotSetCapBytes, maxAffinity: 10}
 	summary := sessionSummary{paths: map[string]*usage{
 		"a": {read: true}, "b": {read: true},
 	}, firstReads: []string{"a", "b"}}
@@ -403,7 +417,7 @@ func TestCorruptModelDegradesToColdStart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newStateLayout: %v", err)
 	}
-	if err := os.MkdirAll(layout.snapshotDir("snap-1"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(layout.snapshotModelPath("snap-1")), 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
 	if err := os.WriteFile(layout.snapshotModelPath("snap-1"), []byte("{not json"), 0o644); err != nil {
@@ -498,7 +512,7 @@ func TestPlanRespectsBudgetAndCaps(t *testing.T) {
 func TestSlidingWindowAbsentMeansNoAffinity(t *testing.T) {
 	stateDir := t.TempDir()
 	core := newFakeCore(map[string]int64{"a": 10, "b": 10})
-	cfg := Config{Mode: ModeAuto, StateDir: stateDir, WorkspaceID: "ws", SessionID: "s1", SnapshotID: "snap", MinScore: 0.1}
+	cfg := Config{Mode: ModeAuto, StateDir: stateDir, WorkspaceID: "ws", SessionID: "s1", SnapshotID: "snap", MinScore: 0.1, CacheMaxBytes: 512 << 20, Prefetch: PrefetchHybrid}
 	session, err := Start(context.Background(), cfg, core)
 	if err != nil {
 		t.Fatalf("Start: %v", err)

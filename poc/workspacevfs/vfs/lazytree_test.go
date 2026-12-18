@@ -439,6 +439,7 @@ func TestStructuralWriteDecodesOutsideTheLock(t *testing.T) {
 	locked := make(chan struct{})
 	go func() {
 		volume.mu.Lock()
+		//lint:ignore SA2001 acquiring the lock is the assertion
 		volume.mu.Unlock()
 		close(locked)
 	}()
@@ -465,6 +466,7 @@ func TestLockLoadedDirsStopsOnCancellation(t *testing.T) {
 		t.Fatalf("lockLoadedDirs with a cancelled context = %v, want context.Canceled", err)
 	}
 	volume.mu.Lock()
+	//lint:ignore SA2001 acquiring the lock is the assertion
 	volume.mu.Unlock()
 }
 

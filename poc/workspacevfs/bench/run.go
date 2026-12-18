@@ -45,6 +45,10 @@ const (
 
 	// VariantAdaptive serves the trace through the VFS with the learned model.
 	VariantAdaptive Variant = "C"
+
+	// VariantColdstart is the injection point for the cold-start heuristic: the
+	// on-demand path with the heuristic on, and no model to start from.
+	VariantColdstart Variant = "H"
 )
 
 // RunOptions describes one session run.
@@ -117,7 +121,7 @@ func RunSession(ctx context.Context, opts RunOptions) (SessionResult, error) {
 	switch opts.Variant {
 	case VariantFull:
 		return runFull(ctx, opts, ops, result)
-	case VariantOnDemand, VariantAdaptive:
+	case VariantOnDemand, VariantAdaptive, VariantColdstart:
 		return runVFS(ctx, opts, ops, result)
 	default:
 		return result, fmt.Errorf("bench: unknown variant %q", opts.Variant)
@@ -206,18 +210,6 @@ func runFull(ctx context.Context, opts RunOptions, ops []Op, result SessionResul
 	return result, nil
 }
 
-// fsCore adapts the typed VFS lookup to the string hash the policy model
-// stores. Everything else is the FS itself.
-type fsCore struct {
-	*vfs.FS
-}
-
-// Lookup returns the size and content hash of a path.
-func (c fsCore) Lookup(path string) (int64, string, bool) {
-	size, digest, ok := c.FS.Lookup(path)
-	return size, digest.String(), ok
-}
-
 // observerSlot lets the FS be opened before the session exists: the session
 // needs the FS as its core, and the FS needs an observer.
 type observerSlot struct {
@@ -277,7 +269,7 @@ func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult
 	policyCfg := opts.Policy
 	policyCfg.SessionID = opts.SessionID
 	policyCfg.SnapshotID = string(opts.SnapshotID)
-	session, err := access.Start(ctx, policyCfg, fsCore{volume})
+	session, err := access.Start(ctx, policyCfg, access.VFSCore{FS: volume})
 	if err != nil {
 		return result, err
 	}
@@ -394,36 +386,4 @@ func directorySize(dir string) int64 {
 		return total
 	}
 	return total
-}
-
-// CountTree returns the number of files and bytes a directory holds, for
-// reporting what a workload actually contains.
-func CountTree(dir string) (files int, bytes int64) {
-	_ = filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return nil
-		}
-		files++
-		bytes += info.Size()
-		return nil
-	})
-	return files, bytes
-}
-
-// VariantName returns a human readable label.
-func VariantName(variant Variant) string {
-	switch variant {
-	case VariantFull:
-		return "A full restore"
-	case VariantOnDemand:
-		return "B on-demand"
-	case VariantAdaptive:
-		return "C adaptive"
-	default:
-		return string(variant)
-	}
 }

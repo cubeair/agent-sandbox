@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/store"
 )
@@ -33,11 +32,18 @@ import (
 //   - FirstReadUs is session start to the first successful read of at least one
 //     byte.
 //   - PrefetchWasted counts prefetched bytes of files the session never read.
+//   - GateBlocked names the prefetch gates that stopped the plan; GateNotes
+//     names the gates that passed only because their evidence does not exist
+//     yet.
+//   - The Cold* fields are the cold-start heuristic's plan and its settlement.
+//     In shadow mode nothing is fetched, so they measure the decision, not the
+//     traffic.
 type Metrics struct {
 	SessionID       string  `json:"sessionID"`
 	WorkspaceID     string  `json:"workspaceID"`
 	SnapshotID      string  `json:"snapshotID"`
 	Mode            string  `json:"mode"`
+	Policy          string  `json:"policy"`
 	Ops             int64   `json:"ops"`
 	Reads           int64   `json:"reads"`
 	Hits            int64   `json:"hits"`
@@ -50,13 +56,29 @@ type Metrics struct {
 	RecordsDropped  int64   `json:"recordsDropped"`
 	ModelSessions   int     `json:"modelSessions"`
 	ModelCorrupt    bool    `json:"modelCorrupt"`
+	ModelStatDrop   bool    `json:"modelStatDropped"`
+	ModelFeatReset  bool    `json:"modelFeatureReset"`
+	HotBytes        int64   `json:"hotBytes"`
 	PlanFiles       int     `json:"planFiles"`
 	PlanBytes       int64   `json:"planBytes"`
+	GateBlocked     string  `json:"gateBlocked,omitempty"`
+	GateNotes       string  `json:"gateNotes,omitempty"`
+	RetentionFiles  int     `json:"retentionFiles"`
+	RetentionBytes  int64   `json:"retentionBytes"`
 	PrefetchFiles   int64   `json:"prefetchFiles"`
 	PrefetchBytes   int64   `json:"prefetchBytes"`
 	PrefetchWasted  int64   `json:"prefetchWasted"`
 	PrefetchFailed  int64   `json:"prefetchFailed"`
 	PrefetchDropped int64   `json:"prefetchDropped"`
+	Coldstart       string  `json:"coldstart"`
+	ColdFiles       int     `json:"coldFiles"`
+	ColdBytes       int64   `json:"coldBytes"`
+	ColdHitFiles    int     `json:"coldHitFiles"`
+	ColdHitBytes    int64   `json:"coldHitBytes"`
+	ColdWastedBytes int64   `json:"coldWastedBytes"`
+	ColdTruncated   bool    `json:"coldTruncated"`
+	ColdDropped     int     `json:"coldDropped"`
+	ColdGate        string  `json:"coldGate,omitempty"`
 	DiskPeakBytes   int64   `json:"diskPeakBytes"`
 	FoldError       string  `json:"foldError,omitempty"`
 	MetricsError    string  `json:"metricsError,omitempty"`
@@ -64,12 +86,18 @@ type Metrics struct {
 
 // String renders the session in the key=value form the sharded loader uses.
 func (m Metrics) String() string {
-	return fmt.Sprintf("session=%s mode=%s snapshot=%s ops=%d reads=%d hits=%d hit_ratio=%.3f\n"+
+	return fmt.Sprintf("session=%s mode=%s policy=%s snapshot=%s ops=%d reads=%d hits=%d hit_ratio=%.3f\n"+
 		"bytes_requested=%d bytes_fetched=%d first_read_us=%d session_ms=%d active_ms=%d disk_peak=%d\n"+
-		"prefetch_files=%d prefetch_bytes=%d prefetch_wasted=%d prefetch_failed=%d prefetch_dropped=%d model_sessions=%d",
-		m.SessionID, m.Mode, m.SnapshotID, m.Ops, m.Reads, m.Hits, m.HitRatio,
+		"prefetch_files=%d prefetch_bytes=%d prefetch_wasted=%d prefetch_failed=%d prefetch_dropped=%d model_sessions=%d\n"+
+		"hot_bytes=%d plan_files=%d plan_bytes=%d gate_blocked=%q gate_notes=%q retention_files=%d retention_bytes=%d\n"+
+		"coldstart=%s cold_files=%d cold_bytes=%d cold_hit_files=%d cold_hit_bytes=%d cold_wasted_bytes=%d cold_truncated=%t cold_dropped=%d cold_gate=%q\n"+
+		"model_stat_dropped=%t model_feature_reset=%t",
+		m.SessionID, m.Mode, m.Policy, m.SnapshotID, m.Ops, m.Reads, m.Hits, m.HitRatio,
 		m.BytesRequested, m.BytesFetched, m.FirstReadUs, m.SessionMs, m.ActiveMs, m.DiskPeakBytes,
-		m.PrefetchFiles, m.PrefetchBytes, m.PrefetchWasted, m.PrefetchFailed, m.PrefetchDropped, m.ModelSessions)
+		m.PrefetchFiles, m.PrefetchBytes, m.PrefetchWasted, m.PrefetchFailed, m.PrefetchDropped, m.ModelSessions,
+		m.HotBytes, m.PlanFiles, m.PlanBytes, m.GateBlocked, m.GateNotes, m.RetentionFiles, m.RetentionBytes,
+		m.Coldstart, m.ColdFiles, m.ColdBytes, m.ColdHitFiles, m.ColdHitBytes, m.ColdWastedBytes, m.ColdTruncated, m.ColdDropped, m.ColdGate,
+		m.ModelStatDrop, m.ModelFeatReset)
 }
 
 // writeMetrics stores the session report next to its journal.
@@ -82,30 +110,4 @@ func writeMetrics(layout stateLayout, metrics Metrics) error {
 		return fmt.Errorf("encode metrics: %w", err)
 	}
 	return store.WriteAtomic(layout.metricsPath(metrics.SessionID), append(data, '\n'), 0o644)
-}
-
-// AppendCSV adds one metrics row to a CSV file, writing the header when the
-// file is new. Benchmarks aggregate these rows.
-func AppendCSV(path string, metrics Metrics) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	data, _ := os.ReadFile(path)
-	newFile := len(data) == 0
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	if newFile {
-		if _, err := fmt.Fprintln(file, "sessionID,mode,snapshotID,ops,reads,hits,hitRatio,bytesRequested,bytesFetched,firstReadUs,sessionMs,activeMs,diskPeakBytes,prefetchFiles,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions"); err != nil {
-			return err
-		}
-	}
-	_, err = fmt.Fprintf(file, "%s,%s,%s,%d,%d,%d,%.4f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
-		metrics.SessionID, metrics.Mode, metrics.SnapshotID, metrics.Ops, metrics.Reads, metrics.Hits,
-		metrics.HitRatio, metrics.BytesRequested, metrics.BytesFetched, metrics.FirstReadUs, metrics.SessionMs,
-		metrics.ActiveMs, metrics.DiskPeakBytes, metrics.PrefetchFiles, metrics.PrefetchBytes,
-		metrics.PrefetchWasted, metrics.PrefetchFailed, metrics.ModelSessions)
-	return err
 }

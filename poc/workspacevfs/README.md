@@ -15,8 +15,9 @@ The design and the measured results are in
 | [`format`](format) | snapshot header, tree and file objects, chunk layout, canonical encoding, validation |
 | [`store`](store) | local content-addressed store, in-memory store for tests, two-level bounded cache, snapshot headers |
 | [`vfs`](vfs) | tree, path resolution, on-demand reads, overlay writes, `Build`, `Diff`, `Restore`, `Verify` |
-| [`access`](access) | journals, learned model, prefetch policy, metrics |
-| [`bench`](bench) | workloads W1/W2, traces T1/T2/T3, A/B/C runner and report |
+| [`access`](access) | journals, learned model, prefetch gates, cold-start heuristic, metrics, acceptance judgement |
+| [`bench`](bench) | workloads W1/W2, traces T1/T2/T3, A/B/C/H runner and report |
+| [`fuseadapter`](fuseadapter) | FUSE transport (separate Go module); `ops/` holds the path, errno, attribute, and statfs rules a second transport shares |
 
 ## Quick start
 
@@ -46,8 +47,13 @@ $ bin/sandbox-workspace-vfs diff --store /tmp/store --base 3f2a... --next 9c11..
 
 # Run one trace through the VFS with a policy.
 $ bin/sandbox-workspace-vfs session --store /tmp/store --snapshot 3f2a... \
-      --trace trace.jsonl --mode auto --cache /tmp/cache --state /tmp/state
+      --trace trace.jsonl --adaptive auto --prefetch hybrid \
+      --cache /tmp/cache --state /tmp/state
 ```
+
+`--coldstart` defaults to `shadow`: the heuristic scores a plan, records which
+files it would have loaded and which of them the session read, and fetches
+nothing.
 
 `help` lists the commands, and every command has `--help`. `--path` defaults to
 the workspace root, so `ls --store ... --snapshot ...` lists the top level.
@@ -62,8 +68,9 @@ $ bin/sandbox-workspace-vfs bench --work /tmp/wsvfs --workload all --trace all -
 
 `bench` generates the workloads, builds one snapshot per workload, generates the
 traces, runs A (full restore), B (on demand), and C (adaptive) with alternating
-order, and writes `results.json`, `sessions.csv`, and `report.md` under
-`<work>/<workload>/reports/`. The summary tables are also printed to stdout.
+order, and writes `results.json`, `sessions.csv`, `report.md`, and
+`judgement.json` under `<work>/<workload>/reports/`. `--variants=A,B,C,H` adds
+the cold-start variant H. The summary tables are also printed to stdout.
 
 Unit benchmarks and profiles:
 
@@ -116,6 +123,22 @@ $ go tool pprof -top /tmp/vfs.test /tmp/cpu.pprof
   advisory locks. The access state directory serializes writers with an
   exclusive-create lock file and a stale timeout, which behaves the same on
   Linux and macOS. `O_APPEND` is not atomic across writers.
+- The learned model carries four version bits: `model_version` (structure),
+  `stat_version` (what `freq` means), `feature_version` (weights and half-life),
+  and `chunk_config` (block layout). A chunk mismatch discards the model, a
+  counter mismatch drops the statistics, and a feature mismatch only resets the
+  cold-start weights. `score` is never written: it is recomputed from `freq` on
+  load and at plan time.
+- Prefetch runs only when four gates pass: session overlap at least 0.75, cache
+  at least twice the hot set, budget at most an eighth of the cache, and measured
+  waste at most 20%. A gate with no history yet passes and is reported in
+  `gate_notes`.
+- Retention is a mask recomputed at every session start; paths that dropped out
+  are released, so a cooling file cannot leak its pin.
+- The cold-start heuristic never names a repository file. It scores the root and
+  one level of subdirectories from metadata with nine generic features, and its
+  weights are learned per workspace. A test parses the scoring files and fails on
+  any literal that looks like a file name.
 - The store is trusted: it must not serve bytes under the wrong digest, and the
   cache directory and state directory are assumed to belong to one user.
 
@@ -134,8 +157,12 @@ and missing objects), the VFS (only needed chunks fetched, range reads, seek,
 overlay operations, snapshot/diff/restore round trips, meta-only stat and list,
 lazy directory loading, restart reuse, concurrent reads, path escapes, symlink
 loops, case collisions, hostile restore targets), and the access package
-(journal truncation and compaction, fold decay, affinity evidence, plan budgets,
-corrupt models, prefetch failures, cross-session reuse).
+(journal truncation and compaction, fold scoring and pruning, affinity evidence,
+plan budgets, corrupt models, version-bit downgrades, prefetch gates, retention
+mask recomputation, prefetch failures, cold-start determinism and budget caps,
+weight rollback and reset, rename robustness, acceptance judgement,
+cross-session reuse).
 
-Only the standard library is used, so the packages build for
-`GOOS=darwin GOARCH=arm64` and `amd64` without cgo.
+The main module uses only the standard library, so its packages build for
+`GOOS=darwin GOARCH=arm64` and `amd64` without cgo. `fuseadapter` is a separate
+module with its own dependencies.

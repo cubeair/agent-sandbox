@@ -16,9 +16,9 @@ package access
 
 import (
 	"fmt"
-	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -27,7 +27,7 @@ import (
 func foldWithHeap(model *Model, summary sessionSummary, session, cap int) *Model {
 	foldSummary(model, summary, session, func(string) (int64, string, bool) {
 		return 1, "hash", true
-	}, foldParams{hotSetCap: cap, decay: 0.7, maxAffinity: 2048})
+	}, foldParams{hotSetCap: cap, hotSetCapBytes: DefaultHotSetCapBytes, maxAffinity: 2048})
 	return model
 }
 
@@ -75,7 +75,7 @@ func TestFoldHeapKeepsHighestScores(t *testing.T) {
 		})
 	}
 	model := foldWithHeap(&Model{ModelVersion: ModelVersion, Hot: previous}, sessionSummary{paths: map[string]*usage{}}, 2, 512)
-	want := expectedPrevious(previous, 2, 0.7)
+	want := expectedPrevious(previous, 2, 512)
 	if !reflect.DeepEqual(model.Hot, want) {
 		for i := range min(len(model.Hot), len(want)) {
 			if !reflect.DeepEqual(model.Hot[i], want[i]) {
@@ -84,9 +84,11 @@ func TestFoldHeapKeepsHighestScores(t *testing.T) {
 		}
 		t.Fatalf("kept %d entries, want %d", len(model.Hot), len(want))
 	}
-	if len(model.Hot) > 0 {
-		if got := model.Hot[len(model.Hot)-1].Score; math.Abs(got-62.3) > 1e-9 {
-			t.Fatalf("lowest kept score is %v, want 62.3", got)
+	if len(model.Hot) > 1 {
+		first := scoreOf(model.Hot[0].Freq, 1)
+		last := scoreOf(model.Hot[len(model.Hot)-1].Freq, 1)
+		if last > first {
+			t.Fatalf("derived scores are not descending: %v then %v", first, last)
 		}
 	}
 }
@@ -105,7 +107,7 @@ func TestFoldHeapKeepsEverythingUnderCap(t *testing.T) {
 		})
 	}
 	model := foldWithHeap(&Model{ModelVersion: ModelVersion, Hot: previous}, sessionSummary{paths: map[string]*usage{}}, 2, 512)
-	want := expectedPrevious(previous, 2, 0.7)
+	want := expectedPrevious(previous, 2, 512)
 	if !reflect.DeepEqual(model.Hot, want) {
 		t.Fatalf("kept %d entries, want %d", len(model.Hot), len(want))
 	}
@@ -116,38 +118,40 @@ func TestFoldHeapKeepsEverythingUnderCap(t *testing.T) {
 	}
 }
 
-// expectedPrevious reproduces the old sort-based fold for entries that the
-// previous model kept and this session did not read: decay the frequency, score
-// it, sort by score then path, and take the cap.
-func expectedPrevious(previous []HotEntry, session int, decay float64) []HotEntry {
-	out := make([]HotEntry, 0, len(previous))
+// expectedPrevious reproduces the sort-based fold for entries that the previous
+// model kept and this session did not read: drop entries more than twelve
+// sessions old, derive the score from the session distance, sort by score then
+// path, and take the cap. Frequency is never decayed on write.
+func expectedPrevious(previous []HotEntry, session, cap int) []HotEntry {
+	type scored struct {
+		entry HotEntry
+		score float64
+	}
+	items := make([]scored, 0, len(previous))
 	for _, hot := range previous {
-		hot.Freq *= decay
-		if hot.Freq < 0.3 || session-hot.LastSession > 3 {
+		distance := session - hot.LastSession
+		if distance > 12 {
 			continue
 		}
-		hot.Score = hot.Freq * recency(hot.LastSession, session)
 		hot.Size = 1
 		hot.Hash = "hash"
-		out = append(out, hot)
+		items = append(items, scored{entry: hot, score: scoreOf(hot.Freq, distance)})
 	}
-	slices.SortFunc(out, func(a, b HotEntry) int {
-		if a.Score != b.Score {
-			if a.Score > b.Score {
+	slices.SortFunc(items, func(a, b scored) int {
+		if a.score != b.score {
+			if a.score > b.score {
 				return -1
 			}
 			return 1
 		}
-		if a.Path < b.Path {
-			return -1
-		}
-		if a.Path > b.Path {
-			return 1
-		}
-		return 0
+		return strings.Compare(a.entry.Path, b.entry.Path)
 	})
-	if len(out) > 512 {
-		out = out[:512]
+	out := make([]HotEntry, 0, len(items))
+	for _, item := range items {
+		out = append(out, item.entry)
+	}
+	if len(out) > cap {
+		out = out[:cap]
 	}
 	return out
 }

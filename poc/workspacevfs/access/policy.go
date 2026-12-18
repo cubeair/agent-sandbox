@@ -71,7 +71,69 @@ type Core interface {
 	SetRetention(ctx context.Context, path string, grade uint8) error
 }
 
-// Config configures one session.
+// ListEntry is one directory entry. A cold-start plan reads metadata only:
+// names, sizes, and modification times are enough to score a file.
+type ListEntry struct {
+	Path    string
+	Name    string
+	IsDir   bool
+	Size    int64
+	ModTime time.Time
+}
+
+// Lister is an optional extension of Core. A core that does not implement it
+// gets no cold-start plan, and a session still reads correctly.
+type Lister interface {
+	List(ctx context.Context, dir string) ([]ListEntry, error)
+}
+
+// chunkConfiger is an optional extension of Core reporting the block layout.
+// A model written under another layout is discarded, because its block indices
+// would address different bytes.
+type chunkConfiger interface {
+	ChunkConfig() string
+}
+
+// chunkSizer is an optional extension of Core reporting the chunk size that
+// block indices refer to.
+type chunkSizer interface {
+	ChunkSize() int64
+}
+
+// Policy names a cache replacement policy. Only lru is implemented; the value
+// is recorded so a report can tell which policy produced the numbers.
+const (
+	PolicyLRU     = "lru"
+	PolicyTinyLFU = "tinylfu"
+)
+
+// Prefetch modes. Off is the default: a plan needs evidence, and evidence has
+// to be collected first.
+const (
+	PrefetchOff      = "off"
+	PrefetchHybrid   = "hybrid"
+	PrefetchSequence = "sequence"
+)
+
+// ColdstartMode is what the cold-start heuristic may do.
+type ColdstartMode string
+
+// Cold-start modes.
+const (
+	// ColdstartOff neither scores nor fetches.
+	ColdstartOff ColdstartMode = "off"
+
+	// ColdstartShadow scores a plan, records it, and settles which files were
+	// read, but fetches nothing. It is the default: it collects the evidence
+	// that a decision needs at zero risk.
+	ColdstartShadow ColdstartMode = "shadow"
+
+	// ColdstartOn fetches the plan, after the cold-start gates pass.
+	ColdstartOn ColdstartMode = "on"
+)
+
+// Config configures one session. The field names follow the implementation
+// spec, so a flag can be mapped one to one.
 type Config struct {
 	// Mode defaults to ModeOff.
 	Mode Mode
@@ -88,8 +150,20 @@ type Config struct {
 	// core's ID.
 	SnapshotID string
 
-	// BudgetBytes caps prefetch traffic. Defaults to 64 MiB, and the effective
-	// budget is never more than a tenth of the snapshot.
+	// Policy is the cache replacement policy the caller configured. It is
+	// recorded, not enforced: the cache belongs to the core.
+	Policy string
+
+	// CacheMaxBytes is the cache quota. It derives the prefetch budget, the
+	// hot-set byte cap, the retention budget, and the cold-start budget. Zero
+	// means the caller did not say, and the gates that need it cannot pass.
+	CacheMaxBytes int64
+
+	// DecayHalfLifeSessions is the half-life of the hot score, in sessions.
+	DecayHalfLifeSessions float64
+
+	// BudgetBytes caps prefetch traffic. Defaults to max(256 KiB, cache/8) and
+	// is never more than cache/4.
 	BudgetBytes int64
 
 	// MaxFiles caps how many files one plan may prefetch.
@@ -99,14 +173,14 @@ type Config struct {
 	// cores for the foreground read.
 	Concurrency int
 
-	// Sequence enables the affinity prefetch after a first read.
-	Sequence bool
+	// Prefetch selects the prefetch strategy: off, hybrid, or sequence.
+	Prefetch string
 
-	// HotSetCap bounds the hot table.
+	// HotSetCap bounds the hot table by entry count.
 	HotSetCap int
 
-	// Decay is the per-session frequency multiplier.
-	Decay float64
+	// HotSetCapBytes bounds it by bytes. Zero derives min(32 MiB, cache/4).
+	HotSetCapBytes int64
 
 	// MinScore is the lowest score that enters a plan.
 	MinScore float64
@@ -119,9 +193,12 @@ type Config struct {
 	// session.
 	AffinityBudgetBytes int64
 
-	// RetentionCapBytes caps the bytes the cache must keep. Zero disables
-	// retention hints.
-	RetentionCapBytes int64
+	// Retention asks the cache to keep the hot set. It is recomputed at the
+	// start of every session, so a hot set that shrinks releases its pins.
+	Retention bool
+
+	// Coldstart selects the cold-start heuristic: off, shadow, or on.
+	Coldstart ColdstartMode
 
 	// KeepJournals is how many folded journals stay on disk for debugging.
 	KeepJournals int
@@ -135,6 +212,10 @@ type Plan struct {
 	Files   int   `json:"files"`
 	Bytes   int64 `json:"bytes"`
 	Skipped int   `json:"skipped"`
+
+	// Gate lists the prefetch gates that failed, if any. A non-empty list means
+	// the plan is empty by decision, not because nothing was hot.
+	Gate []string `json:"gate,omitempty"`
 }
 
 // Session is the recording and policy state of one run.
@@ -145,20 +226,34 @@ type Session struct {
 	layout stateLayout
 	state  bool
 
-	model         *Model
-	modelCorrupt  bool
-	modelSessions int
+	model            *Model
+	modelCorrupt     bool
+	modelExact       bool
+	modelStatDropped bool
+	modelFeatureNew  bool
+	modelSessions    int
+	originID         string
+	chunkConfig      string
+
+	cold        *coldState
+	coldPlan    []coldPlanItem
+	coldGated   []string
+	coldTrunc   bool
+	coldSettled bool
 
 	pool *prefetcher
 	plan Plan
 
-	started       time.Time
-	mu            sync.Mutex
-	seen          map[string]struct{}
-	read          map[string]struct{}
-	fetched       map[string]int64
-	retainedBytes int64
-	closeOnce     sync.Once
+	started        time.Time
+	mu             sync.Mutex
+	seen           map[string]struct{}
+	read           map[string]struct{}
+	fetched        map[string]int64
+	retainedFiles  int
+	retainedBytes  int64
+	retentionPaths []string
+	gateNotes      []string
+	closeOnce      sync.Once
 }
 
 // Start opens a session. It never fails because of policy state: an unreadable
@@ -219,8 +314,16 @@ func Start(ctx context.Context, cfg Config, core Core) (*Session, error) {
 	}
 	session.layout = layout
 	session.state = true
+	// The origin ID identifies the instance that observed an entry. It hashes
+	// the state directory, not the workspace, because every instance of a
+	// workspace shares the workspace ID.
+	session.originID = keyOf("origin:" + layout.workspaceDir())
 	session.loadModel()
+	if session.coldstartWanted() {
+		session.buildColdstart(ctx)
+	}
 	session.plan = session.buildPlan(ctx)
+	session.applyRetention(ctx)
 	return session, nil
 }
 
@@ -229,8 +332,26 @@ func applyDefaults(cfg *Config) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	if cfg.Policy == "" {
+		cfg.Policy = PolicyLRU
+	}
+	if cfg.Prefetch == "" {
+		cfg.Prefetch = PrefetchOff
+	}
+	if cfg.Coldstart == "" {
+		cfg.Coldstart = ColdstartShadow
+	}
+	if cfg.DecayHalfLifeSessions <= 0 {
+		cfg.DecayHalfLifeSessions = DefaultDecayHalfLifeSessions
+	}
 	if cfg.BudgetBytes <= 0 {
-		cfg.BudgetBytes = 64 << 20
+		// A budget larger than an eighth of the cache only evicts what it just
+		// fetched; an absolute default would mean something different on every
+		// machine.
+		cfg.BudgetBytes = max(256<<10, cfg.CacheMaxBytes/8)
+	}
+	if cfg.CacheMaxBytes > 0 && cfg.BudgetBytes > cfg.CacheMaxBytes/4 {
+		cfg.BudgetBytes = cfg.CacheMaxBytes / 4
 	}
 	if cfg.MaxFiles <= 0 {
 		cfg.MaxFiles = DefaultMaxPrefetchSet
@@ -241,8 +362,11 @@ func applyDefaults(cfg *Config) {
 	if cfg.HotSetCap <= 0 {
 		cfg.HotSetCap = DefaultHotSetCap
 	}
-	if cfg.Decay <= 0 || cfg.Decay >= 1 {
-		cfg.Decay = DefaultDecay
+	if cfg.HotSetCapBytes <= 0 {
+		cfg.HotSetCapBytes = DefaultHotSetCapBytes
+		if cfg.CacheMaxBytes > 0 {
+			cfg.HotSetCapBytes = min(cfg.HotSetCapBytes, cfg.CacheMaxBytes/4)
+		}
 	}
 	if cfg.MinScore <= 0 {
 		cfg.MinScore = DefaultMinScore
@@ -273,25 +397,35 @@ func coreSnapshotID(core Core) string {
 }
 
 // loadModel reads the exact model of this snapshot, falling back to the
-// workspace model.
+// workspace model. The fallback expires after fourteen days; a snapshot model
+// never expires, because it describes one content-addressed snapshot.
 func (s *Session) loadModel() {
-	model, corrupt := loadModel(s.layout.snapshotModelPath(s.rec.cfg.SnapshotID))
-	if model == nil {
-		fallback, fallbackCorrupt := loadModel(s.layout.workspaceModelPath())
-		model = fallback
-		corrupt = corrupt || fallbackCorrupt
+	s.chunkConfig = ""
+	if source, ok := s.core.(chunkConfiger); ok {
+		s.chunkConfig = source.ChunkConfig()
 	}
-	if model == nil {
-		s.modelCorrupt = corrupt
-		return
+	exact, exactState := loadModel(s.layout.snapshotModelPath(s.rec.cfg.SnapshotID), s.chunkConfig, 0, s.cfg.Now())
+	fallback, fallbackState := loadModel(s.layout.workspaceModelPath(), s.chunkConfig, DefaultModelTTL, s.cfg.Now())
+	s.modelCorrupt = exactState.Invalid || fallbackState.Invalid
+	s.modelStatDropped = exactState.StatDropped || fallbackState.StatDropped
+	s.modelFeatureNew = exactState.FeatureReset || fallbackState.FeatureReset
+	switch {
+	case exact != nil:
+		s.model = exact
+		s.modelExact = true
+	case fallback != nil:
+		s.model = fallback
 	}
-	if model.ModelVersion != ModelVersion {
-		s.modelCorrupt = true
-		return
+	if s.model != nil {
+		s.modelSessions = s.model.SessionsObserved
 	}
-	s.model = model
-	s.modelCorrupt = corrupt
-	s.modelSessions = model.SessionsObserved
+}
+
+// coldstartWanted reports whether this session scores a cold-start plan. The
+// heuristic only runs without an exact snapshot model: guessing is for the
+// first session of a snapshot, not for a snapshot whose usage is known.
+func (s *Session) coldstartWanted() bool {
+	return s.cfg.Coldstart != ColdstartOff && !s.modelExact
 }
 
 // candidate is one file a plan may prefetch.
@@ -308,16 +442,26 @@ func (s *Session) buildPlan(ctx context.Context) Plan {
 	if s.model == nil {
 		return plan
 	}
-	budget := s.cfg.BudgetBytes
-	if tenth := s.core.TotalBytes() / 10; tenth > 0 && tenth < budget {
-		budget = tenth
+	if s.cfg.Prefetch == PrefetchOff {
+		plan.Gate = []string{"prefetch_off"}
+		return plan
 	}
+	hotBytes := s.model.Totals.HotBytes
 	candidates := s.candidates()
 	if len(candidates) == 0 {
 		return plan
 	}
+	gates := s.gate(hotBytes)
+	if len(gates) > 0 {
+		plan.Gate = gates
+		return plan
+	}
 	if s.cfg.Mode == ModeAuto {
-		s.pool = newPrefetcher(ctx, s.core, s.cfg.Concurrency, s.onPrefetched)
+		s.pool = s.ensurePool(ctx)
+	}
+	budget := s.cfg.BudgetBytes
+	if twentieth := s.core.TotalBytes() / 10; twentieth > 0 && twentieth < budget {
+		budget = twentieth
 	}
 	var (
 		files int
@@ -340,6 +484,96 @@ func (s *Session) buildPlan(ctx context.Context) Plan {
 	plan.Files = files
 	plan.Bytes = bytes
 	return plan
+}
+
+// gate evaluates the four prefetch gates of the implementation spec. It
+// returns the gates that failed; an empty result means the plan may run.
+//
+// Every gate is evidence-based. A gate whose evidence does not exist yet passes
+// and is named in the session metrics, so a first session can collect the data
+// the next ones are judged on.
+func (s *Session) gate(hotBytes int64) []string {
+	var failed []string
+	totals := s.model.Totals
+	if totals.OverlapSessions == 0 {
+		s.gateNotes = append(s.gateNotes, "g1_warmup")
+	} else if totals.Overlap < 0.75 {
+		failed = append(failed, "g1_overlap")
+	}
+	switch {
+	case s.cfg.CacheMaxBytes <= 0:
+		s.gateNotes = append(s.gateNotes, "g2_unknown_cache")
+	case s.cfg.CacheMaxBytes < 2*hotBytes:
+		failed = append(failed, "g2_cache_fit")
+	}
+	switch {
+	case s.cfg.CacheMaxBytes <= 0:
+		s.gateNotes = append(s.gateNotes, "g3_unknown_cache")
+	case s.cfg.BudgetBytes > s.cfg.CacheMaxBytes/8:
+		failed = append(failed, "g3_budget")
+	}
+	switch {
+	case totals.PrefetchSession == 0:
+		s.gateNotes = append(s.gateNotes, "g4_warmup")
+	case totals.PrefetchBytes > 0 && float64(totals.PrefetchWasted)/float64(totals.PrefetchBytes) > 0.20:
+		failed = append(failed, "g4_waste")
+	}
+	return failed
+}
+
+// ensurePool starts the prefetch workers once.
+func (s *Session) ensurePool(ctx context.Context) *prefetcher {
+	if s.pool != nil {
+		return s.pool
+	}
+	s.pool = newPrefetcher(ctx, s.core, s.cfg.Concurrency, s.onPrefetched)
+	return s.pool
+}
+
+// applyRetention tells the cache which files to keep. The mask is recomputed at
+// the start of every session, and whatever the previous session pinned but this
+// one does not need is released: a mask that were never rewritten would leak
+// pins forever.
+func (s *Session) applyRetention(ctx context.Context) {
+	if s.cfg.Mode != ModeAuto || !s.cfg.Retention || s.model == nil || s.core == nil {
+		return
+	}
+	budget := s.retentionBudget()
+	keep := make(map[string]struct{})
+	var bytes int64
+	for _, item := range s.candidates() {
+		if bytes+item.size > budget {
+			break
+		}
+		// A failed hint only changes which cache entry eviction prefers.
+		if err := s.core.SetRetention(ctx, item.path, 2); err != nil {
+			continue
+		}
+		keep[item.path] = struct{}{}
+		bytes += item.size
+		s.retainedFiles++
+	}
+	for _, path := range s.model.Retention.Paths {
+		if _, ok := keep[path]; ok {
+			continue
+		}
+		_ = s.core.SetRetention(ctx, path, 0)
+	}
+	s.retentionPaths = make([]string, 0, len(keep))
+	for path := range keep {
+		s.retentionPaths = append(s.retentionPaths, path)
+	}
+	slices.Sort(s.retentionPaths)
+	s.retainedBytes = bytes
+}
+
+// retentionBudget is the smaller of the hot-set cap and a quarter of the cache.
+func (s *Session) retentionBudget() int64 {
+	budget := s.cfg.HotSetCapBytes
+	if s.cfg.CacheMaxBytes > 0 {
+		budget = min(budget, s.cfg.CacheMaxBytes/4)
+	}
+	return budget
 }
 
 // candidates lists files the model believes are hot, in deterministic order,
@@ -421,7 +655,7 @@ func (s *Session) Observe(ev vfs.Event) {
 
 // maybePrefetchSuccessor applies the affinity table after a first read.
 func (s *Session) maybePrefetchSuccessor(path string) {
-	if s.cfg.Mode != ModeAuto || !s.cfg.Sequence || s.pool == nil || s.model == nil {
+	if s.cfg.Mode != ModeAuto || s.cfg.Prefetch != PrefetchSequence || s.pool == nil || s.model == nil {
 		return
 	}
 	var (
@@ -467,25 +701,13 @@ func (s *Session) maybePrefetchSuccessor(path string) {
 	}
 }
 
-// onPrefetched records what a completed prefetch pulled in, and asks the cache
-// to keep it while the retention budget allows.
-func (s *Session) onPrefetched(ctx context.Context, job prefetchJob) {
+// onPrefetched records what a completed prefetch pulled in. Retention hints are
+// not sent here: they are a plan-level decision recomputed at session start, so
+// a plan that shrinks releases its pins instead of leaking them.
+func (s *Session) onPrefetched(_ context.Context, job prefetchJob) {
 	s.mu.Lock()
 	s.fetched[job.path] += job.bytes
 	s.mu.Unlock()
-	if s.cfg.RetentionCapBytes <= 0 {
-		return
-	}
-	s.mu.Lock()
-	if s.retainedBytes+job.bytes > s.cfg.RetentionCapBytes {
-		s.mu.Unlock()
-		return
-	}
-	s.retainedBytes += job.bytes
-	s.mu.Unlock()
-	// A retention hint can fail without consequence: it only changes which
-	// cache entries eviction prefers.
-	_ = s.core.SetRetention(ctx, job.path, job.grade)
 }
 
 // PrefetchStats reports what the prefetch pool has done so far. Tests and the
@@ -537,6 +759,7 @@ func (s *Session) Close(ctx context.Context) (Metrics, error) {
 				foldError = err.Error()
 			}
 		}
+		s.settleColdstart(ctx)
 		metrics = s.buildMetrics(counters, wasted)
 		metrics.FoldError = foldError
 		if s.state {
@@ -555,6 +778,7 @@ func (s *Session) buildMetrics(counters SessionCounters, wasted int64) Metrics {
 		WorkspaceID:    s.cfg.WorkspaceID,
 		SnapshotID:     s.rec.cfg.SnapshotID,
 		Mode:           string(s.cfg.Mode),
+		Policy:         s.cfg.Policy,
 		Ops:            counters.Ops,
 		Reads:          counters.Reads,
 		Hits:           counters.Hits,
@@ -563,10 +787,36 @@ func (s *Session) buildMetrics(counters SessionCounters, wasted int64) Metrics {
 		RecordsDropped: counters.RecordsDropped,
 		ModelSessions:  s.modelSessions,
 		ModelCorrupt:   s.modelCorrupt,
+		ModelStatDrop:  s.modelStatDropped,
+		ModelFeatReset: s.modelFeatureNew,
 		PlanFiles:      s.plan.Files,
 		PlanBytes:      s.plan.Bytes,
+		GateBlocked:    strings.Join(s.plan.Gate, ","),
+		GateNotes:      strings.Join(s.gateNotes, ","),
+		RetentionFiles: s.retainedFiles,
+		RetentionBytes: s.retainedBytes,
 		PrefetchWasted: wasted,
+		Coldstart:      string(s.cfg.Coldstart),
+		ColdFiles:      len(s.coldPlan),
+		ColdTruncated:  s.coldTruncated(),
+		ColdGate:       strings.Join(s.coldGated, ","),
 	}
+	if s.model != nil {
+		metrics.HotBytes = s.model.Totals.HotBytes
+	}
+	for _, item := range s.coldPlan {
+		metrics.ColdBytes += item.Bytes
+	}
+	s.mu.Lock()
+	for _, item := range s.coldPlan {
+		if _, read := s.read[item.Path]; read {
+			metrics.ColdHitFiles++
+			metrics.ColdHitBytes += item.Bytes
+		} else {
+			metrics.ColdWastedBytes += item.Bytes
+		}
+	}
+	s.mu.Unlock()
 	if counters.Reads > 0 {
 		metrics.HitRatio = float64(counters.Hits) / float64(counters.Reads)
 	}
@@ -587,6 +837,11 @@ func (s *Session) buildMetrics(counters SessionCounters, wasted int64) Metrics {
 	return metrics
 }
 
+// coldTruncated reports whether the cold-start plan hit one of its caps.
+func (s *Session) coldTruncated() bool {
+	return s.coldPlan != nil && s.coldTrunc
+}
+
 // fold applies this session's journal, and any orphaned journal, to the model.
 func (s *Session) fold(_ context.Context) error {
 	release, ok := acquireLock(s.layout.lockPath(), 2*time.Second)
@@ -603,21 +858,37 @@ func (s *Session) fold(_ context.Context) error {
 		return nil
 	}
 	slices.Sort(journals)
-	model, _ := loadModel(s.layout.snapshotModelPath(s.rec.cfg.SnapshotID))
+	model, state := loadModel(s.layout.snapshotModelPath(s.rec.cfg.SnapshotID), s.chunkConfig, 0, s.cfg.Now())
+	_ = state
 	if model == nil {
 		model = &Model{
-			ModelVersion: ModelVersion,
-			Scope:        ScopeSnapshot,
-			WorkspaceID:  s.cfg.WorkspaceID,
-			SnapshotID:   s.rec.cfg.SnapshotID,
+			ModelVersion:   ModelVersion,
+			StatVersion:    StatVersion,
+			FeatureVersion: FeatureVersion,
+			ChunkConfig:    s.chunkConfig,
+			OriginID:       s.originID,
+			Scope:          ScopeSnapshot,
+			WorkspaceID:    s.cfg.WorkspaceID,
+			SnapshotID:     s.rec.cfg.SnapshotID,
 		}
 	}
+	model.ChunkConfig = s.chunkConfig
+	model.OriginID = s.originID
 	folded := make(map[string]struct{}, len(model.FoldedJournals))
 	for _, name := range model.FoldedJournals {
 		folded[name] = struct{}{}
 	}
 	sessionNumber := model.SessionsObserved
-	params := foldParams{hotSetCap: s.cfg.HotSetCap, decay: s.cfg.Decay, maxAffinity: 2048}
+	prefetchFiles, prefetchBytes, _, _ := s.pool.stats()
+	_ = prefetchFiles
+	params := foldParams{
+		hotSetCap:      s.cfg.HotSetCap,
+		hotSetCapBytes: s.cfg.HotSetCapBytes,
+		maxAffinity:    2048,
+		originID:       s.originID,
+		prefetchBytes:  prefetchBytes,
+		prefetchWasted: s.wastedBytes(),
+	}
 	// This session's usage is already aggregated in memory, so folding it does
 	// not have to parse the journal it just wrote. Only journals left behind by
 	// earlier sessions are read back.
@@ -650,12 +921,19 @@ func (s *Session) fold(_ context.Context) error {
 		folded[name] = struct{}{}
 		foldedAny = true
 	}
-	if !foldedAny {
+	// The retention mask is rewritten even when the session read nothing: it is
+	// the only record of what the cache was asked to pin, and a stale record is
+	// a leaked pin.
+	maskChanged := s.cfg.Mode == ModeAuto && s.cfg.Retention && s.retentionPaths != nil
+	if !foldedAny && !maskChanged {
 		return nil
 	}
 	model.Scope = ScopeSnapshot
 	model.SnapshotID = s.rec.cfg.SnapshotID
 	model.UpdatedAt = s.cfg.Now().UTC()
+	if s.cfg.Mode == ModeAuto && s.cfg.Retention {
+		model.Retention = Retention{CapBytes: s.retentionBudget(), Paths: s.retentionPaths}
+	}
 	if err := saveModel(s.layout.snapshotModelPath(s.rec.cfg.SnapshotID), model); err != nil {
 		return err
 	}
@@ -665,9 +943,22 @@ func (s *Session) fold(_ context.Context) error {
 		return err
 	}
 	s.modelSessions = model.SessionsObserved
-	pruneSnapModels(s.layout, DefaultMaxSnapModels, DefaultModelTTL, s.cfg.Now())
+	pruneSnapModels(s.layout, DefaultMaxSnapModels)
 	s.pruneJournals(journals)
 	return nil
+}
+
+// wastedBytes sums the prefetched bytes of files this session never read.
+func (s *Session) wastedBytes() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var wasted int64
+	for path, bytes := range s.fetched {
+		if _, read := s.read[path]; !read {
+			wasted += bytes
+		}
+	}
+	return wasted
 }
 
 // pruneJournals keeps the most recent journals for debugging.

@@ -35,13 +35,15 @@ func runSession(ctx context.Context, args []string) error {
 	globals := &globalFlags{}
 	globals.register(fs)
 	tracePath := fs.String("trace", "", "trace file to replay (required)")
-	mode := fs.String("mode", "off", "policy mode: off, dry-run, or auto")
 	spool := fs.String("spool", "", "spool directory for writes (default: a temporary directory)")
 	work := fs.String("work", envDefault("WS_VFS_WORK"), "scratch directory for the spool")
 	cacheBytes := fs.Int64("cache-bytes", 512<<20, "persistent cache quota in bytes")
 	memoryBytes := fs.Int64("memory-bytes", 128<<20, "in-process cache size")
 	sessionID := fs.String("session", "", "session ID recorded in the journal (default: generated)")
+	workspace := fs.String("workspace", "", "workspace ID for learned state (default: the store directory name)")
 	asJSON := fs.Bool("json", false, "print the metrics as JSON")
+	policy := &policyFlags{}
+	policy.register(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -51,7 +53,11 @@ func runSession(ctx context.Context, args []string) error {
 	if *tracePath == "" {
 		return fmt.Errorf("--trace is required")
 	}
-	policyMode, err := parseMode(*mode)
+	policyMode, err := parseMode(policy.adaptive)
+	if err != nil {
+		return err
+	}
+	cfg, err := policy.config(policyMode, *cacheBytes)
 	if err != nil {
 		return err
 	}
@@ -99,14 +105,14 @@ func runSession(ctx context.Context, args []string) error {
 	if *sessionID == "" {
 		*sessionID = fmt.Sprintf("session-%d", time.Now().UnixNano())
 	}
-	session, err := access.Start(ctx, access.Config{
-		Mode:        policyMode,
-		StateDir:    globals.state,
-		WorkspaceID: filepath.Base(*spool),
-		SessionID:   *sessionID,
-		SnapshotID:  string(id),
-		BudgetBytes: *cacheBytes / 4,
-	}, coreOf(volume))
+	if *workspace == "" {
+		*workspace = filepath.Base(filepath.Clean(globals.store))
+	}
+	cfg.StateDir = globals.state
+	cfg.WorkspaceID = *workspace
+	cfg.SessionID = *sessionID
+	cfg.SnapshotID = string(id)
+	session, err := access.Start(ctx, cfg, access.VFSCore{FS: volume})
 	if err != nil {
 		return err
 	}
@@ -195,22 +201,6 @@ func parseMode(value string) (access.Mode, error) {
 	default:
 		return "", fmt.Errorf("unknown mode %q", value)
 	}
-}
-
-// coreOf adapts the volume to the policy interface.
-func coreOf(volume *vfs.FS) access.Core {
-	return fsCore{volume}
-}
-
-// fsCore adapts the typed lookup to the string hash the model stores.
-type fsCore struct {
-	*vfs.FS
-}
-
-// Lookup returns the size and content hash of a path.
-func (c fsCore) Lookup(path string) (int64, string, bool) {
-	size, digest, ok := c.FS.Lookup(path)
-	return size, digest.String(), ok
 }
 
 // observerSlot lets the volume be opened before the session exists.

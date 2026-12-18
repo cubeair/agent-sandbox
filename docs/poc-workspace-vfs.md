@@ -24,28 +24,31 @@ Three comparison points are implemented and measured by
 | A | restores the whole snapshot, then reads a real directory |
 | B | serves the snapshot through the VFS with no access policy |
 | C | serves the snapshot through the VFS with the learned prefetch model |
+| H | the cold-start injection point: the B path with `--coldstart=on` |
 
 ## 2. Package layout
 
 ```
 poc/workspacevfs/
-  format/   snapshot objects: snapshot header, tree, file object, chunks, layout
-  store/    content-addressed store, bounded two-level cache, snapshot headers
-  vfs/      virtual tree, on-demand reads, overlay writes, snapshot/diff/restore
-  access/   journals, learned model, prefetch policy, metrics
-  bench/    workloads W1/W2, traces T1/T2/T3, A/B/C runner, report
+  format/      snapshot objects: snapshot header, tree, file object, chunks, layout
+  store/       content-addressed store, bounded two-level cache, snapshot headers
+  vfs/         virtual tree, on-demand reads, overlay writes, snapshot/diff/restore
+  access/      journals, learned model, prefetch gates, cold start, metrics, judge
+  bench/       workloads W1/W2, traces T1/T2/T3, A/B/C/H runner, report
+  fuseadapter/ FUSE transport (separate Go module); its ops/ package holds the
+               path, errno, attribute, and statfs rules another transport shares
 cmd/sandbox-workspace-vfs/   CLI: snapshot, verify, stat, ls, cat, restore,
                              diff, session, bench
 ```
 
 Dependencies point downward only: `vfs` uses `format` and `store`; `access`
-uses `vfs` only for the event type and the `Core` interface; `bench` uses
-everything; the CLI uses `bench` and `vfs`. `vfs` and `store` never import
-`access`, so the read path cannot depend on the policy.
+uses `vfs` for the event type, the `Core` interface, and the concrete adapter;
+`bench` uses everything; the CLI uses `bench` and `vfs`. `vfs` and `store` never
+import `access`, so the read path cannot depend on the policy.
 
-Only the Go standard library is used. Nothing outside `poc/`, `cmd/`, and
-`docs/` changed; `go.mod`, `Makefile`, `controllers/`, and `internal/` are
-untouched.
+`poc/`, `cmd/`, and `docs/` are the only touched trees; `go.mod`, `Makefile`,
+`controllers/`, and `internal/` are untouched. `fuseadapter` is its own module
+because it needs `bazil.org/fuse`; the main module stays standard library only.
 
 ## 3. Snapshot format
 
@@ -335,6 +338,8 @@ State lives outside the workspace:
   journals/journal-<session>.jsonl
   snap-<sha256(snapshot)[:16]>/model.json
   ws-model.json
+  coldstart.json                 learned cold-start weights (per workspace)
+  coldstart/cold-<session>.json  shadow judgement records
   metrics/<session>.json
   .lock
 ```
@@ -345,42 +350,70 @@ path. A state directory that cannot be created degrades the session to
 
 ### 5.2 The model
 
-A model is written by folding journals:
+A model is written by folding journals. Four version bits guard it, in this
+order, because each mismatch has a different consequence:
 
-- `freq[p] = decay * freq[p] + 1` for every session that read `p`, with
-  `decay = 0.7`. Frequency counts sessions, not reads, so one noisy session
-  cannot dominate.
-- `score = freq * recency`, where `recency` is 1.0 for an entry seen in the
-  previous session and 0.8 for older ones. Entries below `freq 0.3` or older
-  than three sessions are dropped.
+| bit | meaning | mismatch |
+| --- | --- | --- |
+| `model_version` | file structure | treated as no model |
+| `stat_version` | what `freq` counts | statistics dropped, identity kept |
+| `feature_version` | weight table, tokens, half-life | weights reset, statistics kept |
+| `chunk_config` | chunk size and small-file threshold | whole model discarded |
+
+Current values: `model_version=1`, `stat_version=2`, `feature_version=1`.
+
+- `freq[p] += 1` for every session that read `p`. Frequency is never decayed on
+  write: the score is derived at plan time, so folding the same evidence twice
+  cannot decay it twice (`stat_version = 2`).
+- `score = freq * 0.5^(Δsessions / 1.5)`, recomputed on load and at plan time.
+  `score` is not persisted; a file that still holds it is read, the value
+  ignored, and the field is omitted on the next write.
+- An entry more than 12 sessions old (`Δsessions > 12`) is dropped; it cannot
+  reach the score threshold again.
 - `hot_blocks[p]` keeps the 64 most frequently read chunk indices, so a large
   file can be prefetched partially.
-- Affinity counts consecutive first reads within a session
-  (`A then B`). An edge needs two occurrences before it is used, and each source
-  keeps at most four targets. A single occurrence is kept for one session and
-  then dropped. This differs from the design note, which prunes every edge with
-  one occurrence: that rule can never observe two, because pruning happens at
-  the end of every fold.
-- Models are capped (512 hot entries, 2048 edges), snapshot models are pruned to
-  eight per workspace and 14 days, and the five most recent journals are kept.
-
-Each entry stores the size and content hash it was learned with. The policy
-checks both against the live snapshot before prefetching, so a changed file is
-skipped instead of prefetched from a stale prediction.
+- The hot table is capped by count (512) and by bytes
+  (`min(32 MiB, cacheMaxBytes/4)`), scores descending; the kept bytes are
+  reported as `totals.hot_bytes`.
+- Affinity counts consecutive first reads within a session (`A then B`). An edge
+  needs two occurrences before it is used, and each source keeps at most four
+  targets. A single occurrence is kept for one session and then dropped. This
+  differs from the design note, which prunes every edge with one occurrence:
+  that rule can never observe two, because pruning happens at the end of every
+  fold.
+- `totals` also records the last measured session overlap (gate G1) and the
+  prefetch volume and waste (gate G4), so a gate can be judged from history.
+- Snapshot models are pruned to eight per workspace and never expire; the
+  workspace model expires after 14 days.
+- Every entry stores the size, content hash, and origin ID it was learned with.
+  The policy checks size and hash against the live snapshot before prefetching.
 
 ### 5.3 The policy
 
 - **Plan, session start.** Candidates are `hot` entries with `score >= 1.5`.
   Small files (≤ 1 MiB) are prefetched whole; larger ones prefetch their hot
-  blocks. The budget is `min(--budget, 10% of the snapshot)`, at most 256 files.
-  The plan is executed by two workers, so a prefetch never competes with the
-  foreground read for every core.
-- **Affinity, first read.** After the first read of a path, edges from it with
+  blocks. The budget is `min(--prefetch-budget-bytes, 10% of the snapshot)`,
+  defaults to `max(256 KiB, cache/8)`, and is never more than `cache/4`.
+- **Gates.** Prefetch runs only when all four hold: session overlap ≥ 0.75
+  (G1), `cacheMaxBytes ≥ 2 × hotSetBytes` (G2), budget ≤ `cache/8` (G3), and
+  measured prefetch waste ≤ 20% (G4). A gate with no history yet passes and is
+  named in `gate_notes`; a failed gate empties the plan and is named in
+  `gate_blocked`.
+- **Affinity, first read.** With `--prefetch=sequence`, edges from a path with
   `prob >= 0.6` and at least three sessions of evidence prefetch up to two
   successors, bounded by a separate per-session budget.
-- **Retention.** Prefetched files are marked in the cache as protected from
-  eviction while a byte budget allows. Retention changes eviction preference
-  only; it never changes what a read returns.
+- **Retention.** In auto mode the hot set is recomputed at every session start
+  and sent to the cache as a mask (`retention: {cap_bytes, paths}`). Paths the
+  previous session pinned and this one does not need are released, so a cooling
+  file cannot leak its pin. Retention changes eviction preference only.
+- **Cold start.** When a snapshot has no exact model, `--coldstart` scores the
+  root and one level of subdirectories from metadata alone, using nine features
+  and a per-workspace weight table. `off` does nothing; `shadow` (the default)
+  records the plan and settles which files were read without fetching; `on`
+  fetches the plan when the cold-start gates pass. Budget:
+  `min(4 MiB, cache/8)`, at most 64 files, 200 block fetches, 1 MiB per file.
+  The only priors are generic token tables; a test asserts that no repository
+  file name appears in the scoring code.
 - **Failure is contained.** `Start` never fails because of policy state: an
   unreadable model is reported as `model_corrupt` and the session runs cold. A
   failed prefetch increments `prefetch_failed` and the read path is untouched:
@@ -390,11 +423,40 @@ skipped instead of prefetched from a stale prediction.
   fetching, which is how a deployment can be evaluated before turning prefetch
   on.
 
-There is no static list of startup files anywhere. A test reads every
-non-test Go file in the package and asserts that no assistant or project file
-name appears as a string literal.
+### 5.4 Flags
 
-### 5.4 Cross-member persistence
+Defaults are the ones the implementation ships with; the CLI test
+(`cmd/sandbox-workspace-vfs/docs_test.go`) fails when this table and the flag
+set disagree.
+
+| flag | default |
+| --- | --- |
+| `--adaptive` | `off` |
+| `--policy` | `lru` |
+| `--cache-max-bytes` | `0` (falls back to `--cache-bytes`) |
+| `--decay-half-life-sessions` | `1.5` |
+| `--hot-set-cap` | `0` (derives `min(32 MiB, cache/4)`) |
+| `--min-score` | `1.5` |
+| `--retention` | `true` |
+| `--prefetch` | `off` |
+| `--prefetch-budget-bytes` | `0` (derives `max(256 KiB, cache/8)`, capped at `cache/4`) |
+| `--prefetch-concurrency` | `2` |
+| `--keep-journals` | `5` |
+| `--coldstart` | `shadow` |
+
+### 5.5 Sample session output
+
+<!-- session-metrics -->
+```text
+session=s1 mode=auto policy=lru snapshot=snap ops=2 reads=1 hits=1 hit_ratio=1.000
+bytes_requested=10 bytes_fetched=0 first_read_us=1000 session_ms=2 active_ms=1 disk_peak=0
+prefetch_files=1 prefetch_bytes=10 prefetch_wasted=0 prefetch_failed=0 prefetch_dropped=0 model_sessions=1
+hot_bytes=10 plan_files=1 plan_bytes=10 gate_blocked="" gate_notes="g1_warmup,g4_warmup" retention_files=1 retention_bytes=10
+coldstart=shadow cold_files=0 cold_bytes=0 cold_hit_files=0 cold_hit_bytes=0 cold_wasted_bytes=0 cold_truncated=false cold_dropped=0 cold_gate=""
+model_stat_dropped=false model_feature_reset=false
+```
+
+### 5.6 Cross-member persistence
 
 A member is a container or process that opens the same workspace snapshot. The
 state directory is the only shared state: member 1's journal is folded at its
@@ -703,8 +765,10 @@ workload stay in `<work>`, so a run can be inspected or replayed with
 8. **macOS verification.** Case collisions, directory fsync behaviour, and
    APFS-specific rename semantics are handled in code and reasoned about here,
    but not yet exercised on a real Mac.
-9. **Policy tuning.** `MinScore 1.5`, `decay 0.7`, the 10 % budget cap, and the
-   two-worker pool are starting points, not validated optima.
+9. **Policy tuning.** `MinScore 1.5`, half-life 1.5 sessions, the cache-derived
+   budget, and the two-worker pool are starting points from the simulation, not
+   validated optima. Gate G1 at 0.75 overlap and G4 at 20% waste are the
+   simulation's thresholds, not measurements on a real agent workload.
 10. **Security.** Paths are confined to the virtual root and restore uses
     `os.Root`, but the store is trusted: a writable store can serve any content
     whose digest matches, which is the property the design relies on.
@@ -735,8 +799,36 @@ workload stay in `<work>`, so a run can be inspected or replayed with
    share the session runner, and the raw output of the reported run is committed
    under `poc/workspacevfs/bench/results/20261217/` so the numbers can be
    checked without regenerating 7 GB of workload.
-9. **No new dependencies.** The PoC is standard library only, as the parallel
-   work on the main branch requires, so `go.mod` and `go.sum` are untouched.
+9. **No new dependencies in the main module.** The PoC there is standard
+   library only, so `go.mod` and `go.sum` are untouched. `fuseadapter` is a
+   separate module and is the only place with third-party code.
+10. **Chunk size stays 1 MiB.** The implementation spec asks for a 64 KiB
+    default, which changes every snapshot ID and therefore every model. The
+    layout is a flag, and the measured numbers in section 9 were produced at
+    1 MiB, so the default was not changed in the same step as the policy work.
+    The access layer takes the layout from the core and stamps it into
+    `chunk_config`, so flipping the flag invalidates old models automatically.
+11. **`score` is derived, not stored.** Loading recomputes it from `freq` and
+    the session distance. Old files that still carry the field load, the value
+    is ignored, and the next write omits it.
+12. **Four version bits.** `model_version`, `stat_version`, `feature_version`,
+    and `chunk_config` are checked in that order. They replace the single
+    version the first PoC shipped.
+13. **`--policy=tinylfu` is rejected, not approximated.** The admission filter
+    is not implemented, and silently running LRU under that name would make a
+    report wrong.
+14. **Gate G4 has no data on a cold model.** A gate whose measurement does not
+    exist yet passes and is named in `gate_notes`; the alternative is a
+    prefetch that can never collect the evidence it needs to turn on.
+15. **Retention mask key.** The mask is `retention: {cap_bytes, paths}`. The
+    spec calls the list `chunks[]`; the entries are paths, so the clearer name
+    wins.
+16. **`origin_id` is provisional.** It is the hash of the state directory key.
+    A real cross-instance sync needs a per-instance seed and `origin_id ==
+    filename`; neither exists yet, and no network sync is implemented.
+17. **Cold start runs without an exact snapshot model.** A workspace fallback
+    model does not suppress it; the fallback still contributes the history
+    feature.
 
 ## 12. Verification status
 
@@ -744,7 +836,12 @@ Executed in this environment (Linux, 4 `GOMAXPROCS`, Go 1.27.4):
 
 - `go build ./poc/... ./cmd/sandbox-workspace-vfs/`
 - `go vet ./poc/... ./cmd/sandbox-workspace-vfs/`
-- `go test ./poc/... -count=1` (format, store, vfs, access, bench)
+- `go test ./poc/... ./cmd/sandbox-workspace-vfs/ -count=1` (format, store, vfs,
+  access, bench, CLI; includes the flag/default and sample-output checks)
+- `staticcheck ./poc/... ./cmd/sandbox-workspace-vfs/`: 0 findings
+- `deadcode -test ./cmd/sandbox-workspace-vfs/`: only the in-memory store and
+  `readJournal`, which the benchmarks and tests use and the analyzer does not
+  treat as roots
 - `go test ./poc/workspacevfs/vfs/ -run '^$' -bench 'BenchmarkReadAt|BenchmarkCacheGetWarm|BenchmarkBuildChunking' -benchmem` and
   `go tool pprof -top` over its `-cpuprofile`
 - `golangci-lint run --config=dev/tools/.golangci.yaml ./poc/... ./cmd/sandbox-workspace-vfs/`

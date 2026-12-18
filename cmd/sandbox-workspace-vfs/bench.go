@@ -16,11 +16,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,8 +33,8 @@ import (
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
 
-// runBench generates workloads and traces, runs the three variants, and writes
-// a report with the raw sessions next to the summary.
+// runBench generates workloads and traces, runs the variants, and writes a
+// report with the raw sessions next to the summary.
 func runBench(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
 	work := fs.String("work", envDefault("WS_VFS_WORK"), "scratch directory (env WS_VFS_WORK)")
@@ -43,6 +45,9 @@ func runBench(ctx context.Context, args []string) error {
 	scale := fs.Float64("scale", 1, "workload scale; 1.0 is the documented size")
 	cacheBytes := fs.Int64("cache-bytes", 512<<20, "persistent cache quota per variant")
 	memoryBytes := fs.Int64("memory-bytes", 256<<20, "in-process cache size")
+	variantsFlag := fs.String("variants", "A,B,C", "variants to run: A, B, C, H (H is the cold-start injection point)")
+	policy := &policyFlags{}
+	policy.register(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -54,6 +59,14 @@ func runBench(ctx context.Context, args []string) error {
 		return err
 	}
 	traceKinds, err := parseTraces(*traceFlag)
+	if err != nil {
+		return err
+	}
+	variants, err := parseVariants(*variantsFlag)
+	if err != nil {
+		return err
+	}
+	basePolicy, err := policy.config(access.ModeAuto, *cacheBytes)
 	if err != nil {
 		return err
 	}
@@ -72,11 +85,55 @@ func runBench(ctx context.Context, args []string) error {
 	fmt.Fprintf(os.Stderr, "bench: scratch %s\nbench: reports %s\n", runRoot, reportRoot)
 
 	for _, workload := range workloads {
-		if err := runOneWorkload(ctx, workload, runRoot, reportRoot, traceKinds, *repeats, *scale, *cacheBytes, *memoryBytes); err != nil {
+		if err := runOneWorkload(ctx, workload, runRoot, reportRoot, traceKinds, variants, *repeats, *scale, *cacheBytes, *memoryBytes, basePolicy); err != nil {
 			return fmt.Errorf("%s: %w", workload, err)
 		}
 	}
 	return nil
+}
+
+// parseVariants expands the variants flag.
+func parseVariants(value string) ([]bench.Variant, error) {
+	var out []bench.Variant
+	for _, item := range strings.Split(value, ",") {
+		switch strings.ToUpper(strings.TrimSpace(item)) {
+		case "A":
+			out = append(out, bench.VariantFull)
+		case "B":
+			out = append(out, bench.VariantOnDemand)
+		case "C":
+			out = append(out, bench.VariantAdaptive)
+		case "H":
+			out = append(out, bench.VariantColdstart)
+		case "":
+		default:
+			return nil, fmt.Errorf("unknown variant %q", item)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("--variants selects nothing")
+	}
+	return out, nil
+}
+
+// variantPolicy adapts the base policy to one variant. H is the cold-start
+// injection point: the same on-demand path as B, with the heuristic on.
+func variantPolicy(base access.Config, variant bench.Variant) access.Config {
+	cfg := base
+	switch variant {
+	case bench.VariantOnDemand:
+		cfg.Mode = access.ModeOff
+		cfg.Prefetch = access.PrefetchOff
+		cfg.Coldstart = access.ColdstartOff
+		cfg.Retention = false
+	case bench.VariantAdaptive:
+		cfg.Mode = access.ModeAuto
+	case bench.VariantColdstart:
+		cfg.Mode = access.ModeAuto
+		cfg.Prefetch = access.PrefetchOff
+		cfg.Coldstart = access.ColdstartOn
+	}
+	return cfg
 }
 
 // parseWorkloads expands the workload flag.
@@ -113,7 +170,7 @@ func parseTraces(value string) ([]bench.TraceKind, error) {
 const warmupSessions = 2
 
 // runOneWorkload generates, snapshots, traces, runs, and reports one workload.
-func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, reportRoot string, kinds []bench.TraceKind, repeats int, scale float64, cacheBytes, memoryBytes int64) error {
+func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, reportRoot string, kinds []bench.TraceKind, variants []bench.Variant, repeats int, scale float64, cacheBytes, memoryBytes int64, basePolicy access.Config) error {
 	workloadDir := filepath.Join(runRoot, strings.ToLower(string(workload)))
 	sourceDir := filepath.Join(workloadDir, "src")
 	storeDir := filepath.Join(workloadDir, "store")
@@ -160,9 +217,9 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 
 	var results []bench.SessionResult
 	for rep := 1; rep <= repeats; rep++ {
-		order := []bench.Variant{bench.VariantFull, bench.VariantOnDemand, bench.VariantAdaptive}
+		order := append([]bench.Variant(nil), variants...)
 		if rep%2 == 0 {
-			order = []bench.Variant{bench.VariantAdaptive, bench.VariantOnDemand, bench.VariantFull}
+			slices.Reverse(order)
 		}
 		for _, variant := range order {
 			for _, kind := range kinds {
@@ -180,7 +237,7 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 					// The model needs two sessions of evidence before a path
 					// reaches the default score threshold.
 					for warmup := 1; warmup <= warmupSessions; warmup++ {
-						if err := runWarmup(ctx, local, build.ID, traces[0], filepath.Join(repDir, fmt.Sprintf("warmup-cache-%d", warmup)), stateDir, workload, cacheBytes, memoryBytes); err != nil {
+						if err := runWarmup(ctx, local, build.ID, traces[0], filepath.Join(repDir, fmt.Sprintf("warmup-cache-%d", warmup)), stateDir, workload, cacheBytes, memoryBytes, variantPolicy(basePolicy, variant)); err != nil {
 							return err
 						}
 						if err := os.RemoveAll(filepath.Join(repDir, fmt.Sprintf("warmup-cache-%d", warmup))); err != nil {
@@ -193,10 +250,6 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 					sessionDir := filepath.Join(repDir, fmt.Sprintf("s%d", trace.Session))
 					if err := os.MkdirAll(sessionDir, 0o755); err != nil {
 						return err
-					}
-					mode := access.ModeOff
-					if variant == bench.VariantAdaptive {
-						mode = access.ModeAuto
 					}
 					result, err := bench.RunSession(ctx, bench.RunOptions{
 						Snapshots:   local,
@@ -212,14 +265,7 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 						CacheBytes:  cacheBytes,
 						MemoryBytes: memoryBytes,
 						SessionID:   fmt.Sprintf("%s-%s-r%d-s%d", workload, variant, rep, trace.Session),
-						Policy: access.Config{
-							Mode:                 mode,
-							StateDir:             stateDir,
-							WorkspaceID:          string(build.ID),
-							BudgetBytes:          cacheBytes / 4,
-							RetentionCapBytes:    cacheBytes / 4,
-							MaxPrefetchFileBytes: 1 << 20,
-						},
+						Policy:      variantPolicy(basePolicy, variant),
 					})
 					if err != nil {
 						return fmt.Errorf("%s %s rep %d session %d: %w", variant, kind, rep, trace.Session, err)
@@ -231,9 +277,9 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 						continue
 					}
 					results = append(results, result)
-					fmt.Fprintf(os.Stderr, "bench: %s %s rep %d s%d first_read=%dµs fetched=%d peak=%d hit=%.2f\n",
+					fmt.Fprintf(os.Stderr, "bench: %s %s rep %d s%d first_read=%dµs fetched=%d peak=%d hit=%.2f gate=%s\n",
 						variant, kind, rep, trace.Session, result.Metrics.FirstReadUs,
-						result.Metrics.BytesFetched, result.DiskPeakBytes, result.Metrics.HitRatio)
+						result.Metrics.BytesFetched, result.DiskPeakBytes, result.Metrics.HitRatio, result.Metrics.GateBlocked)
 				}
 			}
 		}
@@ -270,13 +316,82 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, runRoot, repor
 	if err := bench.WriteReport(reportDir, meta, results, rows); err != nil {
 		return err
 	}
+	if err := writeJudgement(reportDir, results); err != nil {
+		return err
+	}
 	fmt.Fprintf(os.Stderr, "bench: report written to %s\n", reportDir)
 	fmt.Println(bench.RenderMarkdown(meta, rows))
 	return nil
 }
 
+// writeJudgement pairs every adaptive session with the baseline session of the
+// same trace, session number, and repetition, evaluates the six acceptance
+// rows, and appends them to the report.
+func writeJudgement(reportDir string, results []bench.SessionResult) error {
+	type key struct {
+		trace   string
+		session int
+		rep     int
+	}
+	baseline := make(map[key]bench.SessionResult)
+	for _, result := range results {
+		if result.Variant == bench.VariantOnDemand {
+			baseline[key{result.TraceKind, result.Session, result.Rep}] = result
+		}
+	}
+	var pairs []access.Pair
+	for _, result := range results {
+		if result.Variant != bench.VariantAdaptive {
+			continue
+		}
+		base, ok := baseline[key{result.TraceKind, result.Session, result.Rep}]
+		if !ok {
+			continue
+		}
+		pairs = append(pairs, access.Pair{
+			Trace:    result.TraceKind,
+			Session:  result.Session,
+			Rep:      result.Rep,
+			Adaptive: result.Metrics,
+			Baseline: base.Metrics,
+		})
+	}
+	rows := access.Judge(pairs)
+	data, err := json.MarshalIndent(struct {
+		Pairs []access.Pair      `json:"pairs"`
+		Rows  []access.Judgement `json:"rows"`
+	}{pairs, rows}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(reportDir, "judgement.json"), append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	var section strings.Builder
+	section.WriteString("\n## Acceptance judgement (C against B)\n\n")
+	section.WriteString("| row | requirement | adaptive | baseline | change | result | note |\n")
+	section.WriteString("| --- | --- | --- | --- | --- | --- | --- |\n")
+	for _, row := range rows {
+		result := "FAIL"
+		if row.Pass {
+			result = "PASS"
+		}
+		fmt.Fprintf(&section, "| %s | %s | %.4g | %.4g | %+.1f%% | %s | %s |\n",
+			row.Name, row.Requirement, row.Adaptive, row.Baseline, row.Change*100, result, row.Note)
+	}
+	section.WriteString("\nA row without measurements fails. The cold-start row needs first sessions that ran without a model.\n")
+	path := filepath.Join(reportDir, "report.md")
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	_, err = file.WriteString(section.String())
+	return err
+}
+
 // runWarmup executes one learning session whose results are discarded.
-func runWarmup(ctx context.Context, local *store.Local, snapshot format.Digest, trace bench.TraceInfo, cacheDir, stateDir string, workload bench.Workload, cacheBytes, memoryBytes int64) error {
+func runWarmup(ctx context.Context, local *store.Local, snapshot format.Digest, trace bench.TraceInfo, cacheDir, stateDir string, workload bench.Workload, cacheBytes, memoryBytes int64, policy access.Config) error {
 	sessionDir, err := scratchDir(filepath.Dir(cacheDir), "warmup-*")
 	if err != nil {
 		return err
@@ -297,14 +412,7 @@ func runWarmup(ctx context.Context, local *store.Local, snapshot format.Digest, 
 		CacheBytes:  cacheBytes,
 		MemoryBytes: memoryBytes,
 		SessionID:   fmt.Sprintf("%s-warmup-%d", workload, time.Now().UnixNano()),
-		Policy: access.Config{
-			Mode:                 access.ModeAuto,
-			StateDir:             stateDir,
-			WorkspaceID:          string(snapshot),
-			BudgetBytes:          cacheBytes / 4,
-			RetentionCapBytes:    cacheBytes / 4,
-			MaxPrefetchFileBytes: 1 << 20,
-		},
+		Policy:      policy,
 	})
 	return err
 }
