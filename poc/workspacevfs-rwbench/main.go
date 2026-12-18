@@ -55,6 +55,12 @@ func main() {
 		err = cmdAgentRun(os.Args[2:])
 	case "agent-report":
 		err = cmdAgentReport(os.Args[2:])
+	case "toolcheck":
+		err = cmdToolcheck(os.Args[2:])
+	case "dsh-run":
+		err = cmdDSHOnVFS(os.Args[2:])
+	case "__mount-exec":
+		err = cmdMountExec(os.Args[2:])
 	case "__fuse":
 		err = cmdFuseChild(os.Args[2:])
 	case "-h", "--help", "help":
@@ -83,6 +89,9 @@ commands:
   agent-prepare  extract the repositories, build snapshots, generate agent sessions
   agent-run      run the agent matrix (A full restore, B on-demand, C adaptive, H preload)
   agent-report   aggregate raw-agent.csv into REPORT-agent.md
+  toolcheck      compare real tool output on a mount with the source tree
+  dsh-run        run the real DeepSeek Harness against a mounted snapshot
+  __mount-exec   internal: mount a snapshot inside a user namespace and run a command
   __fuse    internal: mount the snapshot inside a user namespace and run one session
 
 common flags: --data, --results, --repo-root

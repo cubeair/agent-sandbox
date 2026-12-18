@@ -251,7 +251,7 @@ func prepareSearch(ctx context.Context, root, symbol, searchRoot string) ([]agen
 	for _, arg := range args {
 		quoted = append(quoted, shellQuoteIfNeeded(arg))
 	}
-	return matches, strings.Join(quoted, " "), nil
+	return matches, "rg " + strings.Join(quoted, " "), nil
 }
 
 // agentBuilder accumulates actions in execution order.
@@ -694,6 +694,47 @@ func (r *agentRunner) checkRead(action AgentAction, got []byte) error {
 	return nil
 }
 
+// writeShadowReport records the plan, the observed read set, and their overlap.
+func writeShadowReport(dir string, cfg fuseConfig, plan Plan, tap *pathTap, result SessionResult) error {
+	observed := tap.snapshot()
+	planned := make(map[string]bool, len(plan.Items))
+	for _, item := range plan.Items {
+		planned[item.Path] = true
+	}
+	hit := make([]string, 0, len(plan.Items))
+	missed := make([]string, 0, len(plan.Items))
+	for _, item := range plan.Items {
+		if containsString(observed, item.Path) {
+			hit = append(hit, item.Path)
+		} else {
+			missed = append(missed, item.Path)
+		}
+	}
+	unplanned := make([]string, 0, len(observed))
+	for _, path := range observed {
+		if !planned[path] {
+			unplanned = append(unplanned, path)
+		}
+	}
+	precision, recall := 0.0, 0.0
+	if len(plan.Items) > 0 {
+		precision = float64(len(hit)) / float64(len(plan.Items))
+	}
+	if len(observed) > 0 {
+		recall = float64(len(hit)) / float64(len(observed))
+	}
+	path := filepath.Join(dir, fmt.Sprintf("shadow-%s-rep%d.json", strings.ToLower(cfg.Variant), cfg.Rep))
+	return writeJSON(path, map[string]any{
+		"runID": cfg.RunID, "repo": cfg.Repo, "variant": cfg.Variant, "rep": cfg.Rep,
+		"policy": plan.Planner, "planFiles": len(plan.Items), "planBytes": plan.Bytes,
+		"observedFiles": len(observed), "observedBytes": result.BytesRequested,
+		"hitFiles": len(hit), "missedFiles": len(missed), "unplannedFiles": len(unplanned),
+		"precision": precision, "recall": recall,
+		"planned":   plan.Items, "hit": hit, "missed": missed, "unplanned": unplanned,
+		"fetchedBytes": result.BytesFetched, "hitRatio": result.HitRatio,
+	})
+}
+
 // runAgentProc runs variant A: restore the snapshot, then run the session on the
 // restored directory.
 func runAgentProc(ctx context.Context, dirs agentDirs, script AgentScript, prepared preparedRepo, flags agentRunFlags) (SessionResult, error) {
@@ -1009,6 +1050,9 @@ func runAgentInMount(ctx context.Context, cfg fuseConfig, script AgentScript, op
 	defer fetch.finish()
 	volume := newOSView(cfg.MountPoint)
 	defer volume.Close()
+	tap := newPathTap()
+	activeTap = tap
+	defer func() { activeTap = nil }()
 
 	var plan Plan
 	var planner Planner
@@ -1106,6 +1150,14 @@ func runAgentInMount(ctx context.Context, cfg fuseConfig, script AgentScript, op
 	result.DiskFootprintBytes = result.DiskPeakBytes + result.JournalBytes
 	if result.Policy == "" {
 		result.Policy = "none"
+	}
+	// Variant H also emits a shadow record: what the planner asked for, what
+	// the session actually read, and the overlap. The algorithm side uses it to
+	// score a heuristic without rerunning the session.
+	if cfg.Variant == variantHeuristic {
+		if err := writeShadowReport(filepath.Dir(cfg.Trajectory), cfg, plan, tap, result); err != nil {
+			return result, err
+		}
 	}
 	note := "tools ran through a kernel FUSE mount; cache counters include their reads"
 	if result.Notes != "" {

@@ -6025,6 +6025,8 @@
 {"path":"pkg/nodediscovery/cell.go","size":985}
 {"path":"pkg/nodediscovery/nodediscovery.go","size":19522}
 {"path":"pkg/option/.gitignore","size":27}
+{"path":"pkg/option/agent-runtime-config-1.json","size":8068}
+{"path":"pkg/option/agent-runtime-config.json","size":8069}
 {"path":"pkg/option/config.go","size":148378}
 {"path":"pkg/option/config_test.go","size":31549}
 {"path":"pkg/option/constants.go","size":737}

@@ -1,0 +1,10 @@
+{
+  "name": "example-untuned",
+  "maxFiles": 300,
+  "maxBytes": 16777216,
+  "rules": [
+    { "name": "readme", "glob": "README.md", "whole": true },
+    { "name": "module", "glob": "go.mod", "whole": true },
+    { "name": "go-head", "suffix": ".go", "maxFiles": 200, "maxBytes": 12582912 }
+  ]
+}

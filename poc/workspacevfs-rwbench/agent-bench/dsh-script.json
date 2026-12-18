@@ -1,0 +1,38 @@
+{
+  "note": "Default script for dsh-run. Each step answers one model request that carries tools. Requests without tools (session title) do not consume a step.",
+  "steps": [
+    {
+      "tool": "bash",
+      "input": { "command": "pwd; ls -la | head -8", "description": "Inspect the mounted workspace root" }
+    },
+    {
+      "tool": "glob",
+      "input": { "pattern": "internal/**/*.go", "path": "." }
+    },
+    {
+      "tool": "grep",
+      "input": { "pattern": "SandboxClaim", "path": "internal", "include": "*.go" }
+    },
+    {
+      "tool": "read",
+      "input": { "file_path": "internal/utils/utils.go" }
+    },
+    {
+      "tool": "bash",
+      "input": {
+        "command": "go build -buildvcs=false ./internal/utils && go test -count=1 -buildvcs=false ./internal/utils",
+        "description": "Build and test the utils package on the mount"
+      }
+    },
+    {
+      "tool": "bash",
+      "input": {
+        "command": "git rev-parse HEAD 2>&1; git status --porcelain | head -5; git diff --stat | tail -2",
+        "description": "Check the git semantics on the mount"
+      }
+    },
+    {
+      "text": "DONE: explored the workspace through the mounted virtual file system"
+    }
+  ]
+}

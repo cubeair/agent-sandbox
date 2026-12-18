@@ -4,7 +4,7 @@
 {"seq":4,"event":"tool/call","turn":1,"phase":"explore","callId":"c2","name":"bash","arguments":{"seq":2,"phase":"explore","tool":"bash","command":"find . -type f -name '*.go' | wc -l","note":"Go file count"}}
 {"seq":5,"event":"turn/end","turn":1,"phase":"explore"}
 {"seq":6,"event":"turn/start","turn":2,"phase":"search"}
-{"seq":7,"event":"tool/call","turn":2,"phase":"search","callId":"c3","name":"grep","arguments":{"seq":3,"phase":"search","tool":"grep","command":"-n --no-heading -m 1 -F Endpoint pkg | head -60","expect":"Endpoint","note":"locate the symbol"}}
+{"seq":7,"event":"tool/call","turn":2,"phase":"search","callId":"c3","name":"grep","arguments":{"seq":3,"phase":"search","tool":"grep","command":"rg -n --no-heading -m 1 -F Endpoint pkg | head -60","expect":"Endpoint","note":"locate the symbol"}}
 {"seq":8,"event":"tool/call","turn":2,"phase":"search","callId":"c4","name":"bash","arguments":{"seq":4,"phase":"search","tool":"bash","command":"rg -c -F 'Endpoint' 'pkg' | sort -t: -k2,2nr | head -10","note":"which files match most"}}
 {"seq":9,"event":"turn/end","turn":2,"phase":"search"}
 {"seq":10,"event":"turn/start","turn":3,"phase":"read"}

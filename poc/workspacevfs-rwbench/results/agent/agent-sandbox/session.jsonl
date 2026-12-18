@@ -5,7 +5,7 @@
 {"seq":5,"event":"tool/call","turn":1,"phase":"explore","callId":"c3","name":"bash","arguments":{"seq":3,"phase":"explore","tool":"bash","command":"find . -type f -name '*.go' | wc -l","note":"Go file count"}}
 {"seq":6,"event":"turn/end","turn":1,"phase":"explore"}
 {"seq":7,"event":"turn/start","turn":2,"phase":"search"}
-{"seq":8,"event":"tool/call","turn":2,"phase":"search","callId":"c4","name":"grep","arguments":{"seq":4,"phase":"search","tool":"grep","command":"-n --no-heading -m 1 -F SandboxClaim | head -60","expect":"SandboxClaim","note":"locate the symbol"}}
+{"seq":8,"event":"tool/call","turn":2,"phase":"search","callId":"c4","name":"grep","arguments":{"seq":4,"phase":"search","tool":"grep","command":"rg -n --no-heading -m 1 -F SandboxClaim | head -60","expect":"SandboxClaim","note":"locate the symbol"}}
 {"seq":9,"event":"tool/call","turn":2,"phase":"search","callId":"c5","name":"bash","arguments":{"seq":5,"phase":"search","tool":"bash","command":"rg -c -F 'SandboxClaim' '.' | sort -t: -k2,2nr | head -10","note":"which files match most"}}
 {"seq":10,"event":"turn/end","turn":2,"phase":"search"}
 {"seq":11,"event":"turn/start","turn":3,"phase":"read"}

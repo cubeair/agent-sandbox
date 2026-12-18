@@ -17,6 +17,7 @@ package main
 import (
 	_ "embed"
 	"encoding/csv"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -207,7 +208,7 @@ func cmdAgentReport(args []string) error {
 		*deepseek = filepath.Join(common.resultsDir, "deepseek-harness.md")
 	}
 	stateValue, _ := loadStateIfPresent(common.resultsDir)
-	report := renderAgentReport(*runID, filtered, stateValue, *deepseek)
+	report := renderAgentReport(*runID, filtered, stateValue, *deepseek, common.resultsDir)
 	if *out == "" {
 		*out = filepath.Join(common.resultsDir, "REPORT-agent.md")
 	}
@@ -296,13 +297,15 @@ func aggregateAgent(rows []SessionResult) map[string]stat {
 }
 
 // renderAgentReport builds REPORT-agent.md.
-func renderAgentReport(runID string, rows []SessionResult, stateValue state, receiptPath string) string {
+func renderAgentReport(runID string, rows []SessionResult, stateValue state, receiptPath, resultsDir string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Workspace VFS agent benchmark (%s)\n\n", runID)
 	fmt.Fprintf(&b, "Generated %s by `%s`. Raw rows: `raw-agent.csv`. Aggregates: `summary-agent.csv`.\n\n",
 		time.Now().UTC().Format(time.RFC3339), version)
 
 	appendDeepSeekSection(&b, receiptPath)
+	appendDSHRunSection(&b, runID, resultsDir)
+	appendToolcheckSection(&b, resultsDir)
 
 	b.WriteString("## What this benchmark measures\n\n")
 	b.WriteString("Each session is a scripted coding-agent episode against a real repository: explore the tree, ")
@@ -346,9 +349,203 @@ func renderAgentReport(runID string, rows []SessionResult, stateValue state, rec
 	}
 
 	appendPolicySection(&b, rows)
+	appendShadowSection(&b, runID, resultsDir)
 	appendAgentInterpretation(&b, rows, repos)
+	appendAgentAuditSection(&b, runID)
 	appendAgentLimits(&b)
 	return b.String()
+}
+
+// appendDSHRunSection reports the real harness run against the mount.
+func appendDSHRunSection(b *strings.Builder, runID, resultsDir string) {
+	b.WriteString("## The reference harness running on the mount\n\n")
+	pattern := filepath.Join(resultsDir, "agent-traces", runID, "dsh", "*.run.json")
+	matches, _ := filepath.Glob(pattern)
+	if len(matches) == 0 {
+		b.WriteString("No `dsh-run` evidence is attached to this run id. The harness is executed separately ")
+		b.WriteString("(`rwbench dsh-run`) because it needs Node and the dsh package tree.\n\n")
+		return
+	}
+	sort.Strings(matches)
+	for _, match := range matches {
+		data, err := os.ReadFile(match)
+		if err != nil {
+			continue
+		}
+		entry := struct {
+			Repo       string `json:"repo"`
+			Commit     string `json:"commit"`
+			Task       string `json:"task"`
+			ExitCode   int    `json:"exitCode"`
+			DurationMs int64  `json:"durationMs"`
+			Log        string `json:"log"`
+			SessionLog string `json:"sessionLog"`
+			Plain      string `json:"decompressed"`
+		}{}
+		if err := json.Unmarshal(data, &entry); err != nil {
+			continue
+		}
+		calls, names := countSessionToolCalls(entry.Plain)
+		fmt.Fprintf(b, "The DeepSeek Harness (`@deepseek-ai/dsh` 0.3.0-rc.3, Node 22) ran headless with its working ")
+		fmt.Fprintf(b, "directory set to the FUSE mount of `%s` at `%s`.\n\n", entry.Repo, short(entry.Commit))
+		fmt.Fprintf(b, "| Result | Value |\n| --- | --- |\n")
+		fmt.Fprintf(b, "| Exit code | %d |\n| Session wall time | %d ms |\n", entry.ExitCode, entry.DurationMs)
+		fmt.Fprintf(b, "| Tool calls in the session log | %d (%s) |\n", calls, names)
+		fmt.Fprintf(b, "| Session log | `%s` |\n| Decompressed copy | `%s` |\n", entry.SessionLog, entry.Plain)
+		fmt.Fprintf(b, "| Prompt | %s |\n\n", entry.Task)
+	}
+	b.WriteString("The model is a scripted endpoint (`agent-bench/mock_llm.py`) that speaks the Anthropic Messages ")
+	b.WriteString("wire format. The harness itself, its tool plugins, its permission layer, and its session log are ")
+	b.WriteString("the real implementation; only the token generation is canned. **A real model needs ")
+	b.WriteString("`DEEPSEEK_API_KEY`** in the environment (the `dsh` CLI reads it) and no base URL override.\n\n")
+}
+
+// countSessionToolCalls counts `tool/call` events and the tool names.
+func countSessionToolCalls(path string) (int, string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, "session log missing"
+	}
+	counts := map[string]int{}
+	total := 0
+	for _, line := range strings.Split(string(data), "\n") {
+		if !strings.Contains(line, `"type":"tool/call"`) {
+			continue
+		}
+		total++
+		var event struct {
+			Data struct {
+				Name string `json:"name"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(line), &event); err == nil && event.Data.Name != "" {
+			counts[event.Data.Name]++
+		}
+	}
+	names := make([]string, 0, len(counts))
+	for name, count := range counts {
+		names = append(names, fmt.Sprintf("%s×%d", name, count))
+	}
+	sort.Strings(names)
+	return total, strings.Join(names, ", ")
+}
+
+// appendToolcheckSection reports the byte-for-byte tool comparison.
+func appendToolcheckSection(b *strings.Builder, resultsDir string) {
+	b.WriteString("## Real tools on the mount, compared with the source tree\n\n")
+	pattern := filepath.Join(resultsDir, "toolcheck", "*", "verdict.json")
+	matches, _ := filepath.Glob(pattern)
+	if len(matches) == 0 {
+		b.WriteString("No toolcheck verdict is attached.\n\n")
+		return
+	}
+	for _, match := range matches {
+		data, err := os.ReadFile(match)
+		if err != nil {
+			continue
+		}
+		verdict := struct {
+			Repo         string          `json:"repo"`
+			Commit       string          `json:"commit"`
+			BaselineExit int             `json:"baselineExit"`
+			MountExit    int             `json:"mountExit"`
+			MountSetupUs int64           `json:"mountSetupUs"`
+			Blocks       []toolBlock     `json:"blocks"`
+		}{}
+		if err := json.Unmarshal(data, &verdict); err != nil {
+			continue
+		}
+		equal := 0
+		for _, block := range verdict.Blocks {
+			if block.Equal {
+				equal++
+			}
+		}
+		fmt.Fprintf(b, "`%s` at `%s`: both paths ran the same script. %d of %d blocks are identical, ")
+		fmt.Fprintf(b, "and both runs exited %d. The mount was set up in %s.\n\n", verdict.Repo, short(verdict.Commit),
+			equal, len(verdict.Blocks), verdict.MountExit, fmtUs(float64(verdict.MountSetupUs)))
+		b.WriteString("| Block | Identical | Exit (source / mount) | What differs |\n| --- | --- | --- | --- |\n")
+		for _, block := range verdict.Blocks {
+			diff := block.Diff
+			if diff == "" {
+				diff = "—"
+			}
+			fmt.Fprintf(b, "| %s | %v | %d / %d | %s |\n", block.Name, block.Equal,
+				block.BaselineExit, block.MountExit, escapeCell(diff))
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("The two failing semantics are the ones the overlay does not implement: creating hard links and ")
+	b.WriteString("creating symlinks return `EOPNOTSUPP` (`不支持的操作`). Modes set with `chmod` are not kept: the ")
+	b.WriteString("mount reports 644 for a file the source tree reports as 600. Extended attributes are unsupported on ")
+	b.WriteString("both paths, with different errno values, so that row is not evidence of compatibility. `mmap`, ")
+	b.WriteString("`O_DIRECT`, truncate, rename, unlink, mkdir/rmdir, `git status`, `git diff`, `git rev-parse`, ")
+	b.WriteString("`rg`, `go build`, and `go test` behave identically.\n\n")
+}
+
+// appendShadowSection summarizes variant H's plan-versus-observed overlap.
+func appendShadowSection(b *strings.Builder, runID, resultsDir string) {
+	pattern := filepath.Join(resultsDir, "agent-traces", runID, "*", "shadow-h-rep*.json")
+	matches, _ := filepath.Glob(pattern)
+	if len(matches) == 0 {
+		return
+	}
+	b.WriteString("## Variant H shadow data\n\n")
+	b.WriteString("Each H session writes `shadow-h-repN.json`: the plan the policy produced, the files the session ")
+	b.WriteString("actually read (captured from the volume's read events), and the overlap. `precision` is the share ")
+	b.WriteString("of preloaded files that were read; `recall` is the share of read files that were preloaded.\n\n")
+	b.WriteString("| Repository | Plan files | Plan bytes | Observed files | Hit | Precision | Recall |\n")
+	b.WriteString("| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+	sort.Strings(matches)
+	seen := map[string]bool{}
+	for _, match := range matches {
+		data, err := os.ReadFile(match)
+		if err != nil {
+			continue
+		}
+		entry := struct {
+			Repo         string  `json:"repo"`
+			Policy       string  `json:"policy"`
+			PlanFiles    int     `json:"planFiles"`
+			PlanBytes    int64   `json:"planBytes"`
+			Observed     int     `json:"observedFiles"`
+			Hit          int     `json:"hitFiles"`
+			Precision    float64 `json:"precision"`
+			Recall       float64 `json:"recall"`
+		}{}
+		if err := json.Unmarshal(data, &entry); err != nil || seen[entry.Repo] {
+			continue
+		}
+		seen[entry.Repo] = true
+		fmt.Fprintf(b, "| %s | %d | %s | %d | %d | %.2f | %.2f |\n", entry.Repo, entry.PlanFiles,
+			formatBytes(entry.PlanBytes), entry.Observed, entry.Hit, entry.Precision, entry.Recall)
+	}
+	b.WriteString("\nThe policy used here is `example-untuned`, bundled with the harness to exercise the interface; ")
+	b.WriteString("it is not a tuned heuristic. Replace it with `--policy` and the shadow files score the new policy ")
+	b.WriteString("without changing the runner.\n\n")
+}
+
+// appendAgentAuditSection states what makes the numbers reproducible.
+func appendAgentAuditSection(b *strings.Builder, runID string) {
+	b.WriteString("## Audit trail\n\n")
+	b.WriteString("- One fixed seed (`--seed 20261217`) generates every session script; the scripts are checked in ")
+	b.WriteString("under `agent/<repo>/session.json` (actions) and `session.jsonl` (event stream), with the exact ")
+	b.WriteString("commands and offsets.\n")
+	b.WriteString("- Every repetition starts from an empty L1 cache, an empty L2 cache directory, and an empty spool. ")
+	b.WriteString("No session reads another session's cache.\n")
+	b.WriteString("- The only deliberate warmup is variant H's preload, which is timed separately (`preloadMs`) and ")
+	b.WriteString("reported in the phase table. The VFS and page caches are never pre-warmed for A, B, or C.\n")
+	b.WriteString("- The Go build cache is filled once during `agent-prepare` and shared by every variant, so `go build` ")
+	b.WriteString("and `go test` measure an incremental build. No variant gets a colder or warmer toolchain than another.\n")
+	b.WriteString("- Raw rows are in `raw-agent.csv` under the run id above; `agent-run-meta-<runID>.json` records the ")
+	b.WriteString("command, seed, quotas, and Go version.\n\n")
+}
+
+// escapeCell keeps a markdown table cell on one line.
+func escapeCell(value string) string {
+	value = strings.ReplaceAll(value, "|", "\\|")
+	value = strings.ReplaceAll(value, "\n", " ")
+	return value
 }
 
 // filterRepo returns the rows of one repository.

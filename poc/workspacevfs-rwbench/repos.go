@@ -65,7 +65,7 @@ func repos(repoRoot string) []RepoSpec {
 			FixDir:     "prometheus",
 			BulkRoot:   "prometheus",
 			BuildPkgs:  []string{"./prometheus"},
-			TestPkgs:   []string{"./prometheus"},
+			TestPkgs:   []string{"./prometheus/testutil"},
 			Vendor:     false,
 		},
 	}

@@ -21,7 +21,12 @@
 #   REPS=3 CLASSES=locate,fix,bulk VARIANTS=A,B,C MODES=proc,mount
 #   REPOS=agent-sandbox,cilium
 #   AGENT_REPOS=agent-sandbox,cilium,client_golang AGENT_VARIANTS=A,B,C,H
-#   AGENT_POLICY=/path/to/policy.json (variant H preload rules; empty means none)
+#   AGENT_POLICY=/path/to/policy.json (variant H preload rules; defaults to agent-bench/policy-example.json)
+#   TOOLCHECK_REPO=client_golang
+#   DSH_BIN=<prefix>/node_modules/@deepseek-ai/dsh/lib/bin.js (runs the real
+#   DeepSeek Harness against the mount; needs Node >= 22 and a scripted model
+#   endpoint, which the harness starts itself)
+#   DSH_HOME=<dir> DSH_PERMISSION_MODE=danger-full-access
 #   DATA=/workspace/wsvfs-rw RESULTS=<repo>/poc/workspacevfs-rwbench/results
 #   POC_ROOT=/path/to/tree/with/poc/workspacevfs (build tree when this harness is
 #   outside a checkout that has the PoC, e.g. the delivered repository)
@@ -124,7 +129,18 @@ if [ -z "${SKIP_AGENT:-}" ]; then
     --repos "$AGENT_REPOS" --seed 20261217
   "$BIN" agent-run --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" --run-id "$RUN_ID" \
     --repos "$AGENT_REPOS" --variants "$AGENT_VARIANTS" --reps "$REPS" \
-    --policy "${AGENT_POLICY:-}"
+    --policy "${AGENT_POLICY:-$here/agent-bench/policy-example.json}"
+  echo "== tool-level comparison =="
+  "$BIN" toolcheck --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" \
+    --repo "${TOOLCHECK_REPO:-client_golang}" --run-id "$RUN_ID"
+  echo "== DeepSeek Harness on the mount =="
+  if [ -n "${DSH_BIN:-}" ]; then
+    "$BIN" dsh-run --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" --run-id "$RUN_ID" \
+      --repo "${DSH_REPO:-agent-sandbox}" --dsh-bin "$DSH_BIN" \
+      --dsh-home "${DSH_HOME:-$DATA/dsh-home}" --permission-mode "${DSH_PERMISSION_MODE:-danger-full-access}"
+  else
+    echo "skip: set DSH_BIN to <prefix>/node_modules/@deepseek-ai/dsh/lib/bin.js to run the harness"
+  fi
   "$BIN" agent-report --repo-root "$repo_root" --data "$DATA" --results "$RESULTS" --run-id "$RUN_ID"
 fi
 

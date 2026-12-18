@@ -37,7 +37,7 @@
       "seq": 4,
       "phase": "search",
       "tool": "grep",
-      "command": "-n --no-heading -m 1 -F SandboxClaim | head -60",
+      "command": "rg -n --no-heading -m 1 -F SandboxClaim | head -60",
       "expect": "SandboxClaim",
       "note": "locate the symbol"
     },

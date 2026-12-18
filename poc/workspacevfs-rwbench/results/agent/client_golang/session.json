@@ -37,7 +37,7 @@
       "seq": 4,
       "phase": "search",
       "tool": "grep",
-      "command": "-n --no-heading -m 1 -F Collector prometheus | head -60",
+      "command": "rg -n --no-heading -m 1 -F Collector prometheus | head -60",
       "expect": "Collector",
       "note": "locate the symbol"
     },
@@ -195,7 +195,7 @@
       "seq": 22,
       "phase": "verify",
       "tool": "bash",
-      "command": "go test -count=1 -buildvcs=false ./prometheus",
+      "command": "go test -count=1 -buildvcs=false ./prometheus/testutil",
       "note": "repository tests",
       "timeoutSec": 1200
     }

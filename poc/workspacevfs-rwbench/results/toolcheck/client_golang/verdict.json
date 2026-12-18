@@ -1,0 +1,197 @@
+{
+  "baselineExit": 0,
+  "blocks": [
+    {
+      "name": "build",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "0:",
+      "mountHash": "0:",
+      "baselineBytes": 0,
+      "mountBytes": 0
+    },
+    {
+      "name": "chmod",
+      "equal": false,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "3:600",
+      "mountHash": "3:644",
+      "baselineBytes": 3,
+      "mountBytes": 3,
+      "diff": "line 1: baseline=\"600\" mount=\"644\""
+    },
+    {
+      "name": "git-diff",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "0:",
+      "mountHash": "0:",
+      "baselineBytes": 0,
+      "mountBytes": 0
+    },
+    {
+      "name": "git-rev",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "40:7d6dc62a88492835a4fdf93e09ee507c8b63bbd0",
+      "mountHash": "40:7d6dc62a88492835a4fdf93e09ee507c8b63bbd0",
+      "baselineBytes": 40,
+      "mountBytes": 40
+    },
+    {
+      "name": "git-status",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "0:",
+      "mountHash": "0:",
+      "baselineBytes": 0,
+      "mountBytes": 0
+    },
+    {
+      "name": "hardlink",
+      "equal": false,
+      "baselineExit": 0,
+      "mountExit": 1,
+      "baselineHash": "2:ok",
+      "mountHash": "95:ln: failed to create hard link '.toolcheck-probe/h' =\u003e '.toolcheck-probe/f': 不支持的操作",
+      "baselineBytes": 2,
+      "mountBytes": 95,
+      "diff": "line 1: baseline=\"ok\" mount=\"ln: failed to create hard link '.toolcheck-probe/h' =\u003e '.toolcheck-probe/f': 不支持的操作\""
+    },
+    {
+      "name": "mkdir",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "2:ok",
+      "mountHash": "2:ok",
+      "baselineBytes": 2,
+      "mountBytes": 2
+    },
+    {
+      "name": "mmap",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "1:x",
+      "mountHash": "1:x",
+      "baselineBytes": 1,
+      "mountBytes": 1
+    },
+    {
+      "name": "o_direct",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "44:1+0 records in\n1+0 records out\n1 byte copied",
+      "mountHash": "44:1+0 records in\n1+0 records out\n1 byte copied",
+      "baselineBytes": 44,
+      "mountBytes": 44
+    },
+    {
+      "name": "rename",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "2:ok",
+      "mountHash": "2:ok",
+      "baselineBytes": 2,
+      "mountBytes": 2
+    },
+    {
+      "name": "rg-files",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "3:126",
+      "mountHash": "3:126",
+      "baselineBytes": 3,
+      "mountBytes": 3
+    },
+    {
+      "name": "rg-symbol",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "1693:prometheus/build_info_collector.go:18:// NewBuildInfoCollector is the obsolete version of collectors.NewBuildInfoCollector.\nprometheus/build_info_collector.go:21:// Deprecated: Use collectors.NewBuildInfoCollector instead.\nprometheus/build_info_collector.go:22:func NewBuildInfoCollector() Collector {\nprometheus/build_info_collector.go:29:\tc := \u0026selfCollector{MustNewConstMetric(\nprometheus/collectorfunc.go:16:// CollectorFunc is a convenient way to implement a Prometheus Collector\nprometheus/collectorfunc.go:20:type CollectorFunc func(chan\u003c- Metric)\nprometheus/collectorfunc.go:22:// Collect calls the defined CollectorFunc function with the provided Metrics channel\nprometheus/collectorfunc.go:23:func (f CollectorFunc) Collect(ch chan\u003c- Metric) {\nprometheus/collectorfunc.go:28:func (f CollectorFunc) Describe(ch chan\u003c- *Desc) {\nprometheus/collectorfunc_test.go:18:func TestCollectorFunc(t *testing.T) {\nprometheus/collectorfunc_test.go:25:\tcf := CollectorFunc(func(ch chan\u003c- Metric) {\nprometheus/collectorfunc_test.go:56:func TestCollectorFuncWithRegistry(t *testing.T) {\nprometheus/collectorfunc_test.go:59:\tcf := CollectorFunc(func(ch chan\u003c- Metric) {\nprometheus/collectorfunc_test.go:72:\t\tt.Errorf(\"Failed to register CollectorFunc: %v\", err)\nprometheus/collector.go:101:type selfCollector struct {\nprometheus/collector.go:105:// init provides the selfCollector with a reference to the metric it is supposed\nprometheus/collector.go:108:func (c *selfCollector) init(self Metric) {\nprometheus/collector.go:112:// Describe implements Collector.\nprometheus/collector.go:113:func (c *selfCollector) Describe(ch chan\u003c- *Desc) {\nprometheus/collector.go:117:// Collect implements Collector.",
+      "mountHash": "1693:prometheus/build_info_collector.go:18:// NewBuildInfoCollector is the obsolete version of collectors.NewBuildInfoCollector.\nprometheus/build_info_collector.go:21:// Deprecated: Use collectors.NewBuildInfoCollector instead.\nprometheus/build_info_collector.go:22:func NewBuildInfoCollector() Collector {\nprometheus/build_info_collector.go:29:\tc := \u0026selfCollector{MustNewConstMetric(\nprometheus/collectorfunc.go:16:// CollectorFunc is a convenient way to implement a Prometheus Collector\nprometheus/collectorfunc.go:20:type CollectorFunc func(chan\u003c- Metric)\nprometheus/collectorfunc.go:22:// Collect calls the defined CollectorFunc function with the provided Metrics channel\nprometheus/collectorfunc.go:23:func (f CollectorFunc) Collect(ch chan\u003c- Metric) {\nprometheus/collectorfunc.go:28:func (f CollectorFunc) Describe(ch chan\u003c- *Desc) {\nprometheus/collectorfunc_test.go:18:func TestCollectorFunc(t *testing.T) {\nprometheus/collectorfunc_test.go:25:\tcf := CollectorFunc(func(ch chan\u003c- Metric) {\nprometheus/collectorfunc_test.go:56:func TestCollectorFuncWithRegistry(t *testing.T) {\nprometheus/collectorfunc_test.go:59:\tcf := CollectorFunc(func(ch chan\u003c- Metric) {\nprometheus/collectorfunc_test.go:72:\t\tt.Errorf(\"Failed to register CollectorFunc: %v\", err)\nprometheus/collector.go:101:type selfCollector struct {\nprometheus/collector.go:105:// init provides the selfCollector with a reference to the metric it is supposed\nprometheus/collector.go:108:func (c *selfCollector) init(self Metric) {\nprometheus/collector.go:112:// Describe implements Collector.\nprometheus/collector.go:113:func (c *selfCollector) Describe(ch chan\u003c- *Desc) {\nprometheus/collector.go:117:// Collect implements Collector.",
+      "baselineBytes": 1693,
+      "mountBytes": 1693
+    },
+    {
+      "name": "rmdir",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "2:ok",
+      "mountHash": "2:ok",
+      "baselineBytes": 2,
+      "mountBytes": 2
+    },
+    {
+      "name": "symlink-create",
+      "equal": false,
+      "baselineExit": 0,
+      "mountExit": 1,
+      "baselineHash": "1:b",
+      "mountHash": "78:ln: failed to create symbolic link '.toolcheck-probe/link': 不支持的操作",
+      "baselineBytes": 1,
+      "mountBytes": 78,
+      "diff": "line 1: baseline=\"b\" mount=\"ln: failed to create symbolic link '.toolcheck-probe/link': 不支持的操作\""
+    },
+    {
+      "name": "test",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "12:ok  PKG TIME",
+      "mountHash": "12:ok  PKG TIME",
+      "baselineBytes": 12,
+      "mountBytes": 12
+    },
+    {
+      "name": "truncate",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "1:8",
+      "mountHash": "1:8",
+      "baselineBytes": 1,
+      "mountBytes": 1
+    },
+    {
+      "name": "unlink",
+      "equal": true,
+      "baselineExit": 0,
+      "mountExit": 0,
+      "baselineHash": "2:ok",
+      "mountHash": "2:ok",
+      "baselineBytes": 2,
+      "mountBytes": 2
+    },
+    {
+      "name": "xattr",
+      "equal": false,
+      "baselineExit": 1,
+      "mountExit": 1,
+      "baselineHash": "333:Traceback (most recent call last):\n  File \"\u003cstring\u003e\", line 1, in \u003cmodule\u003e\n    import os; os.setxattr(\".toolcheck-probe/f\", \"user.bench\", b\"1\"); print(os.getxattr(\".toolcheck-probe/f\", \"user.bench\"))\n               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'",
+      "mountHash": "327:Traceback (most recent call last):\n  File \"\u003cstring\u003e\", line 1, in \u003cmodule\u003e\n    import os; os.setxattr(\".toolcheck-probe/f\", \"user.bench\", b\"1\"); print(os.getxattr(\".toolcheck-probe/f\", \"user.bench\"))\n               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 61] No data available: '.toolcheck-probe/f'",
+      "baselineBytes": 333,
+      "mountBytes": 327,
+      "diff": "line 5: baseline=\"OSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'\" mount=\"OSError: [Errno 61] No data available: '.toolcheck-probe/f'\""
+    }
+  ],
+  "bytesFetched": 2597614,
+  "commit": "8179a560819f2c64ef6ade70e6ae4c73aecaca3c",
+  "diskFootprintBytes": 2597614,
+  "mountExit": 0,
+  "mountSetupUs": 4108,
+  "repo": "client_golang",
+  "runID": "toolcheck-4",
+  "snapshotID": "5af4960e994965647fa0514151fb0979f44329f2ee81a9b9af18ef7269bad3d9"
+}

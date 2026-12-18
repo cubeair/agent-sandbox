@@ -289,14 +289,61 @@ type observerSlot struct {
 	inner vfs.Observer
 }
 
-// Observe forwards to the session once it is attached.
+// Observe forwards to the session once it is attached, and to the active path
+// tap so the runner can report which files a session actually read.
 func (s *observerSlot) Observe(ev vfs.Event) {
+	if tap := activeTap; tap != nil {
+		tap.Observe(ev)
+	}
 	s.mu.RLock()
 	inner := s.inner
 	s.mu.RUnlock()
 	if inner != nil {
 		inner.Observe(ev)
 	}
+}
+
+// activeTap, when set, receives every volume event of the running session. The
+// agent benchmark sets it before the session and reads it afterwards to build
+// the variant H shadow report.
+var activeTap *pathTap
+
+// pathTap collects the files a session read and how many bytes each read
+// requested.
+type pathTap struct {
+	mu    sync.Mutex
+	files map[string]int64
+	order []string
+}
+
+// newPathTap returns an empty tap.
+func newPathTap() *pathTap {
+	return &pathTap{files: make(map[string]int64)}
+}
+
+// Observe records read paths.
+func (t *pathTap) Observe(ev vfs.Event) {
+	if ev.Op != vfs.OpReadAt && ev.Op != vfs.OpRead {
+		return
+	}
+	if ev.Path == "" || ev.Length <= 0 {
+		return
+	}
+	t.mu.Lock()
+	if _, seen := t.files[ev.Path]; !seen {
+		t.order = append(t.order, ev.Path)
+	}
+	t.files[ev.Path] += ev.Length
+	t.mu.Unlock()
+}
+
+// snapshot returns the read paths in first-read order.
+func (t *pathTap) snapshot() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make([]string, len(t.order))
+	copy(out, t.order)
+	return out
 }
 
 // set attaches the session.

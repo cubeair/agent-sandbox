@@ -170,47 +170,13 @@ func runFuseChild(ctx context.Context, cfg fuseConfig) error {
 	sampler := startPeakSampler(opened.cache)
 	cfg.debugf("view open")
 
-	root := &fuseNode{backend: &fuseBackend{volume: opened.volume, mount: cfg.MountPoint}}
-	timeout := time.Second
-	mountOpts := &fs.Options{
-		MountOptions: fuse.MountOptions{
-			DirectMount:   true,
-			FsName:        "wsvfs",
-			Name:          "wsvfs",
-			MaxWrite:      1 << 20,
-			MaxReadAhead:  128 << 10,
-			DisableXAttrs: true,
-			// go-fuse retires request readers when the reader count reaches its
-			// cap; under bursts of kernel requests every reader can retire and
-			// leave the mount waiting for a reply. A single reader keeps the
-			// connection live. Requests are still handled one at a time, so the
-			// mount row measures a serialized FUSE server and the report says so.
-			SingleThreaded: true,
-		},
-		EntryTimeout: &timeout,
-		AttrTimeout:  &timeout,
-	}
-	if logFile, err := os.Create(filepath.Join(cfg.WorkDir, "fuse.log")); err == nil {
-		defer logFile.Close()
-		mountOpts.MountOptions.Logger = log.New(logFile, "", log.LstdFlags|log.Lmicroseconds)
-	}
-	server, err := fs.Mount(cfg.MountPoint, root, mountOpts)
+	mounted, err := mountPolicyView(cfg.MountPoint, opened, cfg.WorkDir, start)
 	if err != nil {
-		return fmt.Errorf("mount %s: %w", cfg.MountPoint, err)
+		return err
 	}
-	if err := server.WaitMount(); err != nil {
-		return fmt.Errorf("wait mount: %w", err)
-	}
-	var unmounting atomic.Bool
-	go func() {
-		server.Wait()
-		if unmounting.Load() {
-			return
-		}
-		fmt.Fprintln(os.Stderr, "fuse server exited while the session was running")
-		os.Exit(3)
-	}()
-	mountSetupUs := time.Since(start).Microseconds()
+	mountSetupUs := mounted.setupUs
+	server := mounted.server
+	unmounting := mounted.unmounting
 	cfg.debugf("mounted after %dµs", mountSetupUs)
 
 	if cfg.AgentSession != "" {
@@ -364,6 +330,65 @@ func runFuseChild(ctx context.Context, cfg fuseConfig) error {
 		return fmt.Errorf("content check failed: %d mismatches, %d read errors", result.Mismatches, result.ReadErrors)
 	}
 	return nil
+}
+
+// mountedView is one live FUSE mount.
+type mountedView struct {
+	server     *fuse.Server
+	setupUs    int64
+	unmounting *atomic.Bool
+}
+
+// Unmount stops the server without tripping the liveness watchdog.
+func (m *mountedView) Unmount() error {
+	m.unmounting.Store(true)
+	return m.server.Unmount()
+}
+
+// mountPolicyView mounts an opened view and returns the live mount. start is
+// the child's start time, so setupUs can include opening the view.
+func mountPolicyView(mountPoint string, opened *procView, workDir string, start time.Time) (*mountedView, error) {
+	root := &fuseNode{backend: &fuseBackend{volume: opened.volume, mount: mountPoint}}
+	timeout := time.Second
+	mountOpts := &fs.Options{
+		MountOptions: fuse.MountOptions{
+			DirectMount:   true,
+			FsName:        "wsvfs",
+			Name:          "wsvfs",
+			MaxWrite:      1 << 20,
+			MaxReadAhead:  128 << 10,
+			DisableXAttrs: true,
+			// go-fuse retires request readers when the reader count reaches its
+			// cap; under bursts of kernel requests every reader can retire and
+			// leave the mount waiting for a reply. A single reader keeps the
+			// connection live. Requests are still handled one at a time, so the
+			// mount row measures a serialized FUSE server and the report says so.
+			SingleThreaded: true,
+		},
+		EntryTimeout: &timeout,
+		AttrTimeout:  &timeout,
+	}
+	if logFile, err := os.Create(filepath.Join(workDir, "fuse.log")); err == nil {
+		defer logFile.Close()
+		mountOpts.MountOptions.Logger = log.New(logFile, "", log.LstdFlags|log.Lmicroseconds)
+	}
+	server, err := fs.Mount(mountPoint, root, mountOpts)
+	if err != nil {
+		return nil, fmt.Errorf("mount %s: %w", mountPoint, err)
+	}
+	if err := server.WaitMount(); err != nil {
+		return nil, fmt.Errorf("wait mount: %w", err)
+	}
+	unmounting := &atomic.Bool{}
+	go func() {
+		server.Wait()
+		if unmounting.Load() {
+			return
+		}
+		fmt.Fprintln(os.Stderr, "fuse server exited while the session was running")
+		os.Exit(3)
+	}()
+	return &mountedView{server: server, setupUs: time.Since(start).Microseconds(), unmounting: unmounting}, nil
 }
 
 // debugEnabled reports whether the child should write phase logs.

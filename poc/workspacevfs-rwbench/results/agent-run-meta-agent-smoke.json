@@ -1,0 +1,12 @@
+{
+  "cacheBytes": 536870912,
+  "command": "./bin/rwbench agent-run --repo-root /workspace/agent-bench/poc --data /workspace/agent-bench/data --results /workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/results --run-id agent-smoke --repos agent-sandbox --variants A,B,C,H --reps 1 --policy /workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/agent-bench/policy-example.json",
+  "concurrency": 2,
+  "memoryBytes": 268435456,
+  "policy": "/workspace/agent-sandbox-gu48wxr8/poc/workspacevfs-rwbench/agent-bench/policy-example.json",
+  "reps": 1,
+  "runID": "agent-smoke",
+  "seed": 20261217,
+  "startedAt": "2026-12-18T02:07:29.343696275Z",
+  "version": "rwbench-1"
+}
