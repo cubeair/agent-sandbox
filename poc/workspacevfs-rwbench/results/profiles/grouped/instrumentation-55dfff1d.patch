@@ -1,0 +1,43 @@
+diff --git a/poc/workspacevfs/access/policy.go b/poc/workspacevfs/access/policy.go
+index ee909d1f..58c9afea 100644
+--- a/poc/workspacevfs/access/policy.go
++++ b/poc/workspacevfs/access/policy.go
+@@ -300,6 +300,8 @@ func Start(ctx context.Context, cfg Config, core Core) (*Session, error) {
+ 		return nil, errors.New("access: core is required")
+ 	}
+ 	applyDefaults(&cfg)
++	trace := newStartTrace(cfg.SessionID, string(cfg.Mode))
++	defer trace.write()
+ 	session := &Session{
+ 		cfg:     cfg,
+ 		core:    core,
+@@ -337,6 +339,7 @@ func Start(ctx context.Context, cfg Config, core Core) (*Session, error) {
+ 		}
+ 	}
+ 	session.rec = recorder
++	trace.mark("recorder")
+ 	if cfg.SnapshotID == "" {
+ 		session.rec.cfg.SnapshotID = coreSnapshotID(core)
+ 	}
+@@ -355,12 +358,21 @@ func Start(ctx context.Context, cfg Config, core Core) (*Session, error) {
+ 	// the state directory, not the workspace, because every instance of a
+ 	// workspace shares the workspace ID.
+ 	session.originID = keyOf("origin:" + layout.workspaceDir())
++	trace.mark("layout+origin")
+ 	session.loadModel()
++	trace.mark("loadModel")
++	trace.set("modelSessions", session.modelSessions)
+ 	if session.coldstartWanted() {
+ 		session.buildColdstart(ctx)
+ 	}
++	trace.mark("coldstart")
++	trace.set("coldPlanFiles", len(session.coldPlan))
+ 	session.plan = session.buildPlan(ctx)
++	trace.mark("buildPlan")
++	trace.set("planFiles", session.plan.Files)
+ 	session.applyRetention(ctx)
++	trace.mark("applyRetention")
++	trace.set("retentionFiles", len(session.retentionPaths))
+ 	return session, nil
+ }
+ 
