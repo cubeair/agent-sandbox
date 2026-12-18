@@ -258,3 +258,28 @@ func (c *Cache) Prefetch(ctx context.Context, d format.Digest) error {
 	_, _, err := c.Get(ctx, d)
 	return err
 }
+
+// GetBatch fetches several objects in one call, stopping before the next
+// object would take the returned bytes past budget. It always fetches at least
+// one object, so a budget smaller than one object still makes progress.
+//
+// A caller uses this for a directory bundle: the requested digests are tree
+// objects, so no file content or chunk is pulled. The returned map holds the
+// objects that were fetched; an object left out because of the budget must be
+// requested again in the next bundle.
+func (c *Cache) GetBatch(ctx context.Context, digests []format.Digest, budget int64) (map[format.Digest][]byte, error) {
+	out := make(map[format.Digest][]byte, len(digests))
+	var total int64
+	for index, digest := range digests {
+		if index > 0 && budget > 0 && total >= budget {
+			break
+		}
+		data, _, err := c.Get(ctx, digest)
+		if err != nil {
+			return out, err
+		}
+		out[digest] = data
+		total += int64(len(data))
+	}
+	return out, nil
+}

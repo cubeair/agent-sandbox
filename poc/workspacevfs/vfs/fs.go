@@ -70,6 +70,14 @@ type Options struct {
 	// a directory, it does not change what an operation returns.
 	TreePrefetch int
 
+	// BundleTree loads directory metadata in bundles instead of one tree
+	// object at a time. It changes how metadata is fetched, never what a read
+	// returns. Off by default.
+	BundleTree bool
+
+	// BundleBytes caps one directory bundle. Zero means DefaultBundleBytes.
+	BundleBytes int64
+
 	// Now supplies timestamps. Tests set it to make snapshots deterministic.
 	Now func() time.Time
 }
@@ -111,6 +119,10 @@ type FS struct {
 	prefetchCancel  context.CancelFunc
 	prefetchWG      sync.WaitGroup
 	prefetchPending atomic.Int64
+
+	bundleBatches atomic.Int64
+	bundleObjects atomic.Int64
+	bundleBytes   atomic.Int64
 }
 
 // DirLoads reports how many tree objects this volume has decoded so far.
@@ -155,13 +167,25 @@ func Open(ctx context.Context, opts Options) (*FS, error) {
 		now:      opts.Now,
 		retained: make(map[format.Digest]struct{}),
 	}
-	// The root is the only directory Open decodes. Every other directory is
-	// fetched the first time something looks inside it, so opening a snapshot
-	// with thousands of directories costs one tree object, not thousands.
-	root := &node{kind: KindDir, treeDigest: snapshot.Root, mode: 0o755, mtime: opts.Now()}
-	fs.root = root
-	if err := fs.loadDir(ctx, root); err != nil {
-		return nil, err
+	var root *node
+	if opts.BundleTree {
+		root, err = fs.loadTreeBundled(ctx, snapshot.Root, opts.BundleBytes)
+		if err != nil {
+			return nil, err
+		}
+		fs.root = root
+		// The bundled loader decodes every directory up front; report the same
+		// count the lazy path would accumulate as it visits them.
+		fs.dirLoads.Store(fs.bundleObjects.Load())
+	} else {
+		// The root is the only directory Open decodes. Every other directory is
+		// fetched the first time something looks inside it, so opening a snapshot
+		// with thousands of directories costs one tree object, not thousands.
+		root = &node{kind: KindDir, treeDigest: snapshot.Root, mode: 0o755, mtime: opts.Now()}
+		fs.root = root
+		if err := fs.loadDir(ctx, root); err != nil {
+			return nil, err
+		}
 	}
 	if !opts.ReadOnly {
 		spool := opts.SpoolDir

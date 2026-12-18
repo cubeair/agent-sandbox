@@ -82,6 +82,10 @@ that times out or fails falls back to on-demand reads without failing the
 session. The decision, its reason, and its inputs are printed to stderr and
 recorded in `sessions.csv`.
 
+`--bundle` loads directory tree objects in batches of at most 512 KiB and 256
+objects when a VFS opens. It fetches metadata only, and turning it off keeps the
+original recursive loader. `session --bundle` does the same for one trace.
+
 Unit benchmarks and profiles:
 
 ```console

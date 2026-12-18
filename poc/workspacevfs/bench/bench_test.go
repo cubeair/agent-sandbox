@@ -163,6 +163,47 @@ func TestIndexSourceSkipsNonFiles(t *testing.T) {
 	}
 }
 
+func TestBundleOptionIsOffByDefault(t *testing.T) {
+	info, local, build := buildTestSnapshot(t, smallSpec())
+	trace := traceInfo(oneTrace(t, info, "t1-s1.jsonl"), "T1", 1)
+	run := func(bundle bool) SessionResult {
+		work := t.TempDir()
+		result, err := RunSession(context.Background(), RunOptions{
+			Snapshots:   local,
+			Source:      local,
+			Writes:      local,
+			SnapshotID:  build.ID,
+			Trace:       trace,
+			Variant:     VariantOnDemand,
+			Rep:         1,
+			WorkDir:     work,
+			CacheDir:    filepath.Join(work, "cache"),
+			CacheBytes:  8 << 20,
+			MemoryBytes: 8 << 20,
+			SessionID:   "bundle",
+			BundleTree:  bundle,
+		})
+		if err != nil {
+			t.Fatalf("RunSession(bundle=%t): %v", bundle, err)
+		}
+		return result
+	}
+	plain := run(false)
+	bundled := run(true)
+	if plain.Bundle != (vfs.BundleStats{}) {
+		t.Fatalf("the default run used the bundle loader: %+v", plain.Bundle)
+	}
+	if bundled.Bundle.Objects == 0 || bundled.Bundle.Batches == 0 {
+		t.Fatalf("the bundled run reported no traffic: %+v", bundled.Bundle)
+	}
+	if plain.Metrics.Reads != bundled.Metrics.Reads || plain.ReadErrors != 0 || bundled.ReadErrors != 0 {
+		t.Fatalf("reads differ: plain %+v, bundled %+v", plain.Metrics, bundled.Metrics)
+	}
+	if plain.Metrics.BytesRequested != bundled.Metrics.BytesRequested {
+		t.Fatalf("bytes differ: %d vs %d", plain.Metrics.BytesRequested, bundled.Metrics.BytesRequested)
+	}
+}
+
 func TestSummarize(t *testing.T) {
 	results := []SessionResult{
 		{Variant: VariantOnDemand, TraceKind: "T1", Session: 1, Metrics: metricsWith(100, 1000).Metrics, DiskPeakBytes: 10},

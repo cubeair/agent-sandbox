@@ -41,6 +41,8 @@ func runSession(ctx context.Context, args []string) error {
 	memoryBytes := fs.Int64("memory-bytes", 128<<20, "in-process cache size")
 	sessionID := fs.String("session", "", "session ID recorded in the journal (default: generated)")
 	workspace := fs.String("workspace", "", "workspace ID for learned state (default: the store directory name)")
+	bundle := fs.Bool("bundle", false, "load directory metadata in bundles")
+	bundleBytes := fs.Int64("bundle-bytes", 0, "cap one bundle in bytes (default 512 KiB)")
 	asJSON := fs.Bool("json", false, "print the metrics as JSON")
 	policy := &policyFlags{}
 	policy.register(fs)
@@ -91,12 +93,14 @@ func runSession(ctx context.Context, args []string) error {
 	}
 	slot := &observerSlot{}
 	volume, err := vfs.Open(ctx, vfs.Options{
-		Snapshots: local,
-		Objects:   cache,
-		Writes:    local,
-		ID:        id,
-		SpoolDir:  *spool,
-		Observer:  slot,
+		Snapshots:   local,
+		Objects:     cache,
+		Writes:      local,
+		ID:          id,
+		SpoolDir:    *spool,
+		Observer:    slot,
+		BundleTree:  *bundle,
+		BundleBytes: *bundleBytes,
 	})
 	if err != nil {
 		return err
@@ -141,6 +145,9 @@ func runSession(ctx context.Context, args []string) error {
 	fmt.Printf("cache: l1_hits=%d l2_hits=%d misses=%d evictions=%d corrupt=%d\n",
 		stats.L1Hits, stats.L2Hits, stats.Misses, stats.Evictions, stats.CorruptRecovered)
 	fmt.Printf("ops_replayed=%d reads=%d\n", len(ops), reads)
+	if bundleStats := volume.BundleStats(); bundleStats.Objects > 0 {
+		fmt.Printf("bundle: batches=%d objects=%d bytes=%d\n", bundleStats.Batches, bundleStats.Objects, bundleStats.Bytes)
+	}
 	if journal := session.JournalPath(); journal != "" {
 		fmt.Printf("journal=%s\n", journal)
 	}

@@ -106,6 +106,13 @@ type RunOptions struct {
 	// AutoWarmTimeout overrides AutoWarmTimeout. Tests use it to force the
 	// timeout path without waiting eight seconds.
 	AutoWarmTimeout time.Duration
+
+	// BundleTree loads directory metadata in bundles when the VFS opens. It is
+	// ignored by the full-restore variant.
+	BundleTree bool
+
+	// BundleBytes caps one directory bundle. Zero means the VFS default.
+	BundleBytes int64
 }
 
 // AutoResult records what the auto variant decided and how the warm ended.
@@ -162,6 +169,9 @@ type SessionResult struct {
 
 	// Auto is set only for VariantAuto.
 	Auto *AutoResult `json:"auto,omitempty"`
+
+	// Bundle is what the metadata loader requested when BundleTree was on.
+	Bundle vfs.BundleStats `json:"bundle"`
 }
 
 // RunSession executes one trace against one variant.
@@ -358,11 +368,14 @@ func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult
 		SpoolDir:     spool,
 		Observer:     slot,
 		TreePrefetch: opts.TreePrefetch,
+		BundleTree:   opts.BundleTree,
+		BundleBytes:  opts.BundleBytes,
 	})
 	if err != nil {
 		return result, err
 	}
 	defer volume.Close()
+	result.Bundle = volume.BundleStats()
 
 	var readErrors atomic.Int64
 	var peak atomic.Int64
