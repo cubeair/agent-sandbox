@@ -163,7 +163,10 @@ func parseVariants(value string) ([]bench.Variant, error) {
 func variantPolicy(base access.Config, variant bench.Variant) access.Config {
 	cfg := base
 	switch variant {
-	case bench.VariantOnDemand, bench.VariantPrewarm:
+	case bench.VariantOnDemand, bench.VariantAuto, bench.VariantPrewarm:
+		// auto and the prewarm experiment compare against the plain on-demand
+		// path. Leaving the adaptive policy on would make them pay a model the
+		// other arms do not run.
 		cfg.Mode = access.ModeOff
 		cfg.Prefetch = access.PrefetchOff
 		cfg.Coldstart = access.ColdstartOff
@@ -416,8 +419,9 @@ func runOneWorkload(ctx context.Context, workload bench.Workload, sourceRoot, ru
 	if auto {
 		meta.Notes = append(meta.Notes,
 			"auto decides from manifest bytes, file count, directory count, and an EWMA of the session read share; it never sees paths, names, or trace contents.",
-			"An auto A session prefetches under the cache quota with an 8 s deadline. A timeout or failure falls back to on-demand reads and is reported, not retried.",
-			"auto shares the persistent cache between its sessions, so a warm in one session can serve the next one.",
+			"A manifest above 64 MiB, a first session with no history, and a manifest at or below 4 MiB start on demand without loading the model.",
+			"An auto A session restores the snapshot; a prewarm is never used as A. The bounded prewarm is the separate W variant.",
+			"auto shares the persistent cache between its sessions, so an on-demand session can serve the next one from cache.",
 		)
 	}
 	if bundle {
