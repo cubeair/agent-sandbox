@@ -73,6 +73,15 @@ order, and writes `results.json`, `sessions.csv`, `report.md`, and
 `judgement.json` under `<work>/<workload>/reports/`. `--variants=A,B,C,H` adds
 the cold-start variant H. The summary tables are also printed to stdout.
 
+`--auto` adds an opt-in fourth arm that chooses between a bounded warm (A) and
+on demand (B) for every session. It is off by default, so an existing report is
+unchanged. It decides from the manifest byte, file, and directory counts and an
+EWMA of the share each session reads; paths and trace contents never enter the
+decision. A warm is capped by the cache quota and an 8 s deadline, and a warm
+that times out or fails falls back to on-demand reads without failing the
+session. The decision, its reason, and its inputs are printed to stderr and
+recorded in `sessions.csv`.
+
 Unit benchmarks and profiles:
 
 ```console

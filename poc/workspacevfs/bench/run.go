@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -49,6 +50,10 @@ const (
 	// VariantColdstart is the injection point for the cold-start heuristic: the
 	// on-demand path with the heuristic on, and no model to start from.
 	VariantColdstart Variant = "H"
+
+	// VariantAuto chooses between a bounded warm and on demand for every
+	// session. It is only measured when the benchmark is started with --auto.
+	VariantAuto Variant = "auto"
 )
 
 // RunOptions describes one session run.
@@ -92,6 +97,38 @@ type RunOptions struct {
 
 	// SessionID identifies the run in the journal.
 	SessionID string
+
+	// Auto carries the decision history across the sessions of one
+	// repetition. A nil chooser starts a fresh one, which is what a single
+	// standalone session means.
+	Auto *AutoChooser
+
+	// AutoWarmTimeout overrides AutoWarmTimeout. Tests use it to force the
+	// timeout path without waiting eight seconds.
+	AutoWarmTimeout time.Duration
+}
+
+// AutoResult records what the auto variant decided and how the warm ended.
+type AutoResult struct {
+	Decision AutoDecision `json:"decision"`
+
+	// SessionRatio is the read share this session actually asked for. The
+	// chooser folds it into the next decision.
+	SessionRatio float64 `json:"sessionRatio"`
+
+	// Warm describes the bounded prefetch that precedes an A session.
+	Warm WarmResult `json:"warm"`
+}
+
+// WarmResult describes one bounded warm attempt.
+type WarmResult struct {
+	Attempted bool   `json:"attempted"`
+	Files     int    `json:"files"`
+	Bytes     int64  `json:"bytes"`
+	Ms        int64  `json:"ms"`
+	Complete  bool   `json:"complete"`
+	Budget    bool   `json:"budgetHit"`
+	Fallback  string `json:"fallback,omitempty"`
 }
 
 // SessionResult is one measured session.
@@ -122,6 +159,9 @@ type SessionResult struct {
 	IsolationOK     bool   `json:"isolationOK"`
 	IsolationNote   string `json:"isolationNote"`
 	Invalid         bool   `json:"invalid,omitempty"`
+
+	// Auto is set only for VariantAuto.
+	Auto *AutoResult `json:"auto,omitempty"`
 }
 
 // RunSession executes one trace against one variant.
@@ -144,7 +184,9 @@ func RunSession(ctx context.Context, opts RunOptions) (SessionResult, error) {
 	case VariantFull:
 		return runFull(ctx, opts, ops, result)
 	case VariantOnDemand, VariantAdaptive, VariantColdstart:
-		return runVFS(ctx, opts, ops, result)
+		return runVFS(ctx, opts, ops, result, nil)
+	case VariantAuto:
+		return runAuto(ctx, opts, ops, result)
 	default:
 		return result, fmt.Errorf("bench: unknown variant %q", opts.Variant)
 	}
@@ -258,8 +300,11 @@ func (s *observerSlot) set(observer vfs.Observer) {
 	s.mu.Unlock()
 }
 
-// runVFS serves the trace through the virtual file system.
-func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult) (SessionResult, error) {
+// runVFS serves the trace through the virtual file system. warm, when set, runs
+// after the volume is open and before the first trace operation; it is how the
+// auto variant spends its warm budget. The returned duration is added to the
+// first-read latency, because that wait is visible to the caller.
+func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult, warm func(context.Context, *vfs.FS) time.Duration) (SessionResult, error) {
 	start := time.Now()
 	cacheStart := directorySize(opts.CacheDir)
 	cache, err := store.OpenCache(store.CacheOptions{
@@ -319,27 +364,6 @@ func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult
 	}
 	defer volume.Close()
 
-	policyCfg := opts.Policy
-	policyCfg.SessionID = opts.SessionID
-	policyCfg.SnapshotID = string(opts.SnapshotID)
-	// The policy needs the state directory: without it access.Start runs in
-	// mode=off and folds nothing, so C and H would silently measure the
-	// on-demand path twice.
-	policyCfg.StateDir = opts.StateDir
-	if opts.WorkspaceID != "" {
-		policyCfg.WorkspaceID = opts.WorkspaceID
-	}
-	if policyCfg.CacheMaxBytes <= 0 {
-		policyCfg.CacheMaxBytes = opts.CacheBytes
-	}
-	started := time.Now()
-	session, err := access.Start(ctx, policyCfg, access.VFSCore{FS: volume})
-	if err != nil {
-		return result, err
-	}
-	result.StartMs = time.Since(started).Milliseconds()
-	slot.set(session)
-
 	var readErrors atomic.Int64
 	var peak atomic.Int64
 	stopSampling := make(chan struct{})
@@ -360,6 +384,35 @@ func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult
 			}
 		}
 	}()
+
+	// Warming runs before the session starts so the sampler already sees the
+	// bytes it pulls. A warm failure is not a session failure: the trace reads
+	// through the same VFS and simply fetches what is still missing.
+	var warmTime time.Duration
+	if warm != nil {
+		warmTime = warm(ctx, volume)
+	}
+
+	policyCfg := opts.Policy
+	policyCfg.SessionID = opts.SessionID
+	policyCfg.SnapshotID = string(opts.SnapshotID)
+	// The policy needs the state directory: without it access.Start runs in
+	// mode=off and folds nothing, so C and H would silently measure the
+	// on-demand path twice.
+	policyCfg.StateDir = opts.StateDir
+	if opts.WorkspaceID != "" {
+		policyCfg.WorkspaceID = opts.WorkspaceID
+	}
+	if policyCfg.CacheMaxBytes <= 0 {
+		policyCfg.CacheMaxBytes = opts.CacheBytes
+	}
+	started := time.Now()
+	session, err := access.Start(ctx, policyCfg, access.VFSCore{FS: volume})
+	if err != nil {
+		return result, err
+	}
+	result.StartMs = time.Since(started).Milliseconds()
+	slot.set(session)
 
 	open := make(map[string]*vfs.Handle)
 	var reads, requested int64
@@ -410,6 +463,10 @@ func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult
 	// BytesFetched is what the store actually served: metadata, read-path
 	// chunks, and prefetch, deduplicated by the cache.
 	metrics.BytesFetched = cache.Stats().FetchedBytes
+	if warmTime > 0 && metrics.FirstReadUs > 0 {
+		// The caller waits for the warm before its read starts.
+		metrics.FirstReadUs += warmTime.Microseconds()
+	}
 	if firstRead > 0 && metrics.FirstReadUs == 0 {
 		metrics.FirstReadUs = firstRead.Microseconds()
 	}
@@ -425,6 +482,123 @@ func runVFS(ctx context.Context, opts RunOptions, ops []Op, result SessionResult
 	result.Metrics.DiskPeakBytes = result.DiskPeakBytes
 	result.Metrics.SessionMs = time.Since(start).Milliseconds()
 	return result, nil
+}
+
+// runAuto picks a path from the manifest statistics and the session history,
+// then runs the trace through the same VFS either way.
+//
+// A warm is a bounded prefetch before the first trace operation. Whether it
+// finishes, hits its byte budget, times out, or fails, the trace reads through
+// the VFS: a warm can only turn a future fetch into a cache hit, so content is
+// byte-identical to the on-demand path and a failed warm never fails the
+// session.
+func runAuto(ctx context.Context, opts RunOptions, ops []Op, result SessionResult) (SessionResult, error) {
+	chooser := opts.Auto
+	if chooser == nil {
+		chooser = NewAutoChooser()
+	}
+	snapshot, err := opts.Snapshots.LoadSnapshot(ctx, opts.SnapshotID)
+	if err != nil {
+		return result, fmt.Errorf("auto: load manifest: %w", err)
+	}
+	decision := chooser.Choose(AutoInput{
+		Stats: ManifestStats{
+			Bytes: snapshot.Stats.Bytes,
+			Files: snapshot.Stats.Files,
+			Dirs:  snapshot.Stats.Dirs,
+		},
+		SnapshotID: string(opts.SnapshotID),
+		CacheID:    opts.CacheDir,
+	})
+	auto := &AutoResult{Decision: decision}
+	result.Auto = auto
+
+	var warm WarmResult
+	run, err := runVFS(ctx, opts, ops, result, func(warmCtx context.Context, volume *vfs.FS) time.Duration {
+		if decision.Mode != AutoWarm {
+			return 0
+		}
+		started := time.Now()
+		timeout := opts.AutoWarmTimeout
+		if timeout <= 0 {
+			timeout = AutoWarmTimeout
+		}
+		warm = warmSnapshot(warmCtx, volume, opts.CacheBytes, timeout)
+		return time.Since(started)
+	})
+	auto.Warm = warm
+	if err != nil {
+		return run, err
+	}
+	if snapshot.Stats.Bytes > 0 {
+		auto.SessionRatio = clampRatio(float64(run.Metrics.BytesRequested) / float64(snapshot.Stats.Bytes))
+	}
+	chooser.Observe(auto.SessionRatio)
+	return run, nil
+}
+
+// warmSnapshot walks the tree and prefetches files until the byte budget or the
+// deadline is reached. Metadata is already in memory, so the walk itself reads
+// no content; only Prefetch touches the store.
+func warmSnapshot(ctx context.Context, volume *vfs.FS, budget int64, timeout time.Duration) WarmResult {
+	started := time.Now()
+	out := WarmResult{Attempted: true}
+	if budget <= 0 {
+		budget = volume.TotalBytes()
+	}
+	warmCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	var walk func(dir string) error
+	walk = func(dir string) error {
+		if err := warmCtx.Err(); err != nil {
+			return err
+		}
+		entries, err := volume.ReadDir(warmCtx, dir)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if err := warmCtx.Err(); err != nil {
+				return err
+			}
+			if entry.Attr.Kind != vfs.KindDir && entry.Attr.Kind != vfs.KindFile {
+				continue
+			}
+			child := path.Join(dir, entry.Name)
+			if entry.Attr.Kind == vfs.KindDir {
+				if err := walk(child); err != nil {
+					return err
+				}
+				continue
+			}
+			if entry.Attr.Size > budget-out.Bytes {
+				out.Budget = true
+				continue
+			}
+			if err := volume.Prefetch(warmCtx, child); err != nil {
+				return err
+			}
+			out.Files++
+			out.Bytes += entry.Attr.Size
+		}
+		return nil
+	}
+	err := walk("")
+	out.Ms = time.Since(started).Milliseconds()
+	if err == nil {
+		out.Complete = true
+		return out
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		out.Fallback = "timeout"
+	case errors.Is(err, context.Canceled):
+		out.Fallback = "canceled"
+	default:
+		out.Fallback = err.Error()
+	}
+	return out
 }
 
 // directorySize sums the sizes of the regular files below dir. A missing
@@ -452,4 +626,20 @@ func directorySize(dir string) int64 {
 		return total
 	}
 	return total
+}
+func VariantName(variant Variant) string {
+	switch variant {
+	case VariantFull:
+		return "A full restore"
+	case VariantOnDemand:
+		return "B on-demand"
+	case VariantAdaptive:
+		return "C adaptive"
+	case VariantColdstart:
+		return "H cold start"
+	case VariantAuto:
+		return "auto A/B"
+	default:
+		return string(variant)
+	}
 }

@@ -51,6 +51,10 @@ type Row struct {
 	PrefetchBytes  Stat    `json:"prefetchBytes"`
 	PrefetchWasted Stat    `json:"prefetchWasted"`
 	ReadErrors     float64 `json:"readErrors"`
+
+	// AutoModes lists the paths the auto variant picked across repetitions.
+	AutoModes     string `json:"autoModes,omitempty"`
+	AutoFallbacks int    `json:"autoFallbacks,omitempty"`
 }
 
 // Meta records how a run was produced. It is written next to the numbers so a
@@ -129,6 +133,8 @@ func Summarize(results []SessionResult) []Row {
 		hits := make([]float64, 0, len(sessions))
 		prefetch := make([]float64, 0, len(sessions))
 		wasted := make([]float64, 0, len(sessions))
+		autoModes := make(map[string]struct{})
+		autoFallbacks := 0
 		for _, session := range sessions {
 			firstRead = append(firstRead, float64(session.Metrics.FirstReadUs))
 			sessionMs = append(sessionMs, float64(session.Metrics.SessionMs))
@@ -141,6 +147,26 @@ func Summarize(results []SessionResult) []Row {
 			prefetch = append(prefetch, float64(session.Metrics.PrefetchBytes))
 			wasted = append(wasted, float64(session.Metrics.PrefetchWasted))
 			row.ReadErrors += float64(session.ReadErrors)
+			if session.Auto != nil {
+				decision := session.Auto.Decision
+				mode := string(decision.Mode)
+				if decision.Target != decision.Mode {
+					mode += "->" + string(decision.Target)
+				}
+				autoModes[mode] = struct{}{}
+				if session.Auto.Warm.Fallback != "" {
+					autoFallbacks++
+				}
+			}
+		}
+		if len(autoModes) > 0 {
+			modes := make([]string, 0, len(autoModes))
+			for mode := range autoModes {
+				modes = append(modes, mode)
+			}
+			slices.Sort(modes)
+			row.AutoModes = strings.Join(modes, ",")
+			row.AutoFallbacks = autoFallbacks
 		}
 		row.FirstReadUs = statOf(firstRead)
 		row.SessionMs = statOf(sessionMs)
@@ -228,22 +254,44 @@ func writeSessionsCSV(path string, meta Meta, results []SessionResult) error {
 		return err
 	}
 	defer file.Close()
-	if _, err := fmt.Fprintln(file, "pocCommit,pocTree,variant,workload,trace,session,rep,firstReadUs,startMs,sessionMs,hotBytes,dirLoads,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors"); err != nil {
+	if _, err := fmt.Fprintln(file, "pocCommit,pocTree,variant,workload,trace,session,rep,firstReadUs,startMs,sessionMs,hotBytes,dirLoads,bytesRequested,bytesFetched,diskPeakBytes,hitRatio,prefetchBytes,prefetchWasted,prefetchFailed,modelSessions,restoreMs,readErrors,autoMode,autoReason,autoTarget,autoRatio,autoKnown,warmAttempted,warmFiles,warmBytes,warmMs,warmComplete,warmFallback"); err != nil {
 		return err
 	}
 	for _, result := range results {
-		if _, err := fmt.Fprintf(file, "%s,%s,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.4f,%d,%d,%d,%d,%d,%d\n",
+		var mode, reason, target, fallback string
+		var ratio float64
+		var known bool
+		var warm WarmResult
+		if result.Auto != nil {
+			mode = string(result.Auto.Decision.Mode)
+			reason = result.Auto.Decision.Reason
+			target = string(result.Auto.Decision.Target)
+			ratio = result.Auto.Decision.Ratio
+			known = result.Auto.Decision.RatioKnown
+			warm = result.Auto.Warm
+			fallback = warm.Fallback
+		}
+		if _, err := fmt.Fprintf(file, "%s,%s,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.4f,%d,%d,%d,%d,%d,%d,%s,%s,%s,%.4f,%t,%t,%d,%d,%d,%t,%s\n",
 			meta.PocCommit, meta.PocTree,
-			result.Variant, result.Workload, result.TraceKind, result.Session, result.Rep,
 			result.Metrics.FirstReadUs, result.StartMs, result.Metrics.SessionMs, result.Metrics.HotBytes,
 			result.DirLoads, result.Metrics.BytesRequested,
 			result.Metrics.BytesFetched, result.DiskPeakBytes, result.Metrics.HitRatio,
 			result.Metrics.PrefetchBytes, result.Metrics.PrefetchWasted, result.Metrics.PrefetchFailed,
-			result.Metrics.ModelSessions, result.RestoreMs, result.ReadErrors); err != nil {
+			result.Metrics.ModelSessions, result.RestoreMs, result.ReadErrors,
+			mode, csvText(reason), target, ratio, known,
+			warm.Attempted, warm.Files, warm.Bytes, warm.Ms, warm.Complete, csvText(fallback)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// csvText keeps a free-form field on one CSV cell without pulling in a writer
+// that would quote every other column differently.
+func csvText(value string) string {
+	value = strings.ReplaceAll(value, ",", ";")
+	value = strings.ReplaceAll(value, "\n", " ")
+	return strings.ReplaceAll(value, "\r", " ")
 }
 
 // RenderMarkdown renders the summary tables.
@@ -265,14 +313,21 @@ func RenderMarkdown(meta Meta, rows []Row) string {
 		}
 		builder.WriteString("\n")
 	}
-	builder.WriteString("| variant | trace | session | reps | first read µs (median [min, max]) | start ms | session ms | hot bytes | dir loads | bytes fetched | disk peak | hit ratio | prefetch bytes | prefetch wasted |\n")
-	builder.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	builder.WriteString("| variant | trace | session | reps | first read µs (median [min, max]) | start ms | session ms | hot bytes | dir loads | bytes fetched | disk peak | hit ratio | prefetch bytes | prefetch wasted | auto |\n")
+	builder.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	for _, row := range rows {
-		fmt.Fprintf(&builder, "| %s | %s | %d | %d | %s | %s | %s | %s | %s | %s | %s | %.3f | %s | %s |\n",
+		auto := "-"
+		if row.AutoModes != "" {
+			auto = row.AutoModes
+			if row.AutoFallbacks > 0 {
+				auto = fmt.Sprintf("%s (%d fallback)", auto, row.AutoFallbacks)
+			}
+		}
+		fmt.Fprintf(&builder, "| %s | %s | %d | %d | %s | %s | %s | %s | %s | %s | %s | %.3f | %s | %s | %s |\n",
 			row.Variant, row.Trace, row.Session, row.Reps,
 			formatStat(row.FirstReadUs), formatStat(row.StartMs), formatStat(row.SessionMs), formatStat(row.HotBytes),
 			formatStat(row.DirLoads), formatStat(row.BytesFetched),
-			formatStat(row.DiskPeakBytes), row.HitRatio.Median, formatStat(row.PrefetchBytes), formatStat(row.PrefetchWasted))
+			formatStat(row.DiskPeakBytes), row.HitRatio.Median, formatStat(row.PrefetchBytes), formatStat(row.PrefetchWasted), auto)
 	}
 	builder.WriteString("\n")
 	builder.WriteString("Medians are over the repetitions; the bracket holds [min, max]. ")
