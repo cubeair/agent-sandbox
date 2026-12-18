@@ -1,0 +1,8 @@
+=== remount-size
+600
+=== remount-content
+len=600
+prefix=00010203040506070809
+zero_tail=True
+=== remount-o-trunc
+0

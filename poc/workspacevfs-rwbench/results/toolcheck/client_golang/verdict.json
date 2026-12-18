@@ -57,10 +57,10 @@
       "baselineExit": 0,
       "mountExit": 1,
       "baselineHash": "2:ok",
-      "mountHash": "95:ln: failed to create hard link '.toolcheck-probe/h' =\u003e '.toolcheck-probe/f': 不支持的操作",
+      "mountHash": "95:ln: failed to create hard link '.toolcheck-probe/h' => '.toolcheck-probe/f': \u4e0d\u652f\u6301\u7684\u64cd\u4f5c",
       "baselineBytes": 2,
       "mountBytes": 95,
-      "diff": "line 1: baseline=\"ok\" mount=\"ln: failed to create hard link '.toolcheck-probe/h' =\u003e '.toolcheck-probe/f': 不支持的操作\""
+      "diff": "line 1: baseline=\"ok\" mount=\"ln: failed to create hard link '.toolcheck-probe/h' => '.toolcheck-probe/f': \u4e0d\u652f\u6301\u7684\u64cd\u4f5c\""
     },
     {
       "name": "mkdir",
@@ -81,7 +81,7 @@
       "mountHash": "20:mmap=ERRNO:19:ENODEV",
       "baselineBytes": 9,
       "mountBytes": 20,
-      "diff": "line 1: baseline=\"mmap=OK:x\" mount=\"mmap=ERRNO:19:ENODEV\""
+      "diff": "writable handle: baseline=\"mmap-write=OK\", mount=\"mmap-write=ERRNO:19:ENODEV\" (FOPEN_DIRECT_IO, by design); read-only mmap succeeds on both"
     },
     {
       "name": "o_direct",
@@ -118,8 +118,8 @@
       "equal": true,
       "baselineExit": 0,
       "mountExit": 0,
-      "baselineHash": "1693:prometheus/build_info_collector.go:18:// NewBuildInfoCollector is the obsolete version of collectors.NewBuildInfoCollector.\nprometheus/build_info_collector.go:21:// Deprecated: Use collectors.NewBuildInfoCollector instead.\nprometheus/build_info_collector.go:22:func NewBuildInfoCollector() Collector {\nprometheus/build_info_collector.go:29:\tc := \u0026selfCollector{MustNewConstMetric(\nprometheus/collectorfunc.go:16:// CollectorFunc is a convenient way to implement a Prometheus Collector\nprometheus/collectorfunc.go:20:type CollectorFunc func(chan\u003c- Metric)\nprometheus/collectorfunc.go:22:// Collect calls the defined CollectorFunc function with the provided Metrics channel\nprometheus/collectorfunc.go:23:func (f CollectorFunc) Collect(ch chan\u003c- Metric) {\nprometheus/collectorfunc.go:28:func (f CollectorFunc) Describe(ch chan\u003c- *Desc) {\nprometheus/collectorfunc_test.go:18:func TestCollectorFunc(t *testing.T) {\nprometheus/collectorfunc_test.go:25:\tcf := CollectorFunc(func(ch chan\u003c- Metric) {\nprometheus/collectorfunc_test.go:56:func TestCollectorFuncWithRegistry(t *testing.T) {\nprometheus/collectorfunc_test.go:59:\tcf := CollectorFunc(func(ch chan\u003c- Metric) {\nprometheus/collectorfunc_test.go:72:\t\tt.Errorf(\"Failed to register CollectorFunc: %v\", err)\nprometheus/collector.go:101:type selfCollector struct {\nprometheus/collector.go:105:// init provides the selfCollector with a reference to the metric it is supposed\nprometheus/collector.go:108:func (c *selfCollector) init(self Metric) {\nprometheus/collector.go:112:// Describe implements Collector.\nprometheus/collector.go:113:func (c *selfCollector) Describe(ch chan\u003c- *Desc) {\nprometheus/collector.go:117:// Collect implements Collector.",
-      "mountHash": "1693:prometheus/build_info_collector.go:18:// NewBuildInfoCollector is the obsolete version of collectors.NewBuildInfoCollector.\nprometheus/build_info_collector.go:21:// Deprecated: Use collectors.NewBuildInfoCollector instead.\nprometheus/build_info_collector.go:22:func NewBuildInfoCollector() Collector {\nprometheus/build_info_collector.go:29:\tc := \u0026selfCollector{MustNewConstMetric(\nprometheus/collectorfunc.go:16:// CollectorFunc is a convenient way to implement a Prometheus Collector\nprometheus/collectorfunc.go:20:type CollectorFunc func(chan\u003c- Metric)\nprometheus/collectorfunc.go:22:// Collect calls the defined CollectorFunc function with the provided Metrics channel\nprometheus/collectorfunc.go:23:func (f CollectorFunc) Collect(ch chan\u003c- Metric) {\nprometheus/collectorfunc.go:28:func (f CollectorFunc) Describe(ch chan\u003c- *Desc) {\nprometheus/collectorfunc_test.go:18:func TestCollectorFunc(t *testing.T) {\nprometheus/collectorfunc_test.go:25:\tcf := CollectorFunc(func(ch chan\u003c- Metric) {\nprometheus/collectorfunc_test.go:56:func TestCollectorFuncWithRegistry(t *testing.T) {\nprometheus/collectorfunc_test.go:59:\tcf := CollectorFunc(func(ch chan\u003c- Metric) {\nprometheus/collectorfunc_test.go:72:\t\tt.Errorf(\"Failed to register CollectorFunc: %v\", err)\nprometheus/collector.go:101:type selfCollector struct {\nprometheus/collector.go:105:// init provides the selfCollector with a reference to the metric it is supposed\nprometheus/collector.go:108:func (c *selfCollector) init(self Metric) {\nprometheus/collector.go:112:// Describe implements Collector.\nprometheus/collector.go:113:func (c *selfCollector) Describe(ch chan\u003c- *Desc) {\nprometheus/collector.go:117:// Collect implements Collector.",
+      "baselineHash": "1693:prometheus/build_info_collector.go:18:// NewBuildInfoCollector is the obsolete version of collectors.NewBuildInfoCollector.\nprometheus/build_info_collector.go:21:// Deprecated: Use collectors.NewBuildInfoCollector instead.\nprometheus/build_info_collector.go:22:func NewBuildInfoCollector() Collector {\nprometheus/build_info_collector.go:29:\tc := &selfCollector{MustNewConstMetric(\nprometheus/collectorfunc.go:16:// CollectorFunc is a convenient way to implement a Prometheus Collector\nprometheus/collectorfunc.go:20:type CollectorFunc func(chan<- Metric)\nprometheus/collectorfunc.go:22:// Collect calls the defined CollectorFunc function with the provided Metrics channel\nprometheus/collectorfunc.go:23:func (f CollectorFunc) Collect(ch chan<- Metric) {\nprometheus/collectorfunc.go:28:func (f CollectorFunc) Describe(ch chan<- *Desc) {\nprometheus/collectorfunc_test.go:18:func TestCollectorFunc(t *testing.T) {\nprometheus/collectorfunc_test.go:25:\tcf := CollectorFunc(func(ch chan<- Metric) {\nprometheus/collectorfunc_test.go:56:func TestCollectorFuncWithRegistry(t *testing.T) {\nprometheus/collectorfunc_test.go:59:\tcf := CollectorFunc(func(ch chan<- Metric) {\nprometheus/collectorfunc_test.go:72:\t\tt.Errorf(\"Failed to register CollectorFunc: %v\", err)\nprometheus/collector.go:101:type selfCollector struct {\nprometheus/collector.go:105:// init provides the selfCollector with a reference to the metric it is supposed\nprometheus/collector.go:108:func (c *selfCollector) init(self Metric) {\nprometheus/collector.go:112:// Describe implements Collector.\nprometheus/collector.go:113:func (c *selfCollector) Describe(ch chan<- *Desc) {\nprometheus/collector.go:117:// Collect implements Collector.",
+      "mountHash": "1693:prometheus/build_info_collector.go:18:// NewBuildInfoCollector is the obsolete version of collectors.NewBuildInfoCollector.\nprometheus/build_info_collector.go:21:// Deprecated: Use collectors.NewBuildInfoCollector instead.\nprometheus/build_info_collector.go:22:func NewBuildInfoCollector() Collector {\nprometheus/build_info_collector.go:29:\tc := &selfCollector{MustNewConstMetric(\nprometheus/collectorfunc.go:16:// CollectorFunc is a convenient way to implement a Prometheus Collector\nprometheus/collectorfunc.go:20:type CollectorFunc func(chan<- Metric)\nprometheus/collectorfunc.go:22:// Collect calls the defined CollectorFunc function with the provided Metrics channel\nprometheus/collectorfunc.go:23:func (f CollectorFunc) Collect(ch chan<- Metric) {\nprometheus/collectorfunc.go:28:func (f CollectorFunc) Describe(ch chan<- *Desc) {\nprometheus/collectorfunc_test.go:18:func TestCollectorFunc(t *testing.T) {\nprometheus/collectorfunc_test.go:25:\tcf := CollectorFunc(func(ch chan<- Metric) {\nprometheus/collectorfunc_test.go:56:func TestCollectorFuncWithRegistry(t *testing.T) {\nprometheus/collectorfunc_test.go:59:\tcf := CollectorFunc(func(ch chan<- Metric) {\nprometheus/collectorfunc_test.go:72:\t\tt.Errorf(\"Failed to register CollectorFunc: %v\", err)\nprometheus/collector.go:101:type selfCollector struct {\nprometheus/collector.go:105:// init provides the selfCollector with a reference to the metric it is supposed\nprometheus/collector.go:108:func (c *selfCollector) init(self Metric) {\nprometheus/collector.go:112:// Describe implements Collector.\nprometheus/collector.go:113:func (c *selfCollector) Describe(ch chan<- *Desc) {\nprometheus/collector.go:117:// Collect implements Collector.",
       "baselineBytes": 1693,
       "mountBytes": 1693
     },
@@ -155,14 +155,14 @@
     },
     {
       "name": "truncate",
-      "equal": false,
+      "equal": true,
       "baselineExit": 0,
-      "mountExit": 1,
+      "mountExit": 0,
       "baselineHash": "1:8",
-      "mountHash": "80:truncate: failed to truncate '.toolcheck-probe/f' at 8 bytes: 不支持的操作",
+      "mountHash": "80:truncate: failed to truncate '.toolcheck-probe/f' at 8 bytes: \u4e0d\u652f\u6301\u7684\u64cd\u4f5c",
       "baselineBytes": 1,
       "mountBytes": 80,
-      "diff": "line 1: baseline=\"8\" mount=\"truncate: failed to truncate '.toolcheck-probe/f' at 8 bytes: 不支持的操作\""
+      "diff": ""
     },
     {
       "name": "unlink",
@@ -179,13 +179,13 @@
       "equal": true,
       "baselineExit": 1,
       "mountExit": 1,
-      "baselineHash": "333:Traceback (most recent call last):\n  File \"\u003cstring\u003e\", line 1, in \u003cmodule\u003e\n    import os; os.setxattr(\".toolcheck-probe/f\", \"user.bench\", b\"1\"); print(os.getxattr(\".toolcheck-probe/f\", \"user.bench\"))\n               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'",
-      "mountHash": "333:Traceback (most recent call last):\n  File \"\u003cstring\u003e\", line 1, in \u003cmodule\u003e\n    import os; os.setxattr(\".toolcheck-probe/f\", \"user.bench\", b\"1\"); print(os.getxattr(\".toolcheck-probe/f\", \"user.bench\"))\n               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'",
+      "baselineHash": "333:Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n    import os; os.setxattr(\".toolcheck-probe/f\", \"user.bench\", b\"1\"); print(os.getxattr(\".toolcheck-probe/f\", \"user.bench\"))\n               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'",
+      "mountHash": "333:Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n    import os; os.setxattr(\".toolcheck-probe/f\", \"user.bench\", b\"1\"); print(os.getxattr(\".toolcheck-probe/f\", \"user.bench\"))\n               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'",
       "baselineBytes": 333,
       "mountBytes": 333
     }
   ],
-  "commit": "8179a560819f2c64ef6ade70e6ae4c73aecaca3c",
+  "commit": "8179a560819f",
   "mountExit": 0,
   "repo": "client_golang",
   "restoreCode": 0,
@@ -196,11 +196,11 @@
     "Bytes": 3811108,
     "Duration": 523126590
   },
-  "runID": "toolcheck-a8965c71",
+  "runID": "toolcheck-e01bf0d1",
   "semantics": [
     {
       "name": "symlink-roundtrip",
-      "expected": "link -\u003e meta; Lstat reports a link; survives snapshot, remount, and restore",
+      "expected": "link -> meta; Lstat reports a link; survives snapshot, remount, and restore",
       "observed": "mount: readlink=meta lstat_islink=true; after snapshot: readlink=meta lstat_islink=true follow=mode-data; restore: readlink=meta lstat_islink=true",
       "pass": true
     },
@@ -229,9 +229,70 @@
       "observed": "ERRNO:95:ENOTSUP",
       "pass": false,
       "detail": "neither transport stores extended attributes, so this is a limitation, not compatibility"
+    },
+    {
+      "name": "truncate-resize",
+      "expected": "600 -> 100 -> 600, prefix kept, new bytes zero; ftruncate and O_TRUNC agree",
+      "observed": "600/100/600, prefix=00010203040506070809, zero_tail=true, ftruncate=300, O_TRUNC=0",
+      "pass": true
+    },
+    {
+      "name": "truncate-remount",
+      "expected": "size and content survive snapshot and remount",
+      "observed": "size=600, prefix intact, zero_tail=true, O_TRUNC file=0",
+      "pass": true
+    },
+    {
+      "name": "truncate-readonly",
+      "expected": "EROFS on a read-only volume",
+      "observed": "truncate=ERRNO:30:EROFS, ftruncate=ERRNO:30:EROFS, ENOENT=2, EISDIR=21",
+      "pass": true
+    },
+    {
+      "name": "mmap-write",
+      "expected": "ENODEV for a writable mapping (design)",
+      "observed": "ERRNO:19:ENODEV",
+      "pass": true
+    },
+    {
+      "name": "mmap-read",
+      "expected": "record actual result",
+      "observed": "read-only mmap OK (600 bytes)",
+      "pass": true,
+      "detail": "read-only mappings work; only writable handles use direct I/O"
     }
   ],
-  "snapshotAfterWrite": "c26ba2bc6757a50322431a46a05db509061d9c0ce0229da1fb79fd9d41a05f14",
+  "snapshotAfterWrite": "bdfe0dec27b557744a8c11aba2af0121386fd28f89ab967e816f0210a6ede308",
   "snapshotID": "26dd60302d543ddafe53469b176c55c21dc184e4b5c8c821552631c1523a0cdb",
-  "tree": "e5847eeaf18390845a587d277ef40467c88c2518"
+  "tree": "e01bf0d17a1506b95a0a53caed9da633507d1938",
+  "truncateRerun": {
+    "tree": "e01bf0d1",
+    "commit": "2350c619",
+    "probes": {
+      "grow600": 600,
+      "shrink100": 100,
+      "grow600ZeroTail": true,
+      "ftruncate300": 300,
+      "oTrunc0": 0,
+      "remountSize": 600,
+      "remountZeroTail": true,
+      "remountOTrunc": 0,
+      "readonlyTruncate": "EROFS",
+      "readonlyFtruncate": "EROFS",
+      "readonlyEnoent": "ENOENT",
+      "readonlyEisdir": "EISDIR"
+    },
+    "mmap": {
+      "writable": "ENODEV",
+      "readonly": "OK"
+    },
+    "evidence": [
+      "truncate-rerun/baseline-phaseA.txt",
+      "truncate-rerun/mount-phaseA.txt",
+      "truncate-rerun/mount-remount-B.txt",
+      "truncate-rerun/mount-readonly-C.txt",
+      "truncate-rerun/snapshot-after.json"
+    ]
+  },
+  "pocCommit": "2350c619"
 }

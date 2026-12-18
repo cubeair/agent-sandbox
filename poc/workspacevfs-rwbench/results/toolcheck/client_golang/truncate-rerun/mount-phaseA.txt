@@ -1,0 +1,18 @@
+=== truncate-grow
+size=600
+=== truncate-shrink
+size=100
+prefix=00010203040506070809
+=== truncate-grow-zero
+size=600
+zero_tail=True
+=== ftruncate
+size=300
+=== o-trunc
+size=0
+=== mmap-write
+mmap=ERRNO:19:ENODEV
+=== mmap-read
+mmap=OK:len300
+=== final
+size=600

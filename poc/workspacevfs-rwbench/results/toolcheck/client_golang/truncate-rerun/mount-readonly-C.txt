@@ -1,0 +1,10 @@
+=== ro-truncate
+truncate=ERRNO:30:EROFS
+=== ro-ftruncate
+ftruncate=ERRNO:30:EROFS
+=== ro-enoent
+enoent=ERRNO:2:ENOENT
+=== ro-eisdir
+eisdir=ERRNO:21:EISDIR
+=== ro-mmap-read
+mmap=OK:len600

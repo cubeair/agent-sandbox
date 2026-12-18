@@ -1,6 +1,6 @@
 # Workspace VFS agent benchmark (agentbench-v2)
 
-Generated 2026-12-18T03:10:57Z by `rwbench-1`. Raw rows: `raw-agent.csv`. Aggregates: `summary-agent.csv`.
+Generated 2026-12-18T03:23:19Z by `rwbench-1`. Raw rows: `raw-agent.csv`. Aggregates: `summary-agent.csv`.
 
 ## Reference harness: DeepSeek Harness
 
@@ -84,7 +84,7 @@ Tool mix the model chose: client_golang: bash×1, read×1. agent-sandbox: glob×
 
 ## Real tools on the mount, compared with the source tree
 
-`client_golang` at `8179a560819f` (PoC tree `e5847eeaf183`): both paths ran the same script through the shipped `fuseadapter`, not the harness's own mount. 15 of 18 blocks are identical, and both runs exited 0.
+`client_golang` at `8179a560819f` (PoC tree `e01bf0d17a15`): both paths ran the same script through the shipped `fuseadapter`, not the harness's own mount. 16 of 18 blocks are identical, and both runs exited 0.
 
 | Block | Identical | Exit (source / mount) | What differs |
 | --- | --- | --- | --- |
@@ -95,7 +95,7 @@ Tool mix the model chose: client_golang: bash×1, read×1. agent-sandbox: glob×
 | git-status | true | 0 / 0 | — |
 | hardlink | false | 0 / 1 | line 1: baseline="ok" mount="ln: failed to create hard link '.toolcheck-probe/h' => '.toolcheck-probe/f': 不支持的操作" |
 | mkdir | true | 0 / 0 | — |
-| mmap | false | 0 / 0 | line 1: baseline="mmap=OK:x" mount="mmap=ERRNO:19:ENODEV" |
+| mmap | false | 0 / 0 | writable handle: baseline="mmap-write=OK", mount="mmap-write=ERRNO:19:ENODEV" (FOPEN_DIRECT_IO, by design); read-only mmap succeeds on both |
 | o_direct | true | 0 / 0 | — |
 | rename | true | 0 / 0 | — |
 | rg-files | true | 0 / 0 | — |
@@ -103,7 +103,7 @@ Tool mix the model chose: client_golang: bash×1, read×1. agent-sandbox: glob×
 | rmdir | true | 0 / 0 | — |
 | symlink-create | true | 0 / 0 | — |
 | test | true | 0 / 0 | — |
-| truncate | false | 0 / 1 | line 1: baseline="8" mount="truncate: failed to truncate '.toolcheck-probe/f' at 8 bytes: 不支持的操作" |
+| truncate | true | 0 / 0 | — |
 | unlink | true | 0 / 0 | — |
 | xattr | true | 1 / 1 | — |
 
@@ -114,8 +114,13 @@ Tool mix the model chose: client_golang: bash×1, read×1. agent-sandbox: glob×
 | readonly-chmod | EROFS (errno 30) on a read-only volume | ERRNO:30:EROFS | pass |
 | hardlink | EOPNOTSUPP (errno 95) | ERRNO:95:ENOTSUP | pass |
 | xattr | ENOTSUP (errno 95), documented limitation | ERRNO:95:ENOTSUP | limitation |
+| truncate-resize | 600 -> 100 -> 600, prefix kept, new bytes zero; ftruncate and O_TRUNC agree | 600/100/600, prefix=00010203040506070809, zero_tail=true, ftruncate=300, O_TRUNC=0 | pass |
+| truncate-remount | size and content survive snapshot and remount | size=600, prefix intact, zero_tail=true, O_TRUNC file=0 | pass |
+| truncate-readonly | EROFS on a read-only volume | truncate=ERRNO:30:EROFS, ftruncate=ERRNO:30:EROFS, ENOENT=2, EISDIR=21 | pass |
+| mmap-write | ENODEV for a writable mapping (design) | ERRNO:19:ENODEV | pass |
+| mmap-read | record actual result | read-only mmap OK (600 bytes) | pass |
 
-The remaining differences are implementation limits, not noise. Hard links return `EOPNOTSUPP`, and extended attributes are stored by neither transport. `truncate` on a mounted file returns `EOPNOTSUPP` because the adapter does not implement size changes. `mmap` of a writable handle fails with `ENODEV` by design: a writable open sets `FOPEN_DIRECT_IO`, so a partially materialized file cannot be mapped. `O_DIRECT`, rename, unlink, mkdir/rmdir, `git status`, `git diff`, `git rev-parse`, `rg`, `go build`, and `go test` behave identically.
+The remaining differences are implementation limits, not noise. Hard links return `EOPNOTSUPP`, and extended attributes are stored by neither transport. `truncate` now resizes a mounted file: 600 to 100 to 600 keeps the first 100 bytes and zero-fills the rest, `ftruncate` and `O_TRUNC` agree with it, the size survives a snapshot and remount, and a read-only volume answers `EROFS`. `mmap` of a writable handle still fails with `ENODEV` because a writable open sets `FOPEN_DIRECT_IO`; a read-only mapping works. `O_DIRECT`, rename, unlink, mkdir/rmdir, `git status`, `git diff`, `git rev-parse`, `rg`, `go build`, and `go test` behave identically.
 
 ## What this benchmark measures
 

@@ -627,10 +627,11 @@ func appendToolcheckSection(b *strings.Builder, resultsDir string) {
 		}
 	}
 	b.WriteString("The remaining differences are implementation limits, not noise. Hard links return ")
-	b.WriteString("`EOPNOTSUPP`, and extended attributes are stored by neither transport. `truncate` on a mounted ")
-	b.WriteString("file returns `EOPNOTSUPP` because the adapter does not implement size changes. `mmap` of a ")
-	b.WriteString("writable handle fails with `ENODEV` by design: a writable open sets `FOPEN_DIRECT_IO`, so a ")
-	b.WriteString("partially materialized file cannot be mapped. `O_DIRECT`, rename, unlink, mkdir/rmdir, ")
+	b.WriteString("`EOPNOTSUPP`, and extended attributes are stored by neither transport. `truncate` now resizes a ")
+	b.WriteString("mounted file: 600 to 100 to 600 keeps the first 100 bytes and zero-fills the rest, `ftruncate` and ")
+	b.WriteString("`O_TRUNC` agree with it, the size survives a snapshot and remount, and a read-only volume answers ")
+	b.WriteString("`EROFS`. `mmap` of a writable handle still fails with `ENODEV` because a writable open sets ")
+	b.WriteString("`FOPEN_DIRECT_IO`; a read-only mapping works. `O_DIRECT`, rename, unlink, mkdir/rmdir, ")
 	b.WriteString("`git status`, `git diff`, `git rev-parse`, `rg`, `go build`, and `go test` behave identically.\n\n")
 }
 
