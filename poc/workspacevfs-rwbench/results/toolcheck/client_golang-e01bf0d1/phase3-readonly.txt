@@ -1,0 +1,2 @@
+chmod=ERRNO:30:EROFS
+unlink=ERRNO:30:EROFS

@@ -88,7 +88,7 @@ Tool mix the model chose: client_golang: bash×1, read×1. agent-sandbox: glob×
 
 ## Real tools on the mount, compared with the source tree
 
-`client_golang` at `8179a560819f` (PoC commit `2350c619`, tree `e01bf0d17a15`, run `toolcheck-e01bf0d1`): both paths ran the same script through the shipped `fuseadapter`, not the harness's own mount. 16 of 18 blocks are identical, and both runs exited 0.
+`client_golang` at `8179a560819f` (PoC commit `788b8427`, tree `2fef19c7`, run `toolcheck-2fef19c7`): both paths ran the same script through the shipped `fuseadapter`, not the harness's own mount. 16 of 18 blocks are identical, and both runs exited 0. `baseline.txt`, `mount.txt`, `phase2-verify.txt`, `phase3-readonly.txt`, and `verdict.json` all come from this one run: phase1 mounted the snapshot, ran the tool battery, and wrote a new snapshot; phases 2 and 3 re-mounted that same snapshot. The earlier `e01bf0d1` evidence is kept in `toolcheck/client_golang-e01bf0d1/`.
 
 | Block | Identical | Exit (source / mount) | What differs |
 | --- | --- | --- | --- |
@@ -119,7 +119,7 @@ Tool mix the model chose: client_golang: bash×1, read×1. agent-sandbox: glob×
 | hardlink | EOPNOTSUPP (errno 95) | ERRNO:95:ENOTSUP | pass |
 | xattr | ENOTSUP (errno 95), documented limitation | ERRNO:95:ENOTSUP | limitation |
 
-The remaining differences are implementation limits, not noise. Hard links return `EOPNOTSUPP`, and extended attributes are stored by neither transport. `truncate` now resizes a mounted file: 600 to 100 to 600 keeps the first 100 bytes and zero-fills the rest, `ftruncate` and `O_TRUNC` agree with it, the size survives a snapshot and remount, and a read-only volume answers `EROFS`. `mmap` of a writable handle still fails with `ENODEV` because a writable open sets `FOPEN_DIRECT_IO`; a read-only mapping works. `O_DIRECT`, rename, unlink, mkdir/rmdir, `git status`, `git diff`, `git rev-parse`, `rg`, `go build`, and `go test` behave identically.
+The remaining differences are implementation limits, not noise. Hard links return `EOPNOTSUPP`, and extended attributes are stored by neither transport. `truncate` now resizes a mounted file: 600 to 100 to 600 keeps the first 100 bytes and zero-fills the rest, `ftruncate` and `O_TRUNC` agree with it, the size survives a snapshot and remount, and a read-only volume answers `EROFS`. `mmap` of a writable handle still fails with `ENODEV` because a writable open sets `FOPEN_DIRECT_IO`; a read-only mapping works. The final tree `2fef19c7` reproduces this exactly: the only two unequal blocks are `hardlink` (`EOPNOTSUPP`) and `mmap` (writable mapping, `ENODEV`), and `truncate` passes without a rerun. `O_DIRECT`, rename, unlink, mkdir/rmdir, `git status`, `git diff`, `git rev-parse`, `rg`, `go build`, and `go test` behave identically.
 
 ## What this benchmark measures
 

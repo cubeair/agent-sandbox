@@ -1,0 +1,77 @@
+=== git-status
+?? .toolcheck-probe/
+=== exit 0
+=== git-diff
+=== exit 0
+=== git-rev
+7d6dc62a88492835a4fdf93e09ee507c8b63bbd0
+=== exit 0
+=== rg-symbol
+prometheus/build_info_collector.go:18:// NewBuildInfoCollector is the obsolete version of collectors.NewBuildInfoCollector.
+prometheus/build_info_collector.go:21:// Deprecated: Use collectors.NewBuildInfoCollector instead.
+prometheus/build_info_collector.go:22:func NewBuildInfoCollector() Collector {
+prometheus/build_info_collector.go:29:	c := &selfCollector{MustNewConstMetric(
+prometheus/collectorfunc.go:16:// CollectorFunc is a convenient way to implement a Prometheus Collector
+prometheus/collectorfunc.go:20:type CollectorFunc func(chan<- Metric)
+prometheus/collectorfunc.go:22:// Collect calls the defined CollectorFunc function with the provided Metrics channel
+prometheus/collectorfunc.go:23:func (f CollectorFunc) Collect(ch chan<- Metric) {
+prometheus/collectorfunc.go:28:func (f CollectorFunc) Describe(ch chan<- *Desc) {
+prometheus/collectorfunc_test.go:18:func TestCollectorFunc(t *testing.T) {
+prometheus/collectorfunc_test.go:25:	cf := CollectorFunc(func(ch chan<- Metric) {
+prometheus/collectorfunc_test.go:56:func TestCollectorFuncWithRegistry(t *testing.T) {
+prometheus/collectorfunc_test.go:59:	cf := CollectorFunc(func(ch chan<- Metric) {
+prometheus/collectorfunc_test.go:72:		t.Errorf("Failed to register CollectorFunc: %v", err)
+prometheus/collector.go:101:type selfCollector struct {
+prometheus/collector.go:105:// init provides the selfCollector with a reference to the metric it is supposed
+prometheus/collector.go:108:func (c *selfCollector) init(self Metric) {
+prometheus/collector.go:112:// Describe implements Collector.
+prometheus/collector.go:113:func (c *selfCollector) Describe(ch chan<- *Desc) {
+prometheus/collector.go:117:// Collect implements Collector.
+=== exit 0
+=== rg-files
+126
+=== exit 0
+=== build
+=== exit 0
+=== test
+ok  PKG TIME
+=== exit 0
+=== mkdir
+ok
+=== exit 0
+=== rename
+ok
+=== exit 0
+=== symlink-create
+b
+=== exit 0
+=== hardlink
+ok
+=== exit 0
+=== chmod
+600
+=== exit 0
+=== truncate
+8
+=== exit 0
+=== xattr
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import os; os.setxattr(".toolcheck-probe/f", "user.bench", b"1"); print(os.getxattr(".toolcheck-probe/f", "user.bench"))
+               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OSError: [Errno 95] Operation not supported: '.toolcheck-probe/f'
+=== exit 1
+=== o_direct
+1+0 records in
+1+0 records out
+1 byte copied
+=== exit 0
+=== unlink
+ok
+=== exit 0
+=== rmdir
+ok
+=== exit 0
+=== mmap
+mmap=OK:x
+=== exit 0

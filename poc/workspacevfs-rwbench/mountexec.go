@@ -680,7 +680,7 @@ func cmdToolcheck(args []string) error {
 	}
 	verdictPath := filepath.Join(common.resultsDir, "toolcheck", *repo, "verdict.json")
 	if err := writeJSON(verdictPath, map[string]any{
-		"runID": *runID, "repo": *repo, "commit": ws.Commit, "tree": pocTree, "pocCommit": pocCommit,
+		"runID": *runID, "repo": *repo, "commit": ws.Commit, "tree": pocTree, "pocTree": pocTree, "pocCommit": pocCommit,
 		"snapshotID": snapshot.SnapshotID, "snapshotAfterWrite": afterWrite,
 		"baselineExit": code, "mountExit": phase1Code,
 		"blocks": regression,

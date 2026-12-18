@@ -186,7 +186,8 @@
   ],
   "commit": "8179a560819f2c64ef6ade70e6ae4c73aecaca3c",
   "mountExit": 0,
-  "pocCommit": "2350c619",
+  "pocCommit": "788b8427",
+  "pocTree": "2fef19c78052ef8d8642cd06767a4d0b74099d64",
   "repo": "client_golang",
   "restoreCode": 0,
   "restored": {
@@ -194,9 +195,9 @@
     "Dirs": 228,
     "Symlinks": 1,
     "Bytes": 3811108,
-    "Duration": 779057873
+    "Duration": 744710389
   },
-  "runID": "toolcheck-e01bf0d1",
+  "runID": "toolcheck-2fef19c7",
   "semantics": [
     {
       "name": "symlink-roundtrip",
@@ -231,7 +232,7 @@
       "detail": "neither transport stores extended attributes, so this is a limitation, not compatibility"
     }
   ],
-  "snapshotAfterWrite": "6fb00a96cd984214566ad8f6ea2c7ae2802984414e9217022cc0aa4bc1ed7d61",
-  "snapshotID": "30c4265d68b138d3bf23af8cda6133945c208be82d96177eee2437f84f74f701",
-  "tree": "e01bf0d17a1506b95a0a53caed9da633507d1938"
+  "snapshotAfterWrite": "ae88964b8a4dd74bfc9f00b7e2526745dd5d618d4e5b34cca529ae7c90e78d75",
+  "snapshotID": "8a3f1d59659c07da4615a3a0075cc77c2da429137806dadb82204a9a9107d572",
+  "tree": "2fef19c78052ef8d8642cd06767a4d0b74099d64"
 }

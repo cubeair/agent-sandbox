@@ -1,0 +1,6 @@
+readlink=meta
+lstat_islink=True
+mode=644
+link_follows=mode-data
+hardlink=ERRNO:95:ENOTSUP
+xattr=ERRNO:95:ENOTSUP
