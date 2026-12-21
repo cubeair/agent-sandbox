@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
 )
@@ -185,7 +186,8 @@ func NewHTTPClient(baseURL string, client *http.Client) (*HTTPClient, error) {
 		return nil, fmt.Errorf("invalid remote CAS URL %q", baseURL)
 	}
 	if client == nil {
-		client = http.DefaultClient
+		// Bound one remote request so a stuck CAS cannot hang a snapshot forever.
+		client = &http.Client{Timeout: 60 * time.Second}
 	}
 	return &HTTPClient{base: strings.TrimRight(baseURL, "/"), client: client}, nil
 }

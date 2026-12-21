@@ -16,6 +16,7 @@ package controllers
 
 import (
 	"fmt"
+	"net/url"
 	"path"
 	"strings"
 
@@ -59,6 +60,12 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 	}
 	if vfs.Image == "" {
 		return fmt.Errorf("workspace.vfs.image is required")
+	}
+	if vfs.RemoteCAS != "" {
+		parsed, err := url.Parse(vfs.RemoteCAS)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return fmt.Errorf("workspace.vfs.remoteCas %q must be an http(s) URL with a host", vfs.RemoteCAS)
+		}
 	}
 	mountPath := vfs.MountPath
 	if mountPath == "" {
@@ -145,6 +152,9 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 	}
 	if vfs.SnapshotOnExit {
 		args = append(args, "--snapshot-on-exit")
+	}
+	if vfs.RemoteCAS != "" {
+		args = append(args, "--remote-cas="+vfs.RemoteCAS)
 	}
 	if sandbox.Annotations[WorkspaceVFSDebugAnnotation] == "true" {
 		args = append(args, "--debug")

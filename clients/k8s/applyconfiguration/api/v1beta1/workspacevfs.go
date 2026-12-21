@@ -27,17 +27,29 @@ type WorkspaceVFSApplyConfiguration struct {
 	// value is used as the literal PVC name (for a pre-seeded shared store).
 	StoreClaimName *string `json:"storeClaimName,omitempty"`
 	// snapshot is the immutable VFS snapshot ID mounted when the Sandbox starts.
+	// It is required in single-mount mode and ignored in session mode, where a
+	// driver mounts and snapshots each session workspace on demand.
 	Snapshot *string `json:"snapshot,omitempty"`
 	// image is the container image that provides the ws-vfs-fuse runtime.
 	Image *string `json:"image,omitempty"`
 	// mountPath is where workload containers see the mounted workspace.
-	// Defaults to /workspace.
+	// Defaults to /workspace. In session mode it is the root directory under
+	// which per-session workspaces are mounted.
 	MountPath *string `json:"mountPath,omitempty"`
+	// sessionMode starts the sidecar without a fixed snapshot and lets an
+	// external workspace driver mount and snapshot one workspace per session
+	// over the control socket. Used by multi-session runtimes such as Chamber.
+	SessionMode *bool `json:"sessionMode,omitempty"`
 	// readOnly mounts the snapshot read-only and rejects mutations.
 	ReadOnly *bool `json:"readOnly,omitempty"`
 	// snapshotOnExit saves the overlay as a new snapshot when the runtime
 	// terminates. The resulting snapshot ID is reported in status.workspace.
 	SnapshotOnExit *bool `json:"snapshotOnExit,omitempty"`
+	// remoteCAS is the HTTP URL of a shared content-addressed store. When set,
+	// the sidecar reads objects from it and pushes new objects and snapshot
+	// headers there, so pods with separate local stores can mount snapshots
+	// written by each other. The local store stays the per-pod write cache.
+	RemoteCAS *string `json:"remoteCas,omitempty"`
 }
 
 // WorkspaceVFSApplyConfiguration constructs a declarative configuration of the WorkspaceVFS type for use with
@@ -78,6 +90,14 @@ func (b *WorkspaceVFSApplyConfiguration) WithMountPath(value string) *WorkspaceV
 	return b
 }
 
+// WithSessionMode sets the SessionMode field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the SessionMode field is set to the value of the last call.
+func (b *WorkspaceVFSApplyConfiguration) WithSessionMode(value bool) *WorkspaceVFSApplyConfiguration {
+	b.SessionMode = &value
+	return b
+}
+
 // WithReadOnly sets the ReadOnly field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the ReadOnly field is set to the value of the last call.
@@ -91,5 +111,13 @@ func (b *WorkspaceVFSApplyConfiguration) WithReadOnly(value bool) *WorkspaceVFSA
 // If called multiple times, the SnapshotOnExit field is set to the value of the last call.
 func (b *WorkspaceVFSApplyConfiguration) WithSnapshotOnExit(value bool) *WorkspaceVFSApplyConfiguration {
 	b.SnapshotOnExit = &value
+	return b
+}
+
+// WithRemoteCAS sets the RemoteCAS field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the RemoteCAS field is set to the value of the last call.
+func (b *WorkspaceVFSApplyConfiguration) WithRemoteCAS(value string) *WorkspaceVFSApplyConfiguration {
+	b.RemoteCAS = &value
 	return b
 }

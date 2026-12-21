@@ -4120,6 +4120,9 @@ spec:
                         type: string
                       readOnly:
                         type: boolean
+                      remoteCas:
+                        pattern: ^https?://
+                        type: string
                       sessionMode:
                         type: boolean
                       snapshot:

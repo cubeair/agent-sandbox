@@ -19,9 +19,41 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
 )
+
+const (
+	remoteWriteAttempts = 3
+	remoteRetryDelay    = 100 * time.Millisecond
+)
+
+// retryRemote retries transient remote CAS failures so one dropped request does
+// not fail a snapshot. Errors that cannot heal on retry are returned at once.
+func retryRemote(ctx context.Context, op func() error) error {
+	delay := remoteRetryDelay
+	var err error
+	for attempt := 1; attempt <= remoteWriteAttempts; attempt++ {
+		if err = op(); err == nil {
+			return nil
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+			errors.Is(err, ErrCorruptObject) || errors.Is(err, format.ErrCorrupt) {
+			return err
+		}
+		if attempt == remoteWriteAttempts {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+		delay *= 2
+	}
+	return err
+}
 
 // FallbackSource reads from Primary and only falls back to Secondary when the
 // primary reports ErrNotFound. It lets a pod keep a small local store as its
@@ -73,7 +105,12 @@ func (m *Mirror) Put(ctx context.Context, d format.Digest, data []byte) (bool, e
 	if err != nil {
 		return false, err
 	}
-	remoteCreated, err := m.Remote.Put(ctx, d, data)
+	remoteCreated := false
+	err = retryRemote(ctx, func() error {
+		var rerr error
+		remoteCreated, rerr = m.Remote.Put(ctx, d, data)
+		return rerr
+	})
 	if err != nil {
 		return false, fmt.Errorf("push object %s to remote CAS: %w", d, err)
 	}
@@ -111,7 +148,12 @@ func (m *Mirror) SaveSnapshot(ctx context.Context, snapshot *format.Snapshot, me
 	if err != nil {
 		return "", false, err
 	}
-	remoteID, remoteCreated, err := m.Remote.SaveSnapshot(ctx, snapshot, meta)
+	remoteID, remoteCreated := id, false
+	err = retryRemote(ctx, func() error {
+		var rerr error
+		remoteID, remoteCreated, rerr = m.Remote.SaveSnapshot(ctx, snapshot, meta)
+		return rerr
+	})
 	if err != nil {
 		return "", false, fmt.Errorf("push snapshot %s to remote CAS: %w", id, err)
 	}

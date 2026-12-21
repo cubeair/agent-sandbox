@@ -2625,10 +2625,15 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: readOnly
       type:
         scalar: boolean
+    - name: remoteCas
+      type:
+        scalar: string
+    - name: sessionMode
+      type:
+        scalar: boolean
     - name: snapshot
       type:
         scalar: string
-      default: ""
     - name: snapshotOnExit
       type:
         scalar: boolean

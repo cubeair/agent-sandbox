@@ -174,6 +174,9 @@ func TestApplyWorkspaceVFSLiteralClaimAndRejectsBadConfig(t *testing.T) {
 		{name: "missing snapshot", mutate: func(s *sandboxv1beta1.Sandbox, _ *corev1.PodSpec) { s.Spec.Workspace.VFS.Snapshot = "" }},
 		{name: "missing image", mutate: func(s *sandboxv1beta1.Sandbox, _ *corev1.PodSpec) { s.Spec.Workspace.VFS.Image = "" }},
 		{name: "relative mount path", mutate: func(s *sandboxv1beta1.Sandbox, _ *corev1.PodSpec) { s.Spec.Workspace.VFS.MountPath = "workspaces" }},
+		{name: "remote cas without scheme", mutate: func(s *sandboxv1beta1.Sandbox, _ *corev1.PodSpec) { s.Spec.Workspace.VFS.RemoteCAS = "cas:9100" }},
+		{name: "remote cas unsupported scheme", mutate: func(s *sandboxv1beta1.Sandbox, _ *corev1.PodSpec) { s.Spec.Workspace.VFS.RemoteCAS = "ftp://cas:9100" }},
+		{name: "remote cas missing host", mutate: func(s *sandboxv1beta1.Sandbox, _ *corev1.PodSpec) { s.Spec.Workspace.VFS.RemoteCAS = "http:///cas" }},
 		{name: "reserved container name", mutate: func(_ *sandboxv1beta1.Sandbox, p *corev1.PodSpec) {
 			p.Containers = append(p.Containers, corev1.Container{Name: WorkspaceVFSSidecarName})
 		}},
@@ -204,6 +207,17 @@ func TestApplyWorkspaceVFSLiteralClaimAndRejectsBadConfig(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(roSpec.InitContainers[0].Args, " "), "--read-only") {
 		t.Fatalf("read-only workspace did not pass --read-only: %v", roSpec.InitContainers[0].Args)
+	}
+
+	// A configured remote CAS is passed to the sidecar so pods share snapshots.
+	remoteSandbox := workspaceTestSandbox()
+	remoteSandbox.Spec.Workspace.VFS.RemoteCAS = "http://cas.air.svc:9100"
+	remoteSpec := &corev1.PodSpec{Containers: []corev1.Container{{Name: "chamber"}}}
+	if err := ApplyWorkspaceVFS(remoteSpec, remoteSandbox); err != nil {
+		t.Fatalf("remote CAS ApplyWorkspaceVFS: %v", err)
+	}
+	if !strings.Contains(strings.Join(remoteSpec.InitContainers[0].Args, " "), "--remote-cas=http://cas.air.svc:9100") {
+		t.Fatalf("remote CAS not passed to sidecar: %v", remoteSpec.InitContainers[0].Args)
 	}
 
 	// Nil workspace leaves the PodSpec untouched.

@@ -29,7 +29,7 @@ type WorkspaceStatusApplyConfiguration struct {
 	InitialSnapshot *string `json:"initialSnapshot,omitempty"`
 	// savedSnapshot is the snapshot written when the VFS runtime exited.
 	SavedSnapshot *string `json:"savedSnapshot,omitempty"`
-	// phase is Starting, Running, Snapshotted, or Failed.
+	// phase is Starting, Running, Snapshotted, Completed, or Failed.
 	Phase *apiv1beta1.WorkspacePhase `json:"phase,omitempty"`
 }
 

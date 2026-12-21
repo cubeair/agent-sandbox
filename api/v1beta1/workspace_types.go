@@ -65,6 +65,14 @@ type WorkspaceVFS struct {
 	// terminates. The resulting snapshot ID is reported in status.workspace.
 	// +optional
 	SnapshotOnExit bool `json:"snapshotOnExit,omitempty"`
+
+	// remoteCAS is the HTTP URL of a shared content-addressed store. When set,
+	// the sidecar reads objects from it and pushes new objects and snapshot
+	// headers there, so pods with separate local stores can mount snapshots
+	// written by each other. The local store stays the per-pod write cache.
+	// +kubebuilder:validation:Pattern=`^https?://`
+	// +optional
+	RemoteCAS string `json:"remoteCas,omitempty"`
 }
 
 // WorkspacePhase summarizes the lifecycle of a VFS-backed workspace.
