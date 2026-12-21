@@ -1716,6 +1716,7 @@ func compareVolumeClaimTemplates(template *extensionsv1beta1.SandboxTemplate, ac
 func compareSandboxBlueprint(template *extensionsv1beta1.SandboxTemplate, actualSandboxSpec *sandboxv1beta1.SandboxBlueprint) bool {
 	return comparePodSpecs(template, &actualSandboxSpec.PodTemplate.Spec) &&
 		compareVolumeClaimTemplates(template, actualSandboxSpec.VolumeClaimTemplates) &&
+		equality.Semantic.DeepEqual(template.Spec.Workspace, actualSandboxSpec.Workspace) &&
 		equality.Semantic.DeepEqual(template.Spec.Service, actualSandboxSpec.Service) &&
 		normalizeFailedPodPolicy(template.Spec.FailedPodPolicy) ==
 			normalizeFailedPodPolicy(actualSandboxSpec.FailedPodPolicy)

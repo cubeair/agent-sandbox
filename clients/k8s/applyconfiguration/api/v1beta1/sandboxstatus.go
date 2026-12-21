@@ -46,6 +46,18 @@ type SandboxStatusApplyConfiguration struct {
 	// nodeName is the name of the node where the underlying pod is scheduled.
 	// Like podIPs, it is cleared whenever the pod is absent (e.g. while suspended).
 	NodeName *string `json:"nodeName,omitempty"`
+	// blueprintHash is a stable hash of spec.sandboxBlueprint describing this
+	// Sandbox's effective workload blueprint. For Sandboxes created from a
+	// SandboxTemplate it matches the template's blueprint hash used by the
+	// staleness checks (agents.x-k8s.io/sandbox-template-ref-hash label).
+	BlueprintHash *string `json:"blueprintHash,omitempty"`
+	// effectiveImages lists the images the backing Pod resolved (including
+	// init containers) once the kubelet reports them. It is cleared whenever
+	// the backing Pod is absent, like podIPs and nodeName.
+	EffectiveImages []SandboxContainerImageApplyConfiguration `json:"effectiveImages,omitempty"`
+	// workspace reports the observed VFS workspace state when spec.workspace.vfs
+	// is configured.
+	Workspace *WorkspaceStatusApplyConfiguration `json:"workspace,omitempty"`
 }
 
 // SandboxStatusApplyConfiguration constructs a declarative configuration of the SandboxStatus type for use with
@@ -106,5 +118,34 @@ func (b *SandboxStatusApplyConfiguration) WithPodIPs(values ...string) *SandboxS
 // If called multiple times, the NodeName field is set to the value of the last call.
 func (b *SandboxStatusApplyConfiguration) WithNodeName(value string) *SandboxStatusApplyConfiguration {
 	b.NodeName = &value
+	return b
+}
+
+// WithBlueprintHash sets the BlueprintHash field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the BlueprintHash field is set to the value of the last call.
+func (b *SandboxStatusApplyConfiguration) WithBlueprintHash(value string) *SandboxStatusApplyConfiguration {
+	b.BlueprintHash = &value
+	return b
+}
+
+// WithEffectiveImages adds the given value to the EffectiveImages field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the EffectiveImages field.
+func (b *SandboxStatusApplyConfiguration) WithEffectiveImages(values ...*SandboxContainerImageApplyConfiguration) *SandboxStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithEffectiveImages")
+		}
+		b.EffectiveImages = append(b.EffectiveImages, *values[i])
+	}
+	return b
+}
+
+// WithWorkspace sets the Workspace field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Workspace field is set to the value of the last call.
+func (b *SandboxStatusApplyConfiguration) WithWorkspace(value *WorkspaceStatusApplyConfiguration) *SandboxStatusApplyConfiguration {
+	b.Workspace = value
 	return b
 }

@@ -44,6 +44,9 @@ type SandboxBlueprintApplyConfiguration struct {
 	// replacements from the updated template. OnReplenish leaves stale, unclaimed
 	// Sandboxes in place. Claimed Sandboxes are never replaced.
 	PodTemplate *PodTemplateApplyConfiguration `json:"podTemplate,omitempty"`
+	// workspace configures an externally managed workspace filesystem for the
+	// Sandbox. Nil preserves the default sandbox behavior.
+	Workspace *WorkspaceSpecApplyConfiguration `json:"workspace,omitempty"`
 	// volumeClaimTemplates is a list of claims that the sandbox pod is allowed to reference.
 	// When creating a sandbox, PVCs will be created from these templates.
 	// Every claim in this list must have at least one matching access mode with a provisioner volume.
@@ -96,6 +99,14 @@ func SandboxBlueprint() *SandboxBlueprintApplyConfiguration {
 // If called multiple times, the PodTemplate field is set to the value of the last call.
 func (b *SandboxBlueprintApplyConfiguration) WithPodTemplate(value *PodTemplateApplyConfiguration) *SandboxBlueprintApplyConfiguration {
 	b.PodTemplate = value
+	return b
+}
+
+// WithWorkspace sets the Workspace field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Workspace field is set to the value of the last call.
+func (b *SandboxBlueprintApplyConfiguration) WithWorkspace(value *WorkspaceSpecApplyConfiguration) *SandboxBlueprintApplyConfiguration {
+	b.Workspace = value
 	return b
 }
 

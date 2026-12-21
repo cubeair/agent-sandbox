@@ -679,6 +679,7 @@ func (r *SandboxReconciler) reconcileChildResources(ctx context.Context, sandbox
 		sandbox.Status.NodeName = ""
 		sandbox.Status.EffectiveImages = nil
 	}
+	sandbox.Status.Workspace = ComputeWorkspaceStatus(sandbox, pod, sandbox.Status.Workspace)
 	if hash, hashErr := SandboxBlueprintHash(&sandbox.Spec.SandboxBlueprint); hashErr != nil {
 		log.FromContext(ctx).Error(hashErr, "Failed to compute Sandbox blueprint hash", "sandbox", sandbox.Name)
 	} else {
@@ -2521,6 +2522,9 @@ func (r *SandboxReconciler) reconcilePod(ctx context.Context, sandbox *sandboxv1
 		})
 	}
 	mutatedSpec.Volumes = MergeVolumeClaimVolumes(mutatedSpec.Volumes, pvcVolumes)
+	if err := ApplyWorkspaceVFS(mutatedSpec, sandbox); err != nil {
+		return nil, 0, fmt.Errorf("apply workspace VFS: %w", err)
+	}
 	pod = &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        sandbox.Name,

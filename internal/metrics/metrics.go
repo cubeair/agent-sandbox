@@ -413,6 +413,18 @@ var (
 		nil,
 	)
 
+	// AgentSandboxWorkspaceVFSDesc describes the agent_sandbox_workspace_vfs metric.
+	// It counts Sandboxes with a VFS workspace grouped by namespace and phase.
+	// Labels:
+	// - namespace: the namespace of the Sandboxes.
+	// - phase: Starting, Running, Snapshotted, Completed, or Failed.
+	AgentSandboxWorkspaceVFSDesc = prometheus.NewDesc(
+		"agent_sandbox_workspace_vfs",
+		"Number of Sandboxes using a VFS workspace, labeled by namespace and workspace phase.",
+		[]string{"namespace", "phase"},
+		nil,
+	)
+
 	// AgentSandboxWarmPoolCapacityLimitedDesc describes the
 	// agent_sandbox_warmpool_capacity_limited metric. It exposes the pool's
 	// CapacityLimited condition as a number, so a pool held below spec.replicas

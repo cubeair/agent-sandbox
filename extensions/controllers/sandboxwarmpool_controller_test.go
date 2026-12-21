@@ -2991,7 +2991,7 @@ func TestCompareSandboxBlueprint(t *testing.T) {
 // PersistentVolumeClaimRetentionPolicy is listed but deliberately not compared:
 // a pool member doesn't carry it, and the claim controller applies it at handover.
 func TestSandboxBlueprintFieldsAreCompared(t *testing.T) {
-	expectedFields := []string{"PodTemplate", "VolumeClaimTemplates", "PersistentVolumeClaimRetentionPolicy", "Service", "FailedPodPolicy"}
+	expectedFields := []string{"PodTemplate", "Workspace", "VolumeClaimTemplates", "PersistentVolumeClaimRetentionPolicy", "Service", "FailedPodPolicy"}
 
 	var actualFields []string
 	blueprintType := reflect.TypeFor[sandboxv1beta1.SandboxBlueprint]()

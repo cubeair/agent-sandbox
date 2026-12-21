@@ -81,6 +81,7 @@ type SandboxCollector struct {
 	agentSandboxesDesc      *prometheus.Desc
 	agentCapacityQueuedDesc *prometheus.Desc
 	agentPodIssueDesc       *prometheus.Desc
+	agentWorkspaceVFSDesc   *prometheus.Desc
 }
 
 // NewSandboxCollector initializes a SandboxCollector.
@@ -91,6 +92,7 @@ func NewSandboxCollector(c client.Client, logger logr.Logger) *SandboxCollector 
 		agentSandboxesDesc:      AgentSandboxesDesc,
 		agentCapacityQueuedDesc: AgentSandboxCapacityQueuedDesc,
 		agentPodIssueDesc:       AgentSandboxPodIssueDesc,
+		agentWorkspaceVFSDesc:   AgentSandboxWorkspaceVFSDesc,
 	}
 }
 
@@ -99,6 +101,7 @@ func (c *SandboxCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.agentSandboxesDesc
 	ch <- c.agentCapacityQueuedDesc
 	ch <- c.agentPodIssueDesc
+	ch <- c.agentWorkspaceVFSDesc
 }
 
 // Collect fetches sandboxes, calculates labels, and sends metrics to the channel.
@@ -128,7 +131,19 @@ func (c *SandboxCollector) Collect(ch chan<- prometheus.Metric) {
 		reason    string
 	}
 	podIssues := make(map[podIssueKey]int)
+	type workspaceKey struct {
+		namespace string
+		phase     string
+	}
+	workspaces := make(map[workspaceKey]int)
 	for _, sandbox := range sandboxList.Items {
+		if sandbox.Spec.Workspace != nil && sandbox.Spec.Workspace.VFS != nil {
+			phase := string(sandboxv1beta1.WorkspacePhaseStarting)
+			if sandbox.Status.Workspace != nil && sandbox.Status.Workspace.Phase != "" {
+				phase = string(sandbox.Status.Workspace.Phase)
+			}
+			workspaces[workspaceKey{namespace: sandbox.Namespace, phase: phase}]++
+		}
 		if sandboxWaitingForCapacity(&sandbox) {
 			queued[sandbox.Namespace]++
 		}
@@ -195,6 +210,15 @@ func (c *SandboxCollector) Collect(ch chan<- prometheus.Metric) {
 			float64(count),
 			key.namespace,
 			key.reason,
+		)
+	}
+	for key, count := range workspaces {
+		ch <- prometheus.MustNewConstMetric(
+			AgentSandboxWorkspaceVFSDesc,
+			prometheus.GaugeValue,
+			float64(count),
+			key.namespace,
+			key.phase,
 		)
 	}
 }

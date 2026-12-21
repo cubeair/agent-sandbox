@@ -154,6 +154,13 @@ func TestExtractControllerMetrics(t *testing.T) {
 			Labels: []string{"namespace", "warmpool_name", "sandbox_template", "sandbox_status"},
 		},
 		{
+			// Bare descriptor; Gauge type comes from the MustNewConstMetric
+			// call in sandbox_collector.go.
+			Name:   "agent_sandbox_workspace_vfs",
+			Type:   typeGauge,
+			Labels: []string{"namespace", "phase"},
+		},
+		{
 			// Declared as a bare descriptor, so its Gauge type comes from the
 			// MustNewConstMetric call in sandbox_collector.go.
 			Name:   "agent_sandboxes",

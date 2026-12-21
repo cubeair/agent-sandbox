@@ -2505,6 +2505,22 @@ var schemaYAML = typed.YAMLObject(`types:
       type:
         namedType: io.k8s.sigs.agent-sandbox.api.v1beta1.SandboxStatus
       default: {}
+- name: io.k8s.sigs.agent-sandbox.api.v1beta1.SandboxContainerImage
+  map:
+    fields:
+    - name: image
+      type:
+        scalar: string
+    - name: imageID
+      type:
+        scalar: string
+    - name: init
+      type:
+        scalar: boolean
+    - name: name
+      type:
+        scalar: string
+      default: ""
 - name: io.k8s.sigs.agent-sandbox.api.v1beta1.SandboxSpec
   map:
     fields:
@@ -2536,14 +2552,26 @@ var schemaYAML = typed.YAMLObject(`types:
           elementType:
             namedType: io.k8s.sigs.agent-sandbox.api.v1beta1.PersistentVolumeClaimTemplate
           elementRelationship: atomic
+    - name: workspace
+      type:
+        namedType: io.k8s.sigs.agent-sandbox.api.v1beta1.WorkspaceSpec
 - name: io.k8s.sigs.agent-sandbox.api.v1beta1.SandboxStatus
   map:
     fields:
+    - name: blueprintHash
+      type:
+        scalar: string
     - name: conditions
       type:
         list:
           elementType:
             namedType: Condition.v1.meta.apis.pkg.apimachinery.k8s.io
+          elementRelationship: atomic
+    - name: effectiveImages
+      type:
+        list:
+          elementType:
+            namedType: io.k8s.sigs.agent-sandbox.api.v1beta1.SandboxContainerImage
           elementRelationship: atomic
     - name: nodeName
       type:
@@ -2563,6 +2591,51 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: serviceFQDN
       type:
         scalar: string
+    - name: workspace
+      type:
+        namedType: io.k8s.sigs.agent-sandbox.api.v1beta1.WorkspaceStatus
+- name: io.k8s.sigs.agent-sandbox.api.v1beta1.WorkspaceSpec
+  map:
+    fields:
+    - name: vfs
+      type:
+        namedType: io.k8s.sigs.agent-sandbox.api.v1beta1.WorkspaceVFS
+- name: io.k8s.sigs.agent-sandbox.api.v1beta1.WorkspaceStatus
+  map:
+    fields:
+    - name: initialSnapshot
+      type:
+        scalar: string
+    - name: phase
+      type:
+        scalar: string
+    - name: savedSnapshot
+      type:
+        scalar: string
+- name: io.k8s.sigs.agent-sandbox.api.v1beta1.WorkspaceVFS
+  map:
+    fields:
+    - name: image
+      type:
+        scalar: string
+      default: ""
+    - name: mountPath
+      type:
+        scalar: string
+    - name: readOnly
+      type:
+        scalar: boolean
+    - name: snapshot
+      type:
+        scalar: string
+      default: ""
+    - name: snapshotOnExit
+      type:
+        scalar: boolean
+    - name: storeClaimName
+      type:
+        scalar: string
+      default: ""
 - name: __untyped_atomic_
   scalar: untyped
   list:

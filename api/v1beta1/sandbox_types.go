@@ -417,6 +417,11 @@ type SandboxBlueprint struct {
 	// +required
 	PodTemplate PodTemplate `json:"podTemplate"`
 
+	// workspace configures an externally managed workspace filesystem for the
+	// Sandbox. Nil preserves the default sandbox behavior.
+	// +optional
+	Workspace *WorkspaceSpec `json:"workspace,omitempty"`
+
 	// volumeClaimTemplates is a list of claims that the sandbox pod is allowed to reference.
 	// When creating a sandbox, PVCs will be created from these templates.
 	// Every claim in this list must have at least one matching access mode with a provisioner volume.
@@ -605,6 +610,11 @@ type SandboxStatus struct {
 	// the backing Pod is absent, like podIPs and nodeName.
 	// +optional
 	EffectiveImages []SandboxContainerImage `json:"effectiveImages,omitempty"`
+
+	// workspace reports the observed VFS workspace state when spec.workspace.vfs
+	// is configured.
+	// +optional
+	Workspace *WorkspaceStatus `json:"workspace,omitempty"`
 }
 
 // +genclient
