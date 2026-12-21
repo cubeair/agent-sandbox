@@ -40,10 +40,25 @@ const controllerMetricsDir = "../metrics"
 func TestExtractControllerMetrics(t *testing.T) {
 	want := []family{
 		{
+			Name:   "agent_sandbox_admission_policy_decisions_total",
+			Type:   typeCounter,
+			Labels: []string{"namespace", "policy", "result"},
+		},
+		{
+			Name:   "agent_sandbox_admission_wait_seconds",
+			Type:   typeHistogram,
+			Labels: []string{"namespace", "result"},
+		},
+		{
 			Name: "agent_sandbox_build_info",
 			Type: typeGauge,
 			// Sorted, because they are declared in a map literal.
 			ConstLabels: []string{"build_date", "compiler", "git_commit", "git_version", "go_version", "platform"},
+		},
+		{
+			Name:   "agent_sandbox_capacity_decision_duration_seconds",
+			Type:   typeHistogram,
+			Labels: []string{"namespace", "result"},
 		},
 		{
 			// Bare descriptor; Gauge type comes from the MustNewConstMetric
@@ -78,6 +93,11 @@ func TestExtractControllerMetrics(t *testing.T) {
 			Labels: []string{"namespace", "launch_type", "sandbox_template"},
 		},
 		{
+			Name:   "agent_sandbox_deletion_latency_seconds",
+			Type:   typeHistogram,
+			Labels: []string{"namespace", "launch_type", "sandbox_template"},
+		},
+		{
 			Name:   "agent_sandbox_expired_total",
 			Type:   typeCounter,
 			Labels: []string{"namespace", "sandbox_template", "owned_by", "shutdown_policy"},
@@ -88,6 +108,13 @@ func TestExtractControllerMetrics(t *testing.T) {
 			Labels: []string{"namespace", "sandbox_template", "owned_by", "reason"},
 		},
 		{
+			// Bare descriptor; Gauge type comes from the MustNewConstMetric
+			// call in sandbox_collector.go.
+			Name:   "agent_sandbox_pod_issue",
+			Type:   typeGauge,
+			Labels: []string{"namespace", "reason"},
+		},
+		{
 			Name:   "agent_sandbox_resume_latency_ms",
 			Type:   typeHistogram,
 			Labels: []string{"namespace", "sandbox_template", "owned_by"},
@@ -96,6 +123,11 @@ func TestExtractControllerMetrics(t *testing.T) {
 			Name:   "agent_sandbox_resume_total",
 			Type:   typeCounter,
 			Labels: []string{"namespace", "sandbox_template", "owned_by", "result"},
+		},
+		{
+			Name:   "agent_sandbox_schedule_latency_seconds",
+			Type:   typeHistogram,
+			Labels: []string{"namespace", "launch_type", "sandbox_template"},
 		},
 		{
 			Name:   "agent_sandbox_suspend_latency_ms",

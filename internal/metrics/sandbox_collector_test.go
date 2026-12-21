@@ -497,6 +497,42 @@ func TestSandboxCollector(t *testing.T) {
 	}
 }
 
+// TestSandboxCollectorPodIssue covers agent_sandbox_pod_issue: only Sandboxes
+// with a True PodIssue condition are counted, grouped by namespace and bounded reason.
+func TestSandboxCollectorPodIssue(t *testing.T) {
+	sandbox := func(namespace, name string, conditions ...metav1.Condition) runtime.Object {
+		return &sandboxv1beta1.Sandbox{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+			Status:     sandboxv1beta1.SandboxStatus{Conditions: conditions},
+		}
+	}
+	issue := func(status metav1.ConditionStatus, reason string) metav1.Condition {
+		return metav1.Condition{Type: string(sandboxv1beta1.SandboxConditionPodIssue), Status: status, Reason: reason}
+	}
+
+	fakeClient := newFakeClient(
+		sandbox("tenant-a", "img-1", issue(metav1.ConditionTrue, sandboxv1beta1.SandboxReasonPodIssueImagePullFailed)),
+		sandbox("tenant-a", "img-2", issue(metav1.ConditionTrue, sandboxv1beta1.SandboxReasonPodIssueImagePullFailed)),
+		sandbox("tenant-a", "evicted-1", issue(metav1.ConditionTrue, sandboxv1beta1.SandboxReasonPodIssueEvicted)),
+		sandbox("tenant-b", "crash-1", issue(metav1.ConditionTrue, sandboxv1beta1.SandboxReasonPodIssueCrashLoopBackOff)),
+		// A healthy Sandbox must not emit a PodIssue series.
+		sandbox("healthy", "ok", issue(metav1.ConditionFalse, sandboxv1beta1.SandboxReasonPodIssueEvicted)),
+		sandbox("healthy", "none"),
+	).Build()
+
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(NewSandboxCollector(fakeClient, logr.Discard()))
+
+	expected := `
+# HELP agent_sandbox_pod_issue Number of Sandboxes currently reporting a PodIssue condition, labeled by namespace and bounded reason; series exist only while an issue is present.
+# TYPE agent_sandbox_pod_issue gauge
+agent_sandbox_pod_issue{namespace="tenant-a",reason="Evicted"} 1
+agent_sandbox_pod_issue{namespace="tenant-a",reason="ImagePullFailed"} 2
+agent_sandbox_pod_issue{namespace="tenant-b",reason="CrashLoopBackOff"} 1
+`
+	require.NoError(t, testutil.GatherAndCompare(registry, strings.NewReader(expected), "agent_sandbox_pod_issue"))
+}
+
 // TestSandboxCollectorCapacityQueued covers agent_sandbox_capacity_queued: only
 // Sandboxes the capacity gate refused (InsufficientCapacity) are queued. A
 // Sandbox without limits is also not admitted, but it is a configuration error

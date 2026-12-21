@@ -39,12 +39,14 @@ import (
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	sandboxv1beta1 "sigs.k8s.io/agent-sandbox/api/v1beta1"
@@ -951,20 +953,83 @@ func (r *SandboxWarmPoolReconciler) capacityTarget(
 		return desired, "", "", fmt.Errorf("size the warm pool template: %w", err)
 	}
 	own := make([]types.UID, 0, len(members))
+	ownSet := make(map[types.UID]struct{}, len(members))
 	for i := range members {
 		own = append(own, members[i].UID)
+		ownSet[members[i].UID] = struct{}{}
 	}
 	available, budget, err := r.Capacity.Snapshot(ctx, r.Client, own)
 	if err != nil {
 		return desired, "", "", fmt.Errorf("read the capacity budget for the warm pool: %w", err)
 	}
-	slots := capacity.Slots(available, slot)
+	// New members are created after every Sandbox already waiting, and the
+	// admission ledger keeps that FIFO order. Do not create pool members that
+	// are guaranteed to queue behind older waiters: subtract the waiting
+	// Sandboxes' declared capacity before sizing the pool. The pool's own
+	// members are excluded because their slots are part of this target.
+	waiting, err := r.queuedSandboxCost(ctx, ownSet, budget)
+	if err != nil {
+		return desired, "", "", fmt.Errorf("read queued Sandboxes for the warm pool: %w", err)
+	}
+	effectiveAvailable := available.Subtract(waiting)
+	slots := capacity.Slots(effectiveAvailable, slot)
 	if slots >= int(desired) {
 		return desired, "", "", nil
 	}
+	queueNote := ""
+	if !waiting.IsZero() {
+		queueNote = fmt.Sprintf(" after %s reserved by queued Sandboxes", waiting)
+	}
 	return int32(slots), sandboxv1beta1.SandboxReasonInsufficientCapacity,
-		fmt.Sprintf("%d of %d replicas fit: one sandbox carries %s and %s of the %s budget is unclaimed",
-			slots, desired, slot, available, budget), nil
+		fmt.Sprintf("%d of %d replicas fit: one sandbox carries %s and %s of the %s budget is unclaimed%s",
+			slots, desired, slot, effectiveAvailable, budget, queueNote), nil
+}
+
+// queuedSandboxCost returns the declared capacity of Sandboxes that are waiting
+// for admission and are not pool members. They have no reservation and no
+// backing Pod, so their capacity is not yet included in the ledger or the
+// committed usage, but they stand ahead of any member a pool creates now. A
+// Sandbox whose cost exceeds the whole budget can never be admitted and must not
+// hold the pool target at zero forever.
+func (r *SandboxWarmPoolReconciler) queuedSandboxCost(ctx context.Context, own map[types.UID]struct{}, budget capacity.Resource) (capacity.Resource, error) {
+	sandboxes := &sandboxv1beta1.SandboxList{}
+	if err := r.List(ctx, sandboxes); err != nil {
+		return capacity.Resource{}, fmt.Errorf("list Sandboxes: %w", err)
+	}
+	total := capacity.Resource{}
+	for i := range sandboxes.Items {
+		sb := &sandboxes.Items[i]
+		if sb.DeletionTimestamp != nil && !sb.DeletionTimestamp.IsZero() {
+			continue
+		}
+		if _, isOwn := own[sb.UID]; isOwn {
+			continue
+		}
+		if sb.Spec.OperatingMode == sandboxv1beta1.SandboxOperatingModeSuspended {
+			continue
+		}
+		if r.Capacity.HasReservation(sb.UID) || sandboxHasBackingPod(sb) {
+			continue
+		}
+		cost, err := capacity.PodRequirements(&sb.Spec.PodTemplate.Spec)
+		if err != nil {
+			// A Sandbox that cannot be admitted does not hold capacity back.
+			continue
+		}
+		if !cost.LessOrEqual(budget) {
+			continue
+		}
+		total = total.Add(cost)
+	}
+	return total, nil
+}
+
+// sandboxHasBackingPod reports whether the Sandbox status shows a backing Pod.
+// It mirrors controllers.hasBackingPod so pool sizing uses the same definition
+// of "waiting" as the admission queue.
+func sandboxHasBackingPod(sandbox *sandboxv1beta1.Sandbox) bool {
+	condition := meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodScheduled))
+	return condition != nil && condition.Reason != sandboxv1beta1.SandboxReasonPodAbsent
 }
 
 // isSandboxCapacityQueued reports whether a pool member is waiting for the
@@ -1413,11 +1478,7 @@ func computePodTemplateHash(template *extensionsv1beta1.SandboxTemplate) (string
 
 // computeSandboxBlueprintHash computes a hash of the sandbox template's Spec.SandboxBlueprint.
 func computeSandboxBlueprintHash(template *extensionsv1beta1.SandboxTemplate) (string, error) {
-	specJSON, err := json.Marshal(template.Spec.SandboxBlueprint)
-	if err != nil {
-		return "", fmt.Errorf("failed to marshal sandbox blueprint for hashing: %w", err)
-	}
-	return sandboxcontrollers.NameHash(string(specJSON)), nil
+	return sandboxcontrollers.SandboxBlueprintHash(&template.Spec.SandboxBlueprint)
 }
 
 // fetchTemplateAndHash fetches the sandbox template and computes its hash.
@@ -1759,7 +1820,70 @@ func (r *SandboxWarmPoolReconciler) SetupWithManager(mgr ctrl.Manager, concurren
 			&extensionsv1beta1.SandboxTemplate{},
 			handler.EnqueueRequestsFromMapFunc(r.findWarmPoolsForTemplate),
 		).
+		Watches(
+			&sandboxv1beta1.Sandbox{},
+			handler.EnqueueRequestsFromMapFunc(r.poolsForCapacityRelease),
+			builder.WithPredicates(capacityReleaseSandboxPredicate()),
+		).
+		Watches(
+			&corev1.Pod{},
+			handler.EnqueueRequestsFromMapFunc(r.poolsForCapacityRelease),
+			builder.WithPredicates(capacityReleasePodPredicate()),
+		).
 		Complete(r)
+}
+
+// capacityReleaseSandboxPredicate passes only Sandbox deletions: a Sandbox
+// deleted before its Pod existed releases its reservation without a Pod event.
+func capacityReleaseSandboxPredicate() predicate.Funcs {
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return false },
+		DeleteFunc:  func(event.DeleteEvent) bool { return true },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc:  func(event.UpdateEvent) bool { return false },
+	}
+}
+
+// capacityReleasePodPredicate passes only the deletion of a Pod backing a
+// Sandbox: the reservation is held until that Pod is gone, so its disappearance
+// is when the capacity can carry another pool member.
+func capacityReleasePodPredicate() predicate.Funcs {
+	return predicate.Funcs{
+		CreateFunc: func(event.CreateEvent) bool { return false },
+		DeleteFunc: func(e event.DeleteEvent) bool {
+			pod, ok := e.Object.(*corev1.Pod)
+			if !ok {
+				return false
+			}
+			_, sandboxPod := pod.Labels[sandboxv1beta1.SandboxUIDLabel]
+			return sandboxPod
+		},
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc:  func(event.UpdateEvent) bool { return false },
+	}
+}
+
+// poolsForCapacityRelease enqueues capacity-limited WarmPools in the namespace
+// where capacity may just have been freed. Without this wake-up a pool whose
+// target grew only runs on the rate-limited unschedulable recheck (1m by
+// default), leaving a preload deletion unanswered for up to a minute.
+func (r *SandboxWarmPoolReconciler) poolsForCapacityRelease(ctx context.Context, obj client.Object) []reconcile.Request {
+	warmPools := &extensionsv1beta1.SandboxWarmPoolList{}
+	if err := r.List(ctx, warmPools, client.InNamespace(obj.GetNamespace())); err != nil {
+		log.FromContext(ctx).Error(err, "Failed to list warm pools for capacity release", "namespace", obj.GetNamespace())
+		return nil
+	}
+	requests := make([]reconcile.Request, 0, len(warmPools.Items))
+	for i := range warmPools.Items {
+		wp := &warmPools.Items[i]
+		condition := meta.FindStatusCondition(wp.Status.Conditions, string(extensionsv1beta1.SandboxWarmPoolConditionCapacityLimited))
+		if condition == nil || condition.Status != metav1.ConditionTrue ||
+			condition.Reason != sandboxv1beta1.SandboxReasonInsufficientCapacity {
+			continue
+		}
+		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(wp)})
+	}
+	return requests
 }
 
 // findWarmPoolsForTemplate returns a list of reconcile.Requests for all SandboxWarmPools that reference the template.

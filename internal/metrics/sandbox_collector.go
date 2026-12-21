@@ -80,6 +80,7 @@ type SandboxCollector struct {
 	logger                  logr.Logger
 	agentSandboxesDesc      *prometheus.Desc
 	agentCapacityQueuedDesc *prometheus.Desc
+	agentPodIssueDesc       *prometheus.Desc
 }
 
 // NewSandboxCollector initializes a SandboxCollector.
@@ -89,6 +90,7 @@ func NewSandboxCollector(c client.Client, logger logr.Logger) *SandboxCollector 
 		logger:                  logger,
 		agentSandboxesDesc:      AgentSandboxesDesc,
 		agentCapacityQueuedDesc: AgentSandboxCapacityQueuedDesc,
+		agentPodIssueDesc:       AgentSandboxPodIssueDesc,
 	}
 }
 
@@ -96,6 +98,7 @@ func NewSandboxCollector(c client.Client, logger logr.Logger) *SandboxCollector 
 func (c *SandboxCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.agentSandboxesDesc
 	ch <- c.agentCapacityQueuedDesc
+	ch <- c.agentPodIssueDesc
 }
 
 // Collect fetches sandboxes, calculates labels, and sends metrics to the channel.
@@ -120,9 +123,18 @@ func (c *SandboxCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, sandbox := range sandboxList.Items {
 		queued[sandbox.Namespace] = 0
 	}
+	type podIssueKey struct {
+		namespace string
+		reason    string
+	}
+	podIssues := make(map[podIssueKey]int)
 	for _, sandbox := range sandboxList.Items {
 		if sandboxWaitingForCapacity(&sandbox) {
 			queued[sandbox.Namespace]++
+		}
+		if issue := meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodIssue)); issue != nil &&
+			issue.Status == metav1.ConditionTrue && issue.Reason != "" {
+			podIssues[podIssueKey{namespace: sandbox.Namespace, reason: issue.Reason}]++
 		}
 		readyConditionStr := "false"
 		expiredStr := "false"
@@ -174,6 +186,15 @@ func (c *SandboxCollector) Collect(ch chan<- prometheus.Metric) {
 			prometheus.GaugeValue,
 			float64(count),
 			namespace,
+		)
+	}
+	for key, count := range podIssues {
+		ch <- prometheus.MustNewConstMetric(
+			AgentSandboxPodIssueDesc,
+			prometheus.GaugeValue,
+			float64(count),
+			key.namespace,
+			key.reason,
 		)
 	}
 }

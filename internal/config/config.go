@@ -45,6 +45,7 @@ var tunableFlags = map[string]bool{
 	"sandbox-warm-pool-concurrent-workers":             true,
 	"sandbox-template-concurrent-workers":              true,
 	"sandbox-warm-pool-max-batch-size":                 true,
+	"capacity-admission-policy":                        true,
 	"sandbox-warm-pool-replenish-delay":                true,
 	"sandbox-warm-pool-max-refill-rate":                true,
 	"sandbox-claim-warm-candidate-grace-period":        true,

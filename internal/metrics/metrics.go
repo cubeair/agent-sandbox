@@ -34,6 +34,12 @@ const (
 	LaunchTypeCold    = "cold"    // Pod not from a SandboxWarmPool
 	LaunchTypeUnknown = "unknown" // Used when Sandbox is nil during failure
 
+	// Capacity decision result values for agent_sandbox_capacity_decision_duration_seconds.
+	CapacityResultAdmitted      = "admitted"
+	CapacityResultInsufficient  = "insufficient_capacity"
+	CapacityResultMissingLimits = "missing_limits"
+	CapacityResultError         = "error"
+
 	// SuspendResult values for agent_sandbox_suspend_total.
 	SuspendResultRequested     = "requested"
 	SuspendResultPodTerminated = "pod_terminated"
@@ -150,6 +156,83 @@ var (
 			Name:    "agent_sandbox_creation_latency_ms",
 			Help:    "Latency from Sandbox creation to its first transition to Ready in milliseconds; source timestamps have second-level Kubernetes precision. Sandboxes in the controller's initial inventory are excluded, so startups spanning restarts, upgrades, or leader failover may be omitted. Readiness flaps do not record another sample. For warm-pool sandboxes, observed at pool-member Ready (including unclaimed pool sandboxes), not at claim adoption.",
 			Buckets: []float64{50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000, 60000, 120000, 240000, 300000, 600000},
+		},
+		[]string{"namespace", "launch_type", "sandbox_template"},
+	)
+
+	// CapacityDecisionDuration measures how long one capacity admission decision took.
+	// Labels:
+	// - namespace: the namespace of the Sandbox being admitted
+	// - result: "admitted" | "insufficient_capacity" | "missing_limits" | "error".
+	// The histogram's per-result _count is also the number of admission attempts by outcome;
+	// retries of a queued Sandbox count once per attempt.
+	CapacityDecisionDuration = prometheus.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Name: "agent_sandbox_capacity_decision_duration_seconds",
+			Help: "Duration of one capacity admission decision in seconds, labeled by result " +
+				"(admitted, insufficient_capacity, missing_limits, error). Retries of a queued " +
+				"Sandbox count once per admission attempt.",
+			Buckets: []float64{0.0001, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5},
+		},
+		[]string{"namespace", "result"},
+	)
+
+	// AdmissionPolicyDecisionsTotal counts capacity admission decisions by the
+	// configured non-strict policy and outcome.
+	// Labels: namespace, policy, result ("admitted" | "insufficient_capacity").
+	AdmissionPolicyDecisionsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "agent_sandbox_admission_policy_decisions_total",
+			Help: "Total capacity admission decisions for non-strict admission policies, by policy and result " +
+				"(admitted, insufficient_capacity).",
+		},
+		[]string{"namespace", "policy", "result"},
+	)
+
+	// AdmissionWaitDuration measures how long an admitted Sandbox waited from
+	// its insufficient-capacity observation until admission, for non-strict
+	// admission policies.
+	// Labels: namespace, result.
+	AdmissionWaitDuration = prometheus.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Name:    "agent_sandbox_admission_wait_seconds",
+			Help:    "Time from capacity wait start to admission in seconds, for non-strict admission policies.",
+			Buckets: []float64{0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300},
+		},
+		[]string{"namespace", "result"},
+	)
+
+	// SandboxScheduleLatency measures the time from Sandbox creation to its first transition
+	// to PodScheduled=True, in seconds. The timestamp is the controller's observed transition
+	// time, not the scheduler's internal decision time, so it includes informer/controller lag.
+	// Labels:
+	// - namespace: the namespace of the Sandbox
+	// - launch_type: "warm" | "cold"
+	// - sandbox_template: the SandboxTemplateRef annotation, or "__unknown__" when absent.
+	SandboxScheduleLatency = prometheus.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Name: "agent_sandbox_schedule_latency_seconds",
+			Help: "Latency from Sandbox creation to its first transition to PodScheduled=True in seconds, " +
+				"measured at the controller-observed condition transition time.",
+			Buckets: []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300},
+		},
+		[]string{"namespace", "launch_type", "sandbox_template"},
+	)
+
+	// SandboxDeletionLatency measures the time from a Sandbox's deletionTimestamp
+	// to cleanup finalizer removal (object deletion) in seconds. The end
+	// timestamp is controller-observed cleanup completion; deletionTimestamp has
+	// second-level Kubernetes precision and includes the termination grace wait.
+	// Labels:
+	// - namespace: the namespace of the Sandbox
+	// - launch_type: "warm" | "cold"
+	// - sandbox_template: the SandboxTemplateRef annotation, or "__unknown__" when absent.
+	SandboxDeletionLatency = prometheus.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Name: "agent_sandbox_deletion_latency_seconds",
+			Help: "Latency from a Sandbox deletionTimestamp to cleanup finalizer removal (object deletion) in seconds, " +
+				"measured at the controller-observed completion time; source deletionTimestamp has second-level Kubernetes precision.",
+			Buckets: []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300},
 		},
 		[]string{"namespace", "launch_type", "sandbox_template"},
 	)
@@ -315,6 +398,21 @@ var (
 		nil,
 	)
 
+	// AgentSandboxPodIssueDesc describes the agent_sandbox_pod_issue metric.
+	// It counts Sandboxes whose PodIssue condition is True, grouped by namespace
+	// and the bounded condition reason (Evicted / ImagePullFailed /
+	// CrashLoopBackOff / ContainerStartFailed). Series are emitted only when at
+	// least one Sandbox currently has the issue.
+	// Labels:
+	// - namespace: the namespace of the affected Sandboxes.
+	// - reason: the PodIssue condition reason.
+	AgentSandboxPodIssueDesc = prometheus.NewDesc(
+		"agent_sandbox_pod_issue",
+		"Number of Sandboxes currently reporting a PodIssue condition, labeled by namespace and bounded reason; series exist only while an issue is present.",
+		[]string{"namespace", "reason"},
+		nil,
+	)
+
 	// AgentSandboxWarmPoolCapacityLimitedDesc describes the
 	// agent_sandbox_warmpool_capacity_limited metric. It exposes the pool's
 	// CapacityLimited condition as a number, so a pool held below spec.replicas
@@ -355,6 +453,11 @@ func init() {
 	metrics.Registry.MustRegister(ClaimControllerStartupLatency)
 	metrics.Registry.MustRegister(ClientClaimStartupLatency)
 	metrics.Registry.MustRegister(SandboxCreationLatency)
+	metrics.Registry.MustRegister(CapacityDecisionDuration)
+	metrics.Registry.MustRegister(AdmissionPolicyDecisionsTotal)
+	metrics.Registry.MustRegister(AdmissionWaitDuration)
+	metrics.Registry.MustRegister(SandboxScheduleLatency)
+	metrics.Registry.MustRegister(SandboxDeletionLatency)
 	metrics.Registry.MustRegister(SandboxSuspendTotal)
 	metrics.Registry.MustRegister(SandboxSuspendLatency)
 	metrics.Registry.MustRegister(SandboxResumeTotal)
@@ -389,6 +492,43 @@ func RecordClientClaimStartupLatency(ctx context.Context, startTime time.Time, l
 // RecordSandboxCreationLatency records the measured latency duration for a sandbox creation.
 func RecordSandboxCreationLatency(duration time.Duration, namespace, launchType, templateName string) {
 	recordLatencyDuration(SandboxCreationLatency, duration, namespace, launchType, templateName)
+}
+
+// RecordCapacityDecision records how long one capacity admission decision took.
+func RecordCapacityDecision(duration time.Duration, namespace, result string) {
+	if duration < 0 {
+		return
+	}
+	CapacityDecisionDuration.WithLabelValues(namespace, result).Observe(duration.Seconds())
+}
+
+// RecordAdmissionPolicyDecision counts a non-strict admission policy decision.
+func RecordAdmissionPolicyDecision(namespace, policy, result string) {
+	AdmissionPolicyDecisionsTotal.WithLabelValues(namespace, policy, result).Inc()
+}
+
+// RecordAdmissionWait observes the wait time from queue entry to admission.
+func RecordAdmissionWait(duration time.Duration, namespace, result string) {
+	if duration < 0 {
+		return
+	}
+	AdmissionWaitDuration.WithLabelValues(namespace, result).Observe(duration.Seconds())
+}
+
+// RecordSandboxDeletionLatency records the time from Sandbox deletionTimestamp to cleanup finalizer removal.
+func RecordSandboxDeletionLatency(duration time.Duration, namespace, launchType, templateName string) {
+	if duration < 0 {
+		return
+	}
+	SandboxDeletionLatency.WithLabelValues(namespace, launchType, templateName).Observe(duration.Seconds())
+}
+
+// RecordSandboxScheduleLatency records the time from Sandbox creation to PodScheduled=True.
+func RecordSandboxScheduleLatency(duration time.Duration, namespace, launchType, templateName string) {
+	if duration < 0 {
+		return
+	}
+	SandboxScheduleLatency.WithLabelValues(namespace, launchType, templateName).Observe(duration.Seconds())
 }
 
 func recordLatencyDuration(histogram *prometheus.HistogramVec, duration time.Duration, labelValues ...string) {

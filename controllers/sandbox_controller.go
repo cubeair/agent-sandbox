@@ -16,6 +16,7 @@ package controllers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -45,6 +46,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	sandboxv1beta1 "sigs.k8s.io/agent-sandbox/api/v1beta1"
 	extensionsv1beta1 "sigs.k8s.io/agent-sandbox/extensions/api/v1beta1"
@@ -392,6 +394,12 @@ type SandboxReconciler struct {
 	// sets it.
 	Capacity *CapacityGate
 
+	// WatchTemplates enables reading SandboxTemplates to report
+	// TemplateUpToDate drift for template-derived Sandboxes. It must stay false
+	// when extensions controllers/CRDs are disabled: a SandboxTemplate watch
+	// needs the extensions CRD and RBAC.
+	WatchTemplates bool
+
 	// Termination learns, per template, how long a Pod's containers need between
 	// SIGTERM and exit. The controller uses it instead of the 30s Kubernetes
 	// default when it deletes the backing Pod. Nil keeps the Pod's own grace
@@ -403,11 +411,13 @@ type SandboxReconciler struct {
 	terminations terminationTracker
 
 	// Only Sandbox watch events admit new UIDs, excluding the initial inventory.
-	// Removing a UID after Ready consumes its eligibility, so subsequent readiness
-	// flaps cannot record again. A restart excludes even previously suspended
-	// Sandboxes, at the cost of missing startups that span controller runs.
+	// Removing a UID after Ready/PodScheduled consumes its eligibility, so
+	// subsequent readiness/scheduling flaps and resumes cannot record again. A
+	// restart excludes even previously suspended Sandboxes, at the cost of
+	// missing startups that span controller runs.
 	creationMetricsMu      sync.Mutex
 	pendingCreationMetrics map[types.UID]struct{}
+	pendingScheduleMetrics map[types.UID]struct{}
 }
 
 //+kubebuilder:rbac:groups=agents.x-k8s.io,resources=sandboxes,verbs=get;list;watch;create;update;patch;delete
@@ -469,7 +479,7 @@ func (r *SandboxReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		r.resumeStartTimes.Delete(req.NamespacedName)
 		r.deferralClock.clear(req.NamespacedName)
 		r.recreateBackoff.clear(req.NamespacedName)
-		r.forgetSandboxCreationMetrics(sandbox.UID)
+		r.forgetSandboxMetrics(sandbox.UID)
 		return r.reconcileTerminatingSandbox(ctx, sandbox, req.NamespacedName)
 	}
 
@@ -663,17 +673,143 @@ func (r *SandboxReconciler) reconcileChildResources(ctx context.Context, sandbox
 	if isOwnedBySandbox(pod, sandbox) {
 		sandbox.Status.PodIPs = podIPsFromStatus(pod.Status.PodIPs)
 		sandbox.Status.NodeName = pod.Spec.NodeName
+		sandbox.Status.EffectiveImages = containerImagesFromPod(pod)
 	} else {
 		sandbox.Status.PodIPs = nil
 		sandbox.Status.NodeName = ""
+		sandbox.Status.EffectiveImages = nil
+	}
+	if hash, hashErr := SandboxBlueprintHash(&sandbox.Spec.SandboxBlueprint); hashErr != nil {
+		log.FromContext(ctx).Error(hashErr, "Failed to compute Sandbox blueprint hash", "sandbox", sandbox.Name)
+	} else {
+		sandbox.Status.BlueprintHash = hash
 	}
 
 	// compute and set overall conditions
 	for _, condition := range r.computeConditions(sandbox, conditionErrors, svc, pod, podErr) {
 		meta.SetStatusCondition(&sandbox.Status.Conditions, condition)
 	}
+	if podIssue := computePodIssueCondition(sandbox, pod); podIssue != nil {
+		meta.SetStatusCondition(&sandbox.Status.Conditions, *podIssue)
+	} else {
+		meta.RemoveStatusCondition(&sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodIssue))
+	}
+	if r.WatchTemplates {
+		r.updateTemplateUpToDateCondition(ctx, sandbox)
+	}
 
 	return recreateRequeue, allErrors
+}
+
+// updateTemplateUpToDateCondition reports whether a template-derived Sandbox
+// still matches the current SandboxTemplate blueprint. It is visibility only:
+// running or claimed Sandboxes are never rebuilt from this condition.
+func (r *SandboxReconciler) updateTemplateUpToDateCondition(ctx context.Context, sandbox *sandboxv1beta1.Sandbox) {
+	templateName := sandbox.Annotations[sandboxv1beta1.SandboxTemplateRefAnnotation]
+	if templateName == "" {
+		meta.RemoveStatusCondition(&sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionTemplateUpToDate))
+		return
+	}
+	template := &extensionsv1beta1.SandboxTemplate{}
+	err := r.Get(ctx, types.NamespacedName{Namespace: sandbox.Namespace, Name: templateName}, template)
+	if k8serrors.IsNotFound(err) {
+		meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
+			Type:               string(sandboxv1beta1.SandboxConditionTemplateUpToDate),
+			Status:             metav1.ConditionFalse,
+			Reason:             sandboxv1beta1.SandboxReasonTemplateNotFound,
+			Message:            fmt.Sprintf("SandboxTemplate %q not found", templateName),
+			ObservedGeneration: sandbox.Generation,
+		})
+		return
+	}
+	if err != nil {
+		log.FromContext(ctx).Error(err, "Failed to get SandboxTemplate for drift check", "sandbox", sandbox.Name, "template", templateName)
+		return
+	}
+	templateHash, err := SandboxBlueprintHash(&template.Spec.SandboxBlueprint)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "Failed to compute SandboxTemplate blueprint hash", "sandbox", sandbox.Name, "template", templateName)
+		return
+	}
+	effectiveHash := sandbox.Status.BlueprintHash
+	if effectiveHash == "" {
+		if effectiveHash, err = SandboxBlueprintHash(&sandbox.Spec.SandboxBlueprint); err != nil {
+			log.FromContext(ctx).Error(err, "Failed to compute Sandbox blueprint hash for drift check", "sandbox", sandbox.Name)
+			return
+		}
+	}
+	if templateHash == effectiveHash {
+		meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
+			Type:               string(sandboxv1beta1.SandboxConditionTemplateUpToDate),
+			Status:             metav1.ConditionTrue,
+			Reason:             sandboxv1beta1.SandboxReasonTemplateCurrent,
+			Message:            fmt.Sprintf("matches SandboxTemplate %q", templateName),
+			ObservedGeneration: sandbox.Generation,
+		})
+		return
+	}
+	meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
+		Type:   string(sandboxv1beta1.SandboxConditionTemplateUpToDate),
+		Status: metav1.ConditionFalse,
+		Reason: sandboxv1beta1.SandboxReasonTemplateChanged,
+		Message: fmt.Sprintf("blueprint hash %s differs from SandboxTemplate %q (generation %d, hash %s)",
+			effectiveHash, templateName, template.Generation, templateHash),
+		ObservedGeneration: sandbox.Generation,
+	})
+}
+
+// containerImagesFromPod lists the images the kubelet resolved for the Pod's
+// init and regular containers. Empty until the kubelet reports statuses.
+func containerImagesFromPod(pod *corev1.Pod) []sandboxv1beta1.SandboxContainerImage {
+	var images []sandboxv1beta1.SandboxContainerImage
+	appendStatuses := func(statuses []corev1.ContainerStatus, init bool) {
+		for _, status := range statuses {
+			images = append(images, sandboxv1beta1.SandboxContainerImage{
+				Name:    status.Name,
+				Image:   status.Image,
+				ImageID: status.ImageID,
+				Init:    init,
+			})
+		}
+	}
+	appendStatuses(pod.Status.InitContainerStatuses, true)
+	appendStatuses(pod.Status.ContainerStatuses, false)
+	return images
+}
+
+// sandboxesForTemplate maps a SandboxTemplate event to Sandboxes in the same
+// namespace that reference it.
+func (r *SandboxReconciler) sandboxesForTemplate(ctx context.Context, obj client.Object) []reconcile.Request {
+	template, ok := obj.(*extensionsv1beta1.SandboxTemplate)
+	if !ok {
+		return nil
+	}
+	sandboxes := &sandboxv1beta1.SandboxList{}
+	if err := r.List(ctx, sandboxes, client.InNamespace(template.Namespace)); err != nil {
+		log.FromContext(ctx).Error(err, "Failed to list Sandboxes for template drift check", "template", template.Name)
+		return nil
+	}
+	var requests []reconcile.Request
+	for i := range sandboxes.Items {
+		sb := &sandboxes.Items[i]
+		if sb.Annotations[sandboxv1beta1.SandboxTemplateRefAnnotation] != template.Name {
+			continue
+		}
+		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(sb)})
+	}
+	return requests
+}
+
+// templateSpecChangedPredicate passes template creates/deletes and updates
+// that changed the template spec (generation), skipping metadata-only edits
+// that cannot change the blueprint hash.
+func templateSpecChangedPredicate() predicate.Funcs {
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return true },
+		DeleteFunc:  func(event.DeleteEvent) bool { return true },
+		UpdateFunc:  func(e event.UpdateEvent) bool { return e.ObjectOld.GetGeneration() != e.ObjectNew.GetGeneration() },
+		GenericFunc: func(event.GenericEvent) bool { return true },
+	}
 }
 
 func (r *SandboxReconciler) recordMultiplePodsEvent(sandbox *sandboxv1beta1.Sandbox, err error) {
@@ -947,6 +1083,71 @@ var startingWaitingReasons = map[string]bool{
 	"PodInitializing":   true,
 }
 
+// podImagePullFailureReasons are the kubelet waiting reasons grouped as
+// ImagePullFailed in the PodIssue condition.
+var podImagePullFailureReasons = map[string]bool{
+	"ErrImagePull":      true,
+	"ImagePullBackOff":  true,
+	"InvalidImageName":  true,
+	"ErrImageNeverPull": true,
+}
+
+// computePodIssueCondition classifies concrete backing Pod failures into a
+// bounded reason so consumers do not have to scrape Pod events or parse the
+// generic Ready message. It returns nil when the Pod is absent, not owned, or
+// healthy/starting normally.
+func computePodIssueCondition(sandbox *sandboxv1beta1.Sandbox, pod *corev1.Pod) *metav1.Condition {
+	if pod == nil || !isOwnedBySandbox(pod, sandbox) {
+		return nil
+	}
+	if pod.Status.Reason == "Evicted" {
+		message := "Pod was evicted"
+		if pod.Status.Message != "" {
+			message += ": " + pod.Status.Message
+		}
+		return newPodIssueCondition(sandbox, sandboxv1beta1.SandboxReasonPodIssueEvicted, message)
+	}
+	if issue := podIssueFromContainerStatuses("init container", pod.Status.InitContainerStatuses, sandbox); issue != nil {
+		return issue
+	}
+	return podIssueFromContainerStatuses("container", pod.Status.ContainerStatuses, sandbox)
+}
+
+func podIssueFromContainerStatuses(kind string, statuses []corev1.ContainerStatus, sandbox *sandboxv1beta1.Sandbox) *metav1.Condition {
+	for _, cs := range statuses {
+		waiting := cs.State.Waiting
+		if waiting == nil || waiting.Reason == "" || startingWaitingReasons[waiting.Reason] {
+			continue
+		}
+		switch {
+		case podImagePullFailureReasons[waiting.Reason]:
+			return newPodIssueCondition(sandbox, sandboxv1beta1.SandboxReasonPodIssueImagePullFailed,
+				fmt.Sprintf("%s %q is waiting: %s", kind, cs.Name, waiting.Reason))
+		case waiting.Reason == "CrashLoopBackOff":
+			if last := cs.LastTerminationState.Terminated; last != nil && last.Reason != "" {
+				return newPodIssueCondition(sandbox, sandboxv1beta1.SandboxReasonPodIssueCrashLoopBackOff,
+					fmt.Sprintf("%s %q is in CrashLoopBackOff (last exit: %s)", kind, cs.Name, last.Reason))
+			}
+			return newPodIssueCondition(sandbox, sandboxv1beta1.SandboxReasonPodIssueCrashLoopBackOff,
+				fmt.Sprintf("%s %q is in CrashLoopBackOff", kind, cs.Name))
+		default:
+			return newPodIssueCondition(sandbox, sandboxv1beta1.SandboxReasonPodIssueContainerStartFailed,
+				fmt.Sprintf("%s %q is waiting: %s", kind, cs.Name, waiting.Reason))
+		}
+	}
+	return nil
+}
+
+func newPodIssueCondition(sandbox *sandboxv1beta1.Sandbox, reason, message string) *metav1.Condition {
+	return &metav1.Condition{
+		Type:               string(sandboxv1beta1.SandboxConditionPodIssue),
+		Status:             metav1.ConditionTrue,
+		Reason:             reason,
+		Message:            message,
+		ObservedGeneration: sandbox.Generation,
+	}
+}
+
 // podContainerIssue describes the first container of pod that cannot start, or
 // "" if there is none. Init containers come first because they gate the rest.
 func podContainerIssue(pod *corev1.Pod) string {
@@ -1071,7 +1272,7 @@ func (r *SandboxReconciler) updateStatus(ctx context.Context, oldStatus *sandbox
 	if err := r.Status().Patch(ctx, sandbox, patch); err != nil {
 		if k8serrors.IsNotFound(err) {
 			// Sandbox was deleted mid-reconcile
-			r.forgetSandboxCreationMetrics(sandbox.UID)
+			r.forgetSandboxMetrics(sandbox.UID)
 			return nil
 		}
 		if k8serrors.IsConflict(err) {
@@ -1093,6 +1294,7 @@ func (r *SandboxReconciler) updateStatus(ctx context.Context, oldStatus *sandbox
 	r.recordReadyTransitionEvent(sandbox, oldStatus)
 	r.recordLifecycleMetrics(ctx, oldStatus, sandbox)
 	r.recordSandboxCreationMetrics(ctx, sandbox, oldStatus)
+	r.recordSandboxScheduleMetrics(ctx, sandbox, oldStatus)
 
 	// Surface error
 	return nil
@@ -1117,35 +1319,41 @@ func (r *SandboxReconciler) sandboxCreationMetricsPredicate() predicate.Funcs {
 			// A delete followed by creation under the same name can be delivered
 			// as an update when the informer misses the intermediate deletion.
 			if e.ObjectOld.GetUID() != e.ObjectNew.GetUID() {
-				r.forgetSandboxCreationMetrics(e.ObjectOld.GetUID())
+				r.forgetSandboxMetrics(e.ObjectOld.GetUID())
 				r.trackSandboxCreationMetrics(e.ObjectNew.(*sandboxv1beta1.Sandbox))
 			}
 			return true
 		},
 		DeleteFunc: func(e event.DeleteEvent) bool {
-			r.forgetSandboxCreationMetrics(e.Object.GetUID())
+			r.forgetSandboxMetrics(e.Object.GetUID())
 			return true
 		},
 	}
 }
 
 func (r *SandboxReconciler) trackSandboxCreationMetrics(sandbox *sandboxv1beta1.Sandbox) {
-	if sandbox.UID == "" || !sandbox.DeletionTimestamp.IsZero() ||
-		meta.IsStatusConditionTrue(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionReady)) {
+	if sandbox.UID == "" || !sandbox.DeletionTimestamp.IsZero() {
 		return
 	}
 	r.creationMetricsMu.Lock()
 	defer r.creationMetricsMu.Unlock()
-	if r.pendingCreationMetrics == nil {
-		r.pendingCreationMetrics = make(map[types.UID]struct{})
+	if !meta.IsStatusConditionTrue(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionReady)) {
+		if r.pendingCreationMetrics == nil {
+			r.pendingCreationMetrics = make(map[types.UID]struct{})
+		}
+		r.pendingCreationMetrics[sandbox.UID] = struct{}{}
 	}
-	r.pendingCreationMetrics[sandbox.UID] = struct{}{}
+	if r.pendingScheduleMetrics == nil {
+		r.pendingScheduleMetrics = make(map[types.UID]struct{})
+	}
+	r.pendingScheduleMetrics[sandbox.UID] = struct{}{}
 }
 
-func (r *SandboxReconciler) forgetSandboxCreationMetrics(uid types.UID) {
+func (r *SandboxReconciler) forgetSandboxMetrics(uid types.UID) {
 	r.creationMetricsMu.Lock()
 	defer r.creationMetricsMu.Unlock()
 	delete(r.pendingCreationMetrics, uid)
+	delete(r.pendingScheduleMetrics, uid)
 }
 
 // recordSandboxCreationMetrics consumes eligibility only after Ready status has
@@ -1169,20 +1377,76 @@ func (r *SandboxReconciler) recordSandboxCreationMetrics(ctx context.Context, sa
 		return
 	}
 	logger := log.FromContext(ctx)
+	launchType, templateName := sandboxLatencyLabels(sandbox)
 
-	// Resolve metric labels.
-	launchType := asmetrics.LaunchTypeCold
+	logger.V(1).Info("Sandbox reached Ready state", "sandbox", sandbox.Name, "launchType", launchType)
+	asmetrics.RecordSandboxCreationLatency(latency, sandbox.Namespace, launchType, templateName)
+}
+
+// sandboxLatencyLabels resolves the labels shared by the Sandbox creation and
+// scheduling latency metrics.
+func sandboxLatencyLabels(sandbox *sandboxv1beta1.Sandbox) (launchType, templateName string) {
+	launchType = asmetrics.LaunchTypeCold
 	if sandbox.Labels[sandboxv1beta1.SandboxLaunchTypeLabel] == sandboxv1beta1.SandboxLaunchTypeWarm {
 		launchType = asmetrics.LaunchTypeWarm
 	}
 
-	templateName := "__unknown__"
+	templateName = "__unknown__"
 	if tmpl, ok := sandbox.Annotations[sandboxv1beta1.SandboxTemplateRefAnnotation]; ok && tmpl != "" {
 		templateName = tmpl
 	}
+	return launchType, templateName
+}
 
-	logger.V(1).Info("Sandbox reached Ready state", "sandbox", sandbox.Name, "launchType", launchType)
-	asmetrics.RecordSandboxCreationLatency(latency, sandbox.Namespace, launchType, templateName)
+// recordSandboxDeletionLatency observes how long a Sandbox took from its
+// deletionTimestamp to cleanup finalizer removal. Removing the finalizer is the
+// point the Sandbox object goes away, so the controller-observed completion time
+// is the best end timestamp available.
+func (r *SandboxReconciler) recordSandboxDeletionLatency(ctx context.Context, sandbox *sandboxv1beta1.Sandbox) {
+	if sandbox.DeletionTimestamp.IsZero() {
+		return
+	}
+	latency := time.Since(sandbox.DeletionTimestamp.Time)
+	if latency < 0 {
+		return
+	}
+	launchType, templateName := sandboxLatencyLabels(sandbox)
+	log.FromContext(ctx).V(1).Info("Sandbox cleanup completed", "sandbox", sandbox.Name, "latency", latency)
+	asmetrics.RecordSandboxDeletionLatency(latency, sandbox.Namespace, launchType, templateName)
+}
+
+// recordSandboxScheduleMetrics records how long a Sandbox took from creation to
+// its first persisted PodScheduled=True condition. It consumes a per-UID
+// eligibility once, so retries, steady-state passes, and later resume/rebuild
+// transitions cannot record a second sample or measure the original lifetime.
+func (r *SandboxReconciler) recordSandboxScheduleMetrics(ctx context.Context, sandbox *sandboxv1beta1.Sandbox, oldStatus *sandboxv1beta1.SandboxStatus) {
+	scheduled := meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodScheduled))
+	if scheduled == nil || scheduled.Status != metav1.ConditionTrue {
+		return
+	}
+	r.creationMetricsMu.Lock()
+	_, eligible := r.pendingScheduleMetrics[sandbox.UID]
+	delete(r.pendingScheduleMetrics, sandbox.UID)
+	r.creationMetricsMu.Unlock()
+	if !eligible {
+		return
+	}
+	if oldStatus != nil {
+		if old := meta.FindStatusCondition(oldStatus.Conditions, string(sandboxv1beta1.SandboxConditionPodScheduled)); old != nil && old.Status == metav1.ConditionTrue {
+			return
+		}
+	}
+	if sandbox.CreationTimestamp.IsZero() || scheduled.LastTransitionTime.IsZero() {
+		return
+	}
+	latency := scheduled.LastTransitionTime.Sub(sandbox.CreationTimestamp.Time)
+	if latency < 0 {
+		return
+	}
+	launchType, templateName := sandboxLatencyLabels(sandbox)
+	log.FromContext(ctx).V(1).Info("Sandbox PodScheduled condition reached True",
+		"sandbox", sandbox.Name, "launchType", launchType, "latency", latency)
+	asmetrics.RecordSandboxScheduleLatency(latency, sandbox.Namespace, launchType, templateName)
 }
 
 func (r *SandboxReconciler) recordReadyTransitionEvent(sandbox *sandboxv1beta1.Sandbox, oldStatus *sandboxv1beta1.SandboxStatus) {
@@ -1346,6 +1610,18 @@ func NameHash(objectName string) string {
 	buf[6] = hex[(h>>4)&0xf]
 	buf[7] = hex[h&0xf]
 	return string(buf[:])
+}
+
+// SandboxBlueprintHash computes the stable hash of a SandboxBlueprint using
+// the same JSON + NameHash scheme as SandboxTemplate staleness checks. It lets
+// the Sandbox controller report template drift without depending on the
+// extensions controllers package.
+func SandboxBlueprintHash(blueprint *sandboxv1beta1.SandboxBlueprint) (string, error) {
+	specJSON, err := json.Marshal(blueprint)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal sandbox blueprint for hashing: %w", err)
+	}
+	return NameHash(string(specJSON)), nil
 }
 
 // releaseRetainedPVC removes the sandbox's owner references from pvc, so a
@@ -2704,7 +2980,7 @@ func (r *SandboxReconciler) SetupWithManager(mgr ctrl.Manager, concurrentWorkers
 		return err
 	}
 
-	return ctrl.NewControllerManagedBy(mgr).
+	controllerBuilder := ctrl.NewControllerManagedBy(mgr).
 		For(&sandboxv1beta1.Sandbox{}, builder.WithPredicates(r.sandboxCreationMetricsPredicate())).
 		Owns(&corev1.Pod{}, builder.WithPredicates(labelSelectorPredicate)).
 		Owns(&corev1.Service{}, builder.WithPredicates(labelSelectorPredicate)).
@@ -2716,7 +2992,13 @@ func (r *SandboxReconciler) SetupWithManager(mgr ctrl.Manager, concurrentWorkers
 		// A reservation is held until the Sandbox's Pod is gone, so the Pod
 		// disappearing (not the Sandbox) is what frees the capacity that a queued
 		// Sandbox waits for.
-		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(r.queuedSandboxes), builder.WithPredicates(podGonePredicate())).
+		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(r.queuedSandboxes), builder.WithPredicates(podGonePredicate()))
+	if r.WatchTemplates {
+		controllerBuilder = controllerBuilder.Watches(&extensionsv1beta1.SandboxTemplate{},
+			handler.EnqueueRequestsFromMapFunc(r.sandboxesForTemplate),
+			builder.WithPredicates(templateSpecChangedPredicate()))
+	}
+	return controllerBuilder.
 		WithOptions(controller.Options{MaxConcurrentReconciles: concurrentWorkers}).
 		Complete(r)
 }

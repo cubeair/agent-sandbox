@@ -33,6 +33,7 @@ import (
 
 	sandboxv1beta1 "sigs.k8s.io/agent-sandbox/api/v1beta1"
 	"sigs.k8s.io/agent-sandbox/internal/capacity"
+	asmetrics "sigs.k8s.io/agent-sandbox/internal/metrics"
 )
 
 // capacityRetryDelays is how long a Sandbox that was not admitted waits before
@@ -55,6 +56,15 @@ type CapacityGate struct {
 
 	mu       sync.Mutex
 	attempts map[types.NamespacedName]int
+	// seeded reports whether the ledger has been built from the existing
+	// inventory. A startup gate waits for RebuildCapacity before admitting,
+	// so a restart cannot admit a burst against an empty ledger.
+	seeded bool
+	seedCh chan struct{}
+	// policy selects which waiting Sandboxes may be admitted. Empty means
+	// strict FIFO, matching the historical behavior.
+	policy        capacity.Policy
+	policyOptions capacity.PolicyOptions
 }
 
 // NewCapacityGate returns a gate that admits declared capacity up to
@@ -64,6 +74,70 @@ func NewCapacityGate(overcommitFactor float64) *CapacityGate {
 		ledger:           capacity.NewLedger(),
 		overcommitFactor: overcommitFactor,
 		attempts:         map[types.NamespacedName]int{},
+		seeded:           true,
+		policy:           capacity.PolicyStrictFIFO,
+	}
+}
+
+// SetAdmissionPolicy selects the admission policy used for new decisions.
+// It is intended to be called once during controller startup, before
+// reconcilers run.
+func (g *CapacityGate) SetAdmissionPolicy(policy capacity.Policy, opts capacity.PolicyOptions) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.policy = policy
+	g.policyOptions = opts
+}
+
+func (g *CapacityGate) admissionPolicy() (capacity.Policy, capacity.PolicyOptions) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.policy == "" {
+		return capacity.PolicyStrictFIFO, capacity.PolicyOptions{}
+	}
+	return g.policy, g.policyOptions
+}
+
+// RequireSeed makes admission wait for RebuildCapacity to seed the ledger.
+// The controller calls it once before starting the reconcilers; tests and
+// callers that construct a gate around a known-empty ledger keep the default
+// already-seeded behavior.
+func (g *CapacityGate) RequireSeed() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.seeded = false
+	g.seedCh = make(chan struct{})
+}
+
+// markSeeded releases admission waiters once the ledger has been built.
+func (g *CapacityGate) markSeeded() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.seeded {
+		return
+	}
+	g.seeded = true
+	if g.seedCh != nil {
+		close(g.seedCh)
+		g.seedCh = nil
+	}
+}
+
+// waitForSeed blocks until the initial ledger seed completes or ctx is done.
+func (g *CapacityGate) waitForSeed(ctx context.Context) error {
+	g.mu.Lock()
+	if g.seeded {
+		g.mu.Unlock()
+		return nil
+	}
+	ch := g.seedCh
+	g.mu.Unlock()
+	log.FromContext(ctx).Info("Waiting for the capacity ledger seed before admission")
+	select {
+	case <-ch:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -75,12 +149,21 @@ func (r *SandboxReconciler) admitCapacity(ctx context.Context, sandbox *sandboxv
 	if gate == nil {
 		return true, 0, nil
 	}
+	if err := gate.waitForSeed(ctx); err != nil {
+		return false, 0, err
+	}
 	key := client.ObjectKeyFromObject(sandbox)
+	start := time.Now()
+	result := asmetrics.CapacityResultError
+	defer func() {
+		asmetrics.RecordCapacityDecision(time.Since(start), sandbox.Namespace, result)
+	}()
 
 	cost, err := capacity.PodRequirements(&sandbox.Spec.PodTemplate.Spec)
 	if err != nil {
 		// No declared upper bound means the Sandbox could take the whole Node,
 		// so it cannot be admitted and there is nothing to reserve.
+		result = asmetrics.CapacityResultMissingLimits
 		setCapacityCondition(sandbox, metav1.ConditionFalse, sandboxv1beta1.SandboxReasonMissingLimits, err.Error())
 		return false, gate.retryDelay(key), nil
 	}
@@ -89,27 +172,50 @@ func (r *SandboxReconciler) admitCapacity(ctx context.Context, sandbox *sandboxv
 	if err != nil {
 		return false, 0, err
 	}
-	waiting, err := r.waitingSandboxes(ctx, sandbox)
+	waiting, ownerUsage, err := r.waitingSandboxes(ctx, sandbox)
 	if err != nil {
 		return false, 0, err
 	}
+	policy, policyOptions := gate.admissionPolicy()
+	now := time.Now()
+	waitSince, queued := sandboxWaitSince(sandbox)
+	wasHeld := gate.hasReservation(sandbox.UID)
 
-	decision := gate.ledger.Admit(capacity.Request{
-		UID:       sandbox.UID,
-		Key:       key,
-		Created:   sandbox.CreationTimestamp.Time,
-		Cost:      cost,
-		Waiting:   waiting,
-		Committed: external,
-		Budget:    budget,
-	})
+	decision := gate.ledger.AdmitWithPolicy(capacity.Request{
+		UID:        sandbox.UID,
+		Key:        key,
+		Created:    sandbox.CreationTimestamp.Time,
+		Cost:       cost,
+		Waiting:    waiting,
+		Committed:  external,
+		Budget:     budget,
+		WaitSince:  waitSince,
+		Owner:      sandbox.Namespace,
+		Pool:       isPoolSandbox(sandbox),
+		OwnerUsage: ownerUsage,
+		Now:        now,
+	}, policy, policyOptions)
+	if policy != capacity.PolicyStrictFIFO {
+		asmetrics.RecordAdmissionPolicyDecision(sandbox.Namespace, string(policy), decisionResult(decision.Admitted))
+		// Only an admission that actually went through the InsufficientCapacity
+		// queue records a wait sample. A Sandbox admitted immediately, or resumed
+		// after a previous admission, has no wait start and must not report its
+		// whole lifetime since creation.
+		if decision.Admitted && !wasHeld && queued {
+			if waited := now.Sub(waitSince); waited >= 0 {
+				asmetrics.RecordAdmissionWait(waited, sandbox.Namespace, asmetrics.CapacityResultAdmitted)
+			}
+		}
+	}
 	if decision.Admitted {
+		result = asmetrics.CapacityResultAdmitted
 		gate.forget(key)
 		setCapacityCondition(sandbox, metav1.ConditionTrue, sandboxv1beta1.SandboxReasonSufficientCapacity,
 			fmt.Sprintf("Admitted %s of the %s budget", cost, decision.Budget))
 		return true, 0, nil
 	}
 
+	result = asmetrics.CapacityResultInsufficient
 	setCapacityCondition(sandbox, metav1.ConditionFalse, sandboxv1beta1.SandboxReasonInsufficientCapacity,
 		fmt.Sprintf("Needs %s; %s of the %s budget is admitted; queue position %d",
 			cost, decision.Used, decision.Budget, decision.Rank))
@@ -127,7 +233,12 @@ func (g *CapacityGate) budget(ctx context.Context, reader client.Reader) (capaci
 	if err := reader.List(ctx, pods); err != nil {
 		return capacity.Resource{}, capacity.Resource{}, fmt.Errorf("list Pods for the committed capacity: %w", err)
 	}
-	return capacity.Budget(nodes.Items, g.overcommitFactor), capacity.ExternalUsage(pods.Items), nil
+	// Sandbox Pods whose Sandbox is already gone (or was deleted before a restart
+	// seed) have no ledger reservation; charge them as external usage until the
+	// Pod disappears instead of treating their capacity as free.
+	external := capacity.ExternalUsage(pods.Items)
+	external = external.Add(capacity.UnreservedSandboxPodUsage(pods.Items, g.ledger.Held))
+	return capacity.Budget(nodes.Items, g.overcommitFactor), external, nil
 }
 
 // Snapshot returns the capacity no Sandbox has claimed yet, and the total budget
@@ -135,6 +246,9 @@ func (g *CapacityGate) budget(ctx context.Context, reader client.Reader) (capaci
 // a warm pool asks with its own members, because it sizes itself against the
 // whole budget rather than against what is left after itself.
 func (g *CapacityGate) Snapshot(ctx context.Context, reader client.Reader, except []types.UID) (available, budget capacity.Resource, err error) {
+	if err := g.waitForSeed(ctx); err != nil {
+		return capacity.Resource{}, capacity.Resource{}, err
+	}
 	budget, external, err := g.budget(ctx, reader)
 	if err != nil {
 		return capacity.Resource{}, capacity.Resource{}, err
@@ -146,21 +260,26 @@ func (g *CapacityGate) Snapshot(ctx context.Context, reader client.Reader, excep
 // cover the Sandboxes that hold no reservation and have no backing Pod, so their
 // declared capacity is nowhere else in the accounting, and they queue ahead of
 // any Sandbox created after them.
-func (r *SandboxReconciler) waitingSandboxes(ctx context.Context, sandbox *sandboxv1beta1.Sandbox) ([]capacity.Peer, error) {
+func (r *SandboxReconciler) waitingSandboxes(ctx context.Context, sandbox *sandboxv1beta1.Sandbox) ([]capacity.Peer, map[string]capacity.Resource, error) {
 	sandboxes := &sandboxv1beta1.SandboxList{}
 	if err := r.List(ctx, sandboxes); err != nil {
-		return nil, fmt.Errorf("list Sandboxes for the capacity queue: %w", err)
+		return nil, nil, fmt.Errorf("list Sandboxes for the capacity queue: %w", err)
 	}
 	waiting := make([]capacity.Peer, 0, len(sandboxes.Items))
+	ownerUsage := make(map[string]capacity.Resource)
 	for i := range sandboxes.Items {
 		peer := &sandboxes.Items[i]
-		if peer.UID == sandbox.UID || !peer.DeletionTimestamp.IsZero() {
-			continue
-		}
-		if peer.Spec.OperatingMode == sandboxv1beta1.SandboxOperatingModeSuspended {
+		if peer.UID == sandbox.UID {
 			continue
 		}
 		if r.Capacity.hasReservation(peer.UID) || hasBackingPod(peer) {
+			// Suspended and deleting Sandboxes keep their reservation until the
+			// Pod is gone, so their owner still occupies that capacity for
+			// fair-share accounting.
+			ownerUsage[peer.Namespace] = ownerUsage[peer.Namespace].Add(capacity.TemplateCost(&peer.Spec.PodTemplate.Spec))
+			continue
+		}
+		if !peer.DeletionTimestamp.IsZero() || peer.Spec.OperatingMode == sandboxv1beta1.SandboxOperatingModeSuspended {
 			continue
 		}
 		cost, err := capacity.PodRequirements(&peer.Spec.PodTemplate.Spec)
@@ -168,14 +287,42 @@ func (r *SandboxReconciler) waitingSandboxes(ctx context.Context, sandbox *sandb
 			// A Sandbox that cannot be admitted does not hold capacity back.
 			continue
 		}
+		waitSince, _ := sandboxWaitSince(peer)
 		waiting = append(waiting, capacity.Peer{
-			UID:     peer.UID,
-			Key:     client.ObjectKeyFromObject(peer),
-			Created: peer.CreationTimestamp.Time,
-			Cost:    cost,
+			UID:       peer.UID,
+			Key:       client.ObjectKeyFromObject(peer),
+			Created:   peer.CreationTimestamp.Time,
+			Cost:      cost,
+			WaitSince: waitSince,
+			Owner:     peer.Namespace,
+			Pool:      isPoolSandbox(peer),
 		})
 	}
-	return waiting, nil
+	return waiting, ownerUsage, nil
+}
+
+// sandboxWaitSince returns when the Sandbox entered the InsufficientCapacity
+// queue. The boolean is false when the Sandbox is not currently queued, so
+// callers can avoid treating creation time as a wait start.
+func sandboxWaitSince(sandbox *sandboxv1beta1.Sandbox) (time.Time, bool) {
+	condition := meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionCapacityAvailable))
+	if condition != nil && condition.Status == metav1.ConditionFalse &&
+		condition.Reason == sandboxv1beta1.SandboxReasonInsufficientCapacity &&
+		!condition.LastTransitionTime.IsZero() {
+		return condition.LastTransitionTime.Time, true
+	}
+	return time.Time{}, false
+}
+
+func isPoolSandbox(sandbox *sandboxv1beta1.Sandbox) bool {
+	return sandbox.Labels[sandboxv1beta1.SandboxWarmPoolLabel] != ""
+}
+
+func decisionResult(admitted bool) string {
+	if admitted {
+		return asmetrics.CapacityResultAdmitted
+	}
+	return asmetrics.CapacityResultInsufficient
 }
 
 // hasBackingPod reports whether the Sandbox status shows a backing Pod.
@@ -262,6 +409,9 @@ func (r *SandboxReconciler) RebuildCapacity(ctx context.Context) (int, error) {
 		gate.ledger.Hold(sandbox.UID, client.ObjectKeyFromObject(sandbox), capacity.TemplateCost(&sandbox.Spec.PodTemplate.Spec))
 		seeded++
 	}
+	// Pods of deleted Sandboxes are intentionally not held here; budget charges
+	// unreserved Sandbox Pods as external usage until they disappear.
+	gate.markSeeded()
 	return seeded, nil
 }
 
@@ -359,6 +509,15 @@ func setCapacityCondition(sandbox *sandboxv1beta1.Sandbox, status metav1.Conditi
 // hasReservation reports whether the Sandbox already holds capacity.
 func (g *CapacityGate) hasReservation(uid types.UID) bool {
 	return g.ledger.Held(uid)
+}
+
+// HasReservation reports whether uid currently holds a reservation. WarmPool
+// sizing uses it to distinguish queued Sandboxes from admitted ones.
+func (g *CapacityGate) HasReservation(uid types.UID) bool {
+	if g == nil {
+		return false
+	}
+	return g.hasReservation(uid)
 }
 
 // retryDelay returns how long to wait before retrying admission, growing the

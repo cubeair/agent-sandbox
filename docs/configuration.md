@@ -33,6 +33,7 @@ For the benchmark data and sizing rationale behind these settings — including 
 The Sandbox controller admits a Sandbox only when the declared capacity of its Pod fits in the cluster budget. The flag below tunes that budget; the rest of this section describes the semantics and the limits of the estimate.
 
 * `--capacity-overcommit-factor` (default: `1.0`): Multiplier applied to the Nodes' allocatable CPU and memory when deciding whether a Sandbox fits. `1.0` admits declared limits up to the allocatable total; values above `1` allow deliberate overcommit. A non-finite, zero, or negative value stops the controller at startup instead of silently admitting everything.
+* `--capacity-admission-policy` (default: `fair-share`): Admission policy for waiting Sandboxes. `fair-share` (default) lets light Sandboxes backfill around a larger head that does not fit, prefers namespaces (owners) with the lowest dominant share, and yields queued WarmPool members to waiting user Sandboxes (`poolGuard`). `best-effort` keeps backfill/poolGuard without the owner fairness ordering. `aging-reservation` also freezes backfill once the oldest waiter exceeds a 3s aging threshold. `strict-fifo` preserves the historical prefix-FIFO behavior. Non-strict policies expose `agent_sandbox_admission_policy_decisions_total` and `agent_sandbox_admission_wait_seconds`.
 
 ### How the budget is computed
 
@@ -572,7 +573,7 @@ Settable flags: `kube-api-qps`, `kube-api-burst`, `api-connections`,
 `separate-watch-connection`, `sandbox-concurrent-workers`,
 `sandbox-claim-concurrent-workers`, `sandbox-warm-pool-concurrent-workers`,
 `sandbox-template-concurrent-workers`, `sandbox-warm-pool-max-batch-size`,
-`sandbox-warm-pool-replenish-delay`, `sandbox-warm-pool-max-refill-rate`,
+`capacity-admission-policy`, `sandbox-warm-pool-replenish-delay`, `sandbox-warm-pool-max-refill-rate`,
 `sandbox-claim-warm-candidate-grace-period`,
 `sandbox-warm-pool-readiness-grace-period`,
 `sandbox-warm-pool-unschedulable-recheck-interval`,

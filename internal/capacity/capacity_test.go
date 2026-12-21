@@ -209,6 +209,51 @@ func TestLedgerRefusesToOvertakeAnEarlierSandbox(t *testing.T) {
 	require.Equal(t, 1, decision.Rank)
 }
 
+// TestLedgerSameSecondTieBreaksByName pins the known ordering limitation:
+// Kubernetes CreationTimestamp has second precision, so two Sandboxes created
+// in the same second are ordered by namespace/name. A lexicographically
+// earlier name can therefore be admitted ahead of a same-second peer that was
+// actually submitted first. Cross-second FIFO is covered by
+// TestLedgerRefusesToOvertakeAnEarlierSandbox.
+func TestLedgerSameSecondTieBreaksByName(t *testing.T) {
+	created := time.Unix(1_700_000_000, 0) // K8s timestamp precision: whole seconds
+	budget := Resource{MilliCPU: 4000, Memory: 4 << 30}
+	cost := Resource{MilliCPU: 4000, Memory: 4 << 30}
+	waiting := Peer{
+		UID:     "m-uid",
+		Key:     types.NamespacedName{Namespace: "default", Name: "m-waiting"},
+		Created: created,
+		Cost:    cost,
+	}
+
+	// "a-new" sorts before "m-waiting" and takes the capacity, even though the
+	// same-second peer was already waiting.
+	first := NewLedger()
+	decision := first.Admit(Request{
+		UID:     "a-uid",
+		Key:     types.NamespacedName{Namespace: "default", Name: "a-new"},
+		Created: created,
+		Cost:    cost,
+		Waiting: []Peer{waiting},
+		Budget:  budget,
+	})
+	require.True(t, decision.Admitted)
+	require.Equal(t, 1, decision.Rank)
+
+	// The inverse name order queues behind the same-second peer.
+	second := NewLedger()
+	decision = second.Admit(Request{
+		UID:     "z-uid",
+		Key:     types.NamespacedName{Namespace: "default", Name: "z-new"},
+		Created: created,
+		Cost:    cost,
+		Waiting: []Peer{waiting},
+		Budget:  budget,
+	})
+	require.False(t, decision.Admitted)
+	require.Equal(t, 2, decision.Rank)
+}
+
 func TestLedgerReleaseFreesCapacity(t *testing.T) {
 	ledger := NewLedger()
 	budget := Resource{MilliCPU: 4000, Memory: 4 << 30}
@@ -240,6 +285,31 @@ func TestLedgerHoldKeepsFirstCost(t *testing.T) {
 	ledger.Hold("a", key, Resource{MilliCPU: 1000, Memory: 1 << 30})
 	ledger.Hold("a", key, Resource{MilliCPU: 2000, Memory: 2 << 30})
 	require.Equal(t, Resource{MilliCPU: 1000, Memory: 1 << 30}, ledger.Total())
+}
+
+func TestUnreservedSandboxPodUsageCountsOrphanPods(t *testing.T) {
+	sandboxPod := func(uid string, phase corev1.PodPhase, cpu, memory string) corev1.Pod {
+		return corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "pod-" + uid,
+				Labels: map[string]string{sandboxv1beta1.SandboxUIDLabel: uid},
+			},
+			Spec: corev1.PodSpec{
+				Containers: []corev1.Container{container("1", cpu, "1Gi", memory)},
+			},
+			Status: corev1.PodStatus{Phase: phase},
+		}
+	}
+	pods := []corev1.Pod{
+		sandboxPod("held", corev1.PodRunning, "2", "2Gi"),
+		sandboxPod("orphan", corev1.PodRunning, "3", "3Gi"),
+		sandboxPod("finished", corev1.PodSucceeded, "4", "4Gi"),
+		{ObjectMeta: metav1.ObjectMeta{Name: "external"}, Spec: corev1.PodSpec{
+			Containers: []corev1.Container{container("1", "5", "1Gi", "5Gi")},
+		}},
+	}
+	usage := UnreservedSandboxPodUsage(pods, func(uid types.UID) bool { return uid == "held" })
+	require.Equal(t, Resource{MilliCPU: 3000, Memory: 3 << 30}, usage)
 }
 
 func TestResourceString(t *testing.T) {
