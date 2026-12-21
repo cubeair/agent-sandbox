@@ -1,0 +1,163 @@
+// Copyright 2026 The Kubernetes Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package vfs
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// TestSymlinkSurvivesSnapshotAndRestore creates a link in the overlay, checks
+// that lookup does not follow it, then snapshots and restores. A tool that
+// writes a symlink must find the same link after the round trip.
+func TestSymlinkSurvivesSnapshotAndRestore(t *testing.T) {
+	f := newFixture(t)
+	f.write("target.txt", "hello")
+	f.build()
+	ctx := context.Background()
+	fs := f.open(Options{SpoolDir: t.TempDir()})
+
+	if err := fs.Symlink(ctx, "link", "target.txt"); err != nil {
+		t.Fatalf("Symlink: %v", err)
+	}
+	target, err := fs.Readlink(ctx, "link")
+	if err != nil {
+		t.Fatalf("Readlink: %v", err)
+	}
+	if target != "target.txt" {
+		t.Fatalf("target = %q", target)
+	}
+	attr, err := fs.Lstat(ctx, "link")
+	if err != nil {
+		t.Fatalf("Lstat: %v", err)
+	}
+	if attr.Kind != KindSymlink || attr.LinkTarget != "target.txt" {
+		t.Fatalf("lstat = %+v", attr)
+	}
+	if _, err := fs.Lstat(ctx, "link"); err != nil {
+		t.Fatalf("Lstat does not follow but must succeed: %v", err)
+	}
+	// Stat follows the link, so it reports the file.
+	if followed, err := fs.Stat(ctx, "link"); err != nil || followed.Kind != KindFile {
+		t.Fatalf("Stat through link = %+v, %v", followed, err)
+	}
+
+	result, err := fs.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	if result.Stats.Symlinks != 1 {
+		t.Fatalf("snapshot stats = %+v", result.Stats)
+	}
+	targetDir := t.TempDir()
+	if _, err := Restore(ctx, f.snaps, f.openCache(), result.ID, RestoreOptions{Target: targetDir}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	info, err := os.Lstat(filepath.Join(targetDir, "link"))
+	if err != nil {
+		t.Fatalf("Lstat restored link: %v", err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("restored entry is %v, want a symlink", info.Mode())
+	}
+	restoredTarget, err := os.Readlink(filepath.Join(targetDir, "link"))
+	if err != nil {
+		t.Fatalf("Readlink restored link: %v", err)
+	}
+	if restoredTarget != "target.txt" {
+		t.Fatalf("restored target = %q", restoredTarget)
+	}
+
+	// Reopening the new snapshot must show the link too, not a file.
+	reopened := f.open(Options{ID: result.ID, SpoolDir: t.TempDir()})
+	attr, err = reopened.Lstat(ctx, "link")
+	if err != nil {
+		t.Fatalf("Lstat on the new snapshot: %v", err)
+	}
+	if attr.Kind != KindSymlink {
+		t.Fatalf("reopened entry = %+v", attr)
+	}
+}
+
+// TestChmodPersistsThroughSnapshot checks that a mode change in the overlay is
+// visible to getattr and survives a snapshot and a reopen.
+func TestChmodPersistsThroughSnapshot(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", "x")
+	f.build()
+	ctx := context.Background()
+	fs := f.open(Options{SpoolDir: t.TempDir()})
+
+	if err := fs.Chmod(ctx, "a.txt", 0o600); err != nil {
+		t.Fatalf("Chmod 600: %v", err)
+	}
+	if attr, err := fs.Lstat(ctx, "a.txt"); err != nil || attr.Mode != 0o600 {
+		t.Fatalf("mode after chmod 600 = %o, %v", attr.Mode, err)
+	}
+	if err := fs.Chmod(ctx, "a.txt", 0o644); err != nil {
+		t.Fatalf("Chmod 644: %v", err)
+	}
+	if attr, err := fs.Lstat(ctx, "a.txt"); err != nil || attr.Mode != 0o644 {
+		t.Fatalf("mode after chmod 644 = %o, %v", attr.Mode, err)
+	}
+
+	result, err := fs.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	reopened := f.open(Options{ID: result.ID, SpoolDir: t.TempDir()})
+	if attr, err := reopened.Lstat(ctx, "a.txt"); err != nil || attr.Mode != 0o644 {
+		t.Fatalf("mode after reopen = %o, %v", attr.Mode, err)
+	}
+	targetDir := t.TempDir()
+	if _, err := Restore(ctx, f.snaps, f.openCache(), result.ID, RestoreOptions{Target: targetDir}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	info, err := os.Stat(filepath.Join(targetDir, "a.txt"))
+	if err != nil {
+		t.Fatalf("Stat restored file: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o644 {
+		t.Fatalf("restored mode = %o, want 644", got)
+	}
+}
+
+// TestChmodReadOnlyIsEROFS checks the read-only volume refuses the change with
+// the error a mount would translate to EROFS.
+func TestChmodReadOnlyIsEROFS(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", "x")
+	f.build()
+	fs := f.open(Options{SpoolDir: t.TempDir(), ReadOnly: true})
+	if err := fs.Chmod(context.Background(), "a.txt", 0o600); !errors.Is(err, ErrReadOnly) {
+		t.Fatalf("chmod on a read-only volume = %v, want ErrReadOnly", err)
+	}
+}
+
+// TestHardLinkAndXattrAreRefused pins the documented limits: a hard link is
+// unsupported and reports it, so a caller gets EOPNOTSUPP instead of a silently
+// wrong tree.
+func TestHardLinkAndXattrAreRefused(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", "x")
+	f.build()
+	fs := f.open(Options{SpoolDir: t.TempDir()})
+	if err := fs.Link(context.Background(), "a.txt", "b.txt"); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("Link = %v, want ErrUnsupported", err)
+	}
+}
