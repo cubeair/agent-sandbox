@@ -84,7 +84,7 @@ func (f *FS) open(ctx context.Context, p string, flag int, perm os.FileMode) (*H
 		}
 	}
 	if writable {
-		if err := f.hydrate(ctx, n); err != nil {
+		if err := f.prepareWrite(ctx, n); err != nil {
 			return nil, err
 		}
 	}
@@ -251,6 +251,9 @@ func (h *Handle) readAt(p []byte, off int64) (int, ReadStat, error) {
 	if off < 0 {
 		return 0, ReadStat{}, fmt.Errorf("%w: negative offset %d", ErrUnsupported, off)
 	}
+	if h.node.isCOW() {
+		return h.fs.readCowAt(h.context(), h.node, p, off)
+	}
 	spooled, spoolPath := h.node.spoolState()
 	if spooled {
 		file, err := h.ensureSpoolFile(spoolPath)
@@ -305,7 +308,7 @@ func (h *Handle) writeAtLocked(p []byte, off int64) (int, error) {
 	if off < 0 {
 		return 0, fmt.Errorf("%w: negative offset %d", ErrUnsupported, off)
 	}
-	if err := h.fs.hydrate(h.context(), h.node); err != nil {
+	if err := h.fs.prepareWrite(h.context(), h.node); err != nil {
 		return 0, err
 	}
 	spoolPath := h.node.spoolPathLocked()
@@ -315,7 +318,7 @@ func (h *Handle) writeAtLocked(p []byte, off int64) (int, error) {
 	}
 	n, err := file.WriteAt(p, off)
 	if n > 0 {
-		h.node.recordWrite(off+int64(n), h.fs.now())
+		h.node.recordWriteRange(off, off+int64(n), h.fs.now())
 	}
 	return n, err
 }

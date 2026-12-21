@@ -80,6 +80,7 @@ func (f *FS) Snapshot(ctx context.Context) (SnapshotResult, error) {
 	}
 	id, _, err := f.snaps.SaveSnapshot(ctx, snapshot, store.SnapshotMeta{
 		Source:     "overlay of " + string(f.id),
+		Parent:     string(f.id),
 		DurationMs: time.Since(start).Milliseconds(),
 	})
 	if err != nil {
@@ -125,6 +126,10 @@ func (f *FS) snapshotDirectory(ctx context.Context, writer *objectWriter, n *nod
 		digest := child.digest
 		spooled := child.spooled
 		spoolPath := child.spoolPath
+		cow := child.cow
+		cowBase := append([]format.Chunk(nil), child.cowBase...)
+		cowBaseSize := child.cowBaseSize
+		cowWritten := append([]byteRange(nil), child.written...)
 		child.mu.Unlock()
 
 		entry := format.Entry{
@@ -150,7 +155,19 @@ func (f *FS) snapshotDirectory(ctx context.Context, writer *objectWriter, n *nod
 			entry.Type = format.TypeFile
 			entry.Size = size
 			if spooled {
-				newDigest, written, err := writer.chunkFile(ctx, spoolPath, size)
+				var (
+					newDigest format.Digest
+					written   int64
+					err       error
+				)
+				if cow {
+					newDigest, written, err = f.chunkCOWFile(ctx, writer, spoolPath, size, cowBase, cowBaseSize, cowWritten, func(ctx context.Context, digest format.Digest) ([]byte, error) {
+						data, _, err := f.objects.Get(ctx, digest)
+						return data, err
+					})
+				} else {
+					newDigest, written, err = writer.chunkFile(ctx, spoolPath, size)
+				}
 				if err != nil {
 					return "", format.Stats{}, fmt.Errorf("chunk %s: %w", name, err)
 				}

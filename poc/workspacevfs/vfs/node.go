@@ -152,6 +152,14 @@ type node struct {
 	spooled      bool
 	spoolPath    string
 
+	// cow marks a file whose spool holds only the ranges that were written,
+	// over the immutable base chunks. Reads combine the two and Snapshot
+	// rewrites only the chunks a write touched.
+	cow         bool
+	cowBase     []format.Chunk
+	cowBaseSize int64
+	written     []byteRange
+
 	name     string
 	parent   *node
 	children map[string]*node
@@ -205,13 +213,16 @@ func (n *node) spoolPathLocked() string { return n.spoolPath }
 // sizeLocked returns the file size. The caller holds n.mu.
 func (n *node) sizeLocked() int64 { return n.size }
 
-// recordWrite grows the file when a write went past the end and updates the
-// modification time.
-func (n *node) recordWrite(end int64, now time.Time) {
+// recordWriteRange grows the file when a write went past the end, updates the
+// modification time, and records the written range for a COW file.
+func (n *node) recordWriteRange(start, end int64, now time.Time) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if end > n.size {
 		n.size = end
 	}
 	n.mtime = now
+	if n.cow {
+		n.written = addRange(n.written, start, end)
+	}
 }

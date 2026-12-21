@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -786,15 +787,99 @@ func (f *FS) chtimes(ctx context.Context, p string, mtime time.Time) error {
 	return nil
 }
 
-// Link refuses to create a hard link. Snapshots describe links by target, and a
-// hard link has no on-disk identity here, so the operation reports
-// ErrUnsupported instead of copying content behind the caller's back. The FUSE
-// adapter maps it to EOPNOTSUPP.
-func (f *FS) Link(_ context.Context, existing, p string) error {
+// Link creates a second name for a file's content. Snapshots have no inode
+// identity, so the link is materialized as an independent copy: the usual
+// atomic-write pattern (link temp to final, unlink temp) behaves correctly,
+// while later writes to either name do not alias each other.
+func (f *FS) Link(ctx context.Context, existing, p string) error {
 	start := time.Now()
-	err := fmt.Errorf("%w: hard links are not supported (%s -> %s)", ErrUnsupported, existing, p)
+	err := f.link(ctx, existing, p)
 	f.emit(Event{Op: OpLink, Path: p, Duration: time.Since(start), Err: err})
 	return err
+}
+
+func (f *FS) link(ctx context.Context, existing, p string) error {
+	if f.readOnly {
+		return fmt.Errorf("%w: link %s", ErrReadOnly, p)
+	}
+	targetRel, err := Normalize(p)
+	if err != nil {
+		return err
+	}
+	if targetRel == "" {
+		return fmt.Errorf("%w: cannot replace the root with a link", ErrExists)
+	}
+	parentRel := parentPath(targetRel)
+	name := basePath(targetRel)
+	if err := format.ValidateName(name); err != nil {
+		return err
+	}
+	src, err := f.Open(ctx, existing, os.O_RDONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	attr, err := src.Stat()
+	if err != nil {
+		return err
+	}
+	if attr.Kind != KindFile {
+		return fmt.Errorf("%w: hard link source %s is a %s", ErrUnsupported, existing, kindName(attr.Kind))
+	}
+	seq := f.seq.Add(1)
+	spoolPath := f.spoolFile(seq)
+	if err := createSpoolFile(spoolPath); err != nil {
+		return err
+	}
+	dst, err := os.OpenFile(spoolPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return fmt.Errorf("open spool file: %w", err)
+	}
+	buf := make([]byte, 1<<20)
+	var off int64
+	for off < attr.Size {
+		want := min(int64(len(buf)), attr.Size-off)
+		nread, rerr := src.ReadAt(buf[:want], off)
+		if nread > 0 {
+			if _, werr := dst.WriteAt(buf[:nread], off); werr != nil {
+				_ = dst.Close()
+				return fmt.Errorf("write spool file: %w", werr)
+			}
+			off += int64(nread)
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) && off >= attr.Size {
+				break
+			}
+			_ = dst.Close()
+			return rerr
+		}
+	}
+	if err := dst.Close(); err != nil {
+		return fmt.Errorf("close spool file: %w", err)
+	}
+
+	dirs, err := f.lockLoadedDirs(ctx, parentRel)
+	if err != nil {
+		return err
+	}
+	defer f.mu.Unlock()
+	parent := dirs[0]
+	if _, ok := parent.children[name]; ok {
+		return fmt.Errorf("%w: %s", ErrExists, targetRel)
+	}
+	parent.children[name] = &node{
+		kind:      KindFile,
+		mode:      int(os.FileMode(attr.Mode).Perm()),
+		mtime:     attr.ModTime,
+		size:      attr.Size,
+		name:      name,
+		parent:    parent,
+		spooled:   true,
+		spoolPath: spoolPath,
+		seq:       seq,
+	}
+	return nil
 }
 
 // Remove deletes a file, symlink, or empty directory.
@@ -986,7 +1071,7 @@ func (f *FS) truncateNode(ctx context.Context, n *node, size int64) error {
 	if n.kind == KindSymlink {
 		return fmt.Errorf("%w: truncating a symlink", ErrUnsupported)
 	}
-	if err := f.hydrate(ctx, n); err != nil {
+	if err := f.prepareWrite(ctx, n); err != nil {
 		return err
 	}
 	n.mu.Lock()
@@ -1001,6 +1086,14 @@ func (f *FS) truncateNode(ctx context.Context, n *node, size int64) error {
 	}
 	n.size = size
 	n.mtime = f.now()
+	if n.cow {
+		n.written = clipRanges(n.written, size)
+		// A shrink discards base bytes past the new end; a later grow must see
+		// zeros there, not the old base content.
+		if size < n.cowBaseSize {
+			n.cowBaseSize = size
+		}
+	}
 	return nil
 }
 

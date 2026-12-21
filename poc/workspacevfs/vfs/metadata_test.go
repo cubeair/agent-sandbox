@@ -201,15 +201,41 @@ func TestChtimesReadOnlyIsEROFS(t *testing.T) {
 	}
 }
 
-// TestHardLinkAndXattrAreRefused pins the documented limits: a hard link is
-// unsupported and reports it, so a caller gets EOPNOTSUPP instead of a silently
-// wrong tree.
-func TestHardLinkAndXattrAreRefused(t *testing.T) {
+// TestHardLinkCopiesContent pins the hard-link contract: a link materializes
+// an independent copy of the content, refuses to replace an existing name, and
+// does not alias later writes.
+func TestHardLinkCopiesContent(t *testing.T) {
 	f := newFixture(t)
 	f.write("a.txt", "x")
 	f.build()
 	fs := f.open(Options{SpoolDir: t.TempDir()})
-	if err := fs.Link(context.Background(), "a.txt", "b.txt"); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("Link = %v, want ErrUnsupported", err)
+	ctx := context.Background()
+	if err := fs.Link(ctx, "a.txt", "b.txt"); err != nil {
+		t.Fatalf("Link = %v, want success", err)
+	}
+	if got := readAll(t, fs, "a.txt"); got != "x" {
+		t.Fatalf("a.txt = %q", got)
+	}
+	if got := readAll(t, fs, "b.txt"); got != "x" {
+		t.Fatalf("b.txt = %q", got)
+	}
+	if err := fs.Link(ctx, "a.txt", "b.txt"); !errors.Is(err, ErrExists) {
+		t.Fatalf("Link over existing = %v, want ErrExists", err)
+	}
+	h, err := fs.Open(ctx, "b.txt", os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatalf("Open b.txt: %v", err)
+	}
+	if _, err := h.WriteAt([]byte("y"), 0); err != nil {
+		t.Fatalf("WriteAt: %v", err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if got := readAll(t, fs, "a.txt"); got != "x" {
+		t.Fatalf("a.txt changed after writing b.txt: %q", got)
+	}
+	if got := readAll(t, fs, "b.txt"); got != "y" {
+		t.Fatalf("b.txt = %q, want y", got)
 	}
 }

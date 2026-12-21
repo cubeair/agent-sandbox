@@ -46,9 +46,30 @@ const snapshotMetaName = "meta.json"
 type SnapshotMeta struct {
 	CreatedAt   time.Time `json:"createdAt"`
 	Source      string    `json:"source,omitempty"`
+	Parent      string    `json:"parent,omitempty"`
 	DurationMs  int64     `json:"durationMs,omitempty"`
 	BuildBytes  int64     `json:"buildBytes,omitempty"`
 	ToolVersion string    `json:"toolVersion,omitempty"`
+}
+
+// LoadSnapshotMeta reads the mutable side metadata of a snapshot. A snapshot
+// written before the side file existed returns a zero value.
+func (l *Local) LoadSnapshotMeta(ctx context.Context, id format.Digest) (SnapshotMeta, error) {
+	var meta SnapshotMeta
+	if err := ctx.Err(); err != nil {
+		return meta, err
+	}
+	data, err := os.ReadFile(filepath.Join(l.root, snapshotsDir, string(id), snapshotMetaName))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return meta, nil
+		}
+		return meta, fmt.Errorf("read snapshot metadata %s: %w", id, err)
+	}
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return meta, fmt.Errorf("decode snapshot metadata %s: %w", id, err)
+	}
+	return meta, nil
 }
 
 // SnapshotStore keeps snapshot headers. It is separate from Source because a

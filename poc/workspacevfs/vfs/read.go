@@ -19,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/store"
@@ -71,11 +70,17 @@ func (f *FS) fileChunks(ctx context.Context, n *node) ([]format.Chunk, int64, er
 // a short read, because a caller that sees n < len(p) without an error would
 // treat missing bytes as file content.
 func (f *FS) readBaseAt(ctx context.Context, n *node, p []byte, off int64) (int, ReadStat, error) {
-	var stat ReadStat
 	chunks, size, err := f.fileChunks(ctx, n)
 	if err != nil {
-		return 0, stat, err
+		return 0, ReadStat{}, err
 	}
+	return f.readChunksAt(ctx, chunks, size, p, off)
+}
+
+// readChunksAt serves a read from a chunk list and file size. It is shared by
+// base files and COW overlays so both paths fetch only the covering chunks.
+func (f *FS) readChunksAt(ctx context.Context, chunks []format.Chunk, size int64, p []byte, off int64) (int, ReadStat, error) {
+	var stat ReadStat
 	if off < 0 {
 		return 0, stat, fmt.Errorf("%w: negative offset %d", format.ErrInvalidRange, off)
 	}
@@ -137,80 +142,6 @@ func mapChunkError(digest format.Digest, err error) error {
 	default:
 		return fmt.Errorf("read chunk %s: %w", digest, err)
 	}
-}
-
-// hydrate copies a file's content into the spool so it can be modified. Chunks
-// are immutable and content addressed, so any partial write would have to build
-// a new file anyway; doing it once up front keeps the write path simple and
-// correct.
-//
-// The whole-file copy is the write amplification this design accepts. It is
-// measured in the benchmark for the large-asset workload and documented as the
-// first thing to improve if writes to large files turn out to matter.
-func (f *FS) hydrate(ctx context.Context, n *node) error {
-	n.hydrateMu.Lock()
-	defer n.hydrateMu.Unlock()
-
-	n.mu.Lock()
-	if n.spooled {
-		n.mu.Unlock()
-		return nil
-	}
-	if f.readOnly {
-		n.mu.Unlock()
-		return ErrReadOnly
-	}
-	n.mu.Unlock()
-
-	chunks, size, err := f.fileChunks(ctx, n)
-	if err != nil {
-		return err
-	}
-	spoolPath := f.spoolFile(n.seq)
-	tmp := spoolPath + ".part"
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600)
-	if err != nil {
-		return fmt.Errorf("create spool file: %w", err)
-	}
-	writeErr := f.copyChunks(ctx, out, chunks)
-	closeErr := out.Close()
-	if writeErr != nil {
-		os.Remove(tmp)
-		return writeErr
-	}
-	if closeErr != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("close spool file: %w", closeErr)
-	}
-	if err := os.Rename(tmp, spoolPath); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("install spool file: %w", err)
-	}
-	n.mu.Lock()
-	n.spooled = true
-	n.spoolPath = spoolPath
-	n.size = size
-	n.mu.Unlock()
-	return nil
-}
-
-// copyChunks writes every chunk of a file to out at its file offset.
-func (f *FS) copyChunks(ctx context.Context, out *os.File, chunks []format.Chunk) error {
-	var offset int64
-	for _, chunk := range chunks {
-		data, _, err := f.objects.Get(ctx, chunk.Digest)
-		if err != nil {
-			return mapChunkError(chunk.Digest, err)
-		}
-		if int64(len(data)) != chunk.Size {
-			return fmt.Errorf("%w: chunk %s is %d bytes, the chunk list says %d", ErrChunkCorrupt, chunk.Digest, len(data), chunk.Size)
-		}
-		if _, err := out.WriteAt(data, offset); err != nil {
-			return fmt.Errorf("write spool file: %w", err)
-		}
-		offset += chunk.Size
-	}
-	return nil
 }
 
 // Prefetch pulls a whole file into the cache without reading it. A failure is

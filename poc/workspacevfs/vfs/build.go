@@ -45,6 +45,10 @@ type BuildOptions struct {
 	// Source records where the snapshot came from. It is metadata only.
 	Source string
 
+	// Parent records the snapshot this one was derived from, if any. It is
+	// metadata only and never changes the snapshot ID.
+	Parent format.Digest
+
 	// ToolVersion is recorded in the snapshot metadata.
 	ToolVersion string
 }
@@ -102,6 +106,7 @@ func Build(ctx context.Context, snapshots store.SnapshotStore, objects store.Sto
 	}
 	id, _, err := snapshots.SaveSnapshot(ctx, snapshot, store.SnapshotMeta{
 		Source:      opts.Source,
+		Parent:      string(opts.Parent),
 		DurationMs:  time.Since(start).Milliseconds(),
 		ToolVersion: opts.ToolVersion,
 	})

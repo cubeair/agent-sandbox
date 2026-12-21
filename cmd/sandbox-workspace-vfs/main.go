@@ -87,6 +87,14 @@ func main() {
 		err = runSession(ctx, os.Args[2:])
 	case "bench":
 		err = runBench(ctx, os.Args[2:])
+	case "serve":
+		err = runServe(ctx, os.Args[2:])
+	case "push":
+		err = runPush(ctx, os.Args[2:])
+	case "pull":
+		err = runPull(ctx, os.Args[2:])
+	case "gc":
+		err = runGC(ctx, os.Args[2:])
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", command)
 		usage(os.Stderr)
@@ -127,6 +135,10 @@ Commands:
   diff       compare two snapshots
   session    run one access trace through a snapshot and report metrics
   bench      generate workloads and traces, run A/B/C, write a report
+  serve      serve a store over HTTP as a remote CAS
+  push       upload the objects of a snapshot to a remote CAS incrementally
+  pull       download a snapshot and its objects from a remote CAS
+  gc         delete snapshots and objects not reachable from the kept snapshots
   version    print the version
   help       print this text
 
