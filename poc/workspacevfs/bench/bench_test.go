@@ -165,7 +165,7 @@ func TestIndexSourceSkipsNonFiles(t *testing.T) {
 
 func TestBundleOptionIsOffByDefault(t *testing.T) {
 	info, local, build := buildTestSnapshot(t, smallSpec())
-	trace := traceInfo(oneTrace(t, info, "t1-s1.jsonl"), "T1", 1)
+	trace := traceInfo(oneTrace(t, info), "T1")
 	run := func(bundle bool) SessionResult {
 		work := t.TempDir()
 		result, err := RunSession(context.Background(), RunOptions{

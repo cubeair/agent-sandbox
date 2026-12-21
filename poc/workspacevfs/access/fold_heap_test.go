@@ -24,10 +24,10 @@ import (
 
 // foldWithHeap runs one fold against a fixed lookup, so the assertions below are
 // about the selection, not about a snapshot.
-func foldWithHeap(model *Model, summary sessionSummary, session, cap int) *Model {
+func foldWithHeap(model *Model, summary sessionSummary, session, capacity int) *Model {
 	foldSummary(model, summary, session, func(string) (int64, string, bool) {
 		return 1, "hash", true
-	}, foldParams{hotSetCap: cap, hotSetCapBytes: DefaultHotSetCapBytes, maxAffinity: 2048})
+	}, foldParams{hotSetCap: capacity, hotSetCapBytes: DefaultHotSetCapBytes, maxAffinity: 2048})
 	return model
 }
 
@@ -122,7 +122,7 @@ func TestFoldHeapKeepsEverythingUnderCap(t *testing.T) {
 // model kept and this session did not read: drop entries more than twelve
 // sessions old, derive the score from the session distance, sort by score then
 // path, and take the cap. Frequency is never decayed on write.
-func expectedPrevious(previous []HotEntry, session, cap int) []HotEntry {
+func expectedPrevious(previous []HotEntry, session, capacity int) []HotEntry {
 	type scored struct {
 		entry HotEntry
 		score float64
@@ -150,8 +150,8 @@ func expectedPrevious(previous []HotEntry, session, cap int) []HotEntry {
 	for _, item := range items {
 		out = append(out, item.entry)
 	}
-	if len(out) > cap {
-		out = out[:cap]
+	if len(out) > capacity {
+		out = out[:capacity]
 	}
 	return out
 }

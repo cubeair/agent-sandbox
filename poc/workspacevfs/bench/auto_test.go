@@ -304,7 +304,7 @@ func TestPrewarmTimeoutFallsBack(t *testing.T) {
 		Source:         local,
 		Writes:         local,
 		SnapshotID:     build.ID,
-		Trace:          traceInfo(oneTrace(t, info, "t1-s1.jsonl"), "T1", 1),
+		Trace:          traceInfo(oneTrace(t, info), "T1"),
 		Variant:        VariantPrewarm,
 		Rep:            1,
 		WorkDir:        work,
@@ -414,7 +414,7 @@ func TestAutoDecisionIgnoresPathSets(t *testing.T) {
 			Source:      local,
 			Writes:      local,
 			SnapshotID:  build.ID,
-			Trace:       traceInfo(trace, "T3", 1),
+			Trace:       traceInfo(trace, "T3"),
 			Variant:     VariantAuto,
 			Rep:         1,
 			WorkDir:     work,
@@ -454,7 +454,7 @@ func TestAutoDecisionIgnoresPathSets(t *testing.T) {
 		Source:      local,
 		Writes:      local,
 		SnapshotID:  build.ID,
-		Trace:       traceInfo(first, "T3", 1),
+		Trace:       traceInfo(first, "T3"),
 		Variant:     VariantOnDemand,
 		Rep:         1,
 		WorkDir:     work,
@@ -551,7 +551,7 @@ func TestAutoFirstSessionRunsOnDemandWithoutRestore(t *testing.T) {
 		Source:      local,
 		Writes:      local,
 		SnapshotID:  build.ID,
-		Trace:       traceInfo(oneTrace(t, info, "t1-s1.jsonl"), "T1", 1),
+		Trace:       traceInfo(oneTrace(t, info), "T1"),
 		Variant:     VariantAuto,
 		Rep:         1,
 		WorkDir:     work,
@@ -590,7 +590,7 @@ func TestAutoRestorePathRestoresTheSnapshot(t *testing.T) {
 		Source:      local,
 		Writes:      local,
 		SnapshotID:  build.ID,
-		Trace:       traceInfo(oneTrace(t, info, "t1-s1.jsonl"), "T1", 1),
+		Trace:       traceInfo(oneTrace(t, info), "T1"),
 		Variant:     VariantAuto,
 		Rep:         1,
 		WorkDir:     work,
@@ -687,7 +687,7 @@ func TestPrewarmRefusedMatchesOnDemand(t *testing.T) {
 		t.Fatalf("Build: %v", err)
 	}
 
-	trace := traceInfo(writeTrace(t, "dense.jsonl", info.Files[:20]), "T1", 1)
+	trace := traceInfo(writeTrace(t, "dense.jsonl", info.Files[:20]), "T1")
 	run := func(variant Variant, name string) SessionResult {
 		work := t.TempDir()
 		result, err := RunSession(context.Background(), RunOptions{
@@ -767,10 +767,10 @@ func buildTestSnapshot(t *testing.T, spec Spec) (WorkloadInfo, *store.Local, vfs
 }
 
 // oneTrace writes a sparse trace over the first files of the workload.
-func oneTrace(t *testing.T, info WorkloadInfo, name string) string {
+func oneTrace(t *testing.T, info WorkloadInfo) string {
 	t.Helper()
 	limit := min(8, len(info.Files))
-	return writeTrace(t, name, info.Files[:limit])
+	return writeTrace(t, "t1-s1.jsonl", info.Files[:limit])
 }
 
 // writeTrace writes one JSONL trace that reads the given files.
@@ -778,7 +778,7 @@ func writeTrace(t *testing.T, name string, files []FileInfo) string {
 	t.Helper()
 	var builder strings.Builder
 	for _, file := range files {
-		builder.WriteString(fmt.Sprintf("{\"op\":\"readat\",\"path\":%q,\"offset\":0,\"length\":4096}\n", file.Path))
+		fmt.Fprintf(&builder, "{\"op\":\"readat\",\"path\":%q,\"offset\":0,\"length\":4096}\n", file.Path)
 	}
 	path := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(path, []byte(builder.String()), 0o644); err != nil {
@@ -787,7 +787,7 @@ func writeTrace(t *testing.T, name string, files []FileInfo) string {
 	return path
 }
 
-// traceInfo describes a trace file for RunOptions.
-func traceInfo(path, kind string, session int) TraceInfo {
-	return TraceInfo{Kind: TraceKind(kind), Session: session, Path: path}
+// traceInfo describes a single-session trace file for RunOptions.
+func traceInfo(path, kind string) TraceInfo {
+	return TraceInfo{Kind: TraceKind(kind), Session: 1, Path: path}
 }

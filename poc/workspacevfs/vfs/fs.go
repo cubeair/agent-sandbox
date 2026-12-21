@@ -790,7 +790,7 @@ func (f *FS) chtimes(ctx context.Context, p string, mtime time.Time) error {
 // hard link has no on-disk identity here, so the operation reports
 // ErrUnsupported instead of copying content behind the caller's back. The FUSE
 // adapter maps it to EOPNOTSUPP.
-func (f *FS) Link(ctx context.Context, existing, p string) error {
+func (f *FS) Link(_ context.Context, existing, p string) error {
 	start := time.Now()
 	err := fmt.Errorf("%w: hard links are not supported (%s -> %s)", ErrUnsupported, existing, p)
 	f.emit(Event{Op: OpLink, Path: p, Duration: time.Since(start), Err: err})

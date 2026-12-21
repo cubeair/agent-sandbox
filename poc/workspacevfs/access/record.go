@@ -192,6 +192,8 @@ func NewRecorder(cfg RecorderConfig) (*Recorder, error) {
 // Summary returns the session's per-path usage. Call it after Close: the fold
 // uses it to skip re-parsing the journal this session just wrote. The returned
 // maps are shared with the recorder and must not be modified.
+//
+//nolint:revive // sessionSummary is the package-internal aggregate shared with policy folding.
 func (r *Recorder) Summary() sessionSummary {
 	if r == nil || r.agg == nil {
 		return sessionSummary{paths: make(map[string]*usage)}

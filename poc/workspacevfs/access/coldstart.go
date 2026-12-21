@@ -22,7 +22,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -134,7 +133,7 @@ func (w coldWeights) get(name string) float64 {
 	}
 }
 
-func (w *coldWeights) set(name string, value float64) {
+func (w coldWeights) set(name string, value float64) coldWeights {
 	switch name {
 	case coldManifest:
 		w.Manifest = value
@@ -155,6 +154,7 @@ func (w *coldWeights) set(name string, value float64) {
 	case coldHistory:
 		w.History = value
 	}
+	return w
 }
 
 // clamp keeps every weight inside the documented bounds. The penalty is a
@@ -173,7 +173,7 @@ func (w coldWeights) clamp() coldWeights {
 		if value < low {
 			value = low
 		}
-		w.set(name, value)
+		w = w.set(name, value)
 	}
 	return w
 }
@@ -196,7 +196,7 @@ func (w coldWeights) normalized() coldWeights {
 		return w
 	}
 	for _, name := range coldFeatureNames {
-		w.set(name, w.get(name)/total*10)
+		w = w.set(name, w.get(name)/total*10)
 	}
 	return w
 }
@@ -326,10 +326,7 @@ func saveColdState(file string, state *coldState) error {
 func (s *Session) buildColdstart(ctx context.Context) {
 	state, _ := loadColdState(s.layout.coldstartPath())
 	s.cold = state
-	var (
-		files []coldFile
-		err   error
-	)
+	var files []coldFile
 	if batch, ok := s.core.(BatchLister); ok {
 		files = s.collectTreeBatch(ctx, batch)
 	} else {
@@ -338,9 +335,9 @@ func (s *Session) buildColdstart(ctx context.Context) {
 			s.coldGated = append(s.coldGated, "no_lister")
 			return
 		}
-		files, err = s.collectTree(ctx, lister)
+		files = s.collectTree(ctx, lister)
 	}
-	if err != nil || len(files) == 0 {
+	if len(files) == 0 {
 		return
 	}
 	scored := s.scoreColdFiles(files)
@@ -475,7 +472,7 @@ func (s *Session) collectTreeBatch(ctx context.Context, lister BatchLister) []co
 // keeps files at depth <= coldMaxDepth. Directory metadata is nearly free
 // compared with content, and the plan never needs to descend further.
 // It runs only for a core that cannot report its decoded tree.
-func (s *Session) collectTree(ctx context.Context, lister Lister) ([]coldFile, error) {
+func (s *Session) collectTree(ctx context.Context, lister Lister) []coldFile {
 	dirs := []string{""}
 	listed := 0
 	var files []coldFile
@@ -504,7 +501,7 @@ func (s *Session) collectTree(ctx context.Context, lister Lister) ([]coldFile, e
 			files = append(files, coldFile{path: child, depth: depth, size: entry.Size, modTime: entry.ModTime})
 		}
 	}
-	return files, nil
+	return files
 }
 
 // scoreColdFiles turns metadata into the nine-feature score and sorts it.
@@ -517,11 +514,15 @@ func (s *Session) scoreColdFiles(files []coldFile) []coldScored {
 	for i := range order {
 		order[i] = i
 	}
-	sort.SliceStable(order, func(a, b int) bool {
-		if files[order[a]].modTime.Equal(files[order[b]].modTime) {
-			return files[order[a]].path < files[order[b]].path
+	slices.SortStableFunc(order, func(a, b int) int {
+		fa, fb := files[a], files[b]
+		if fa.modTime.Equal(fb.modTime) {
+			return strings.Compare(fa.path, fb.path)
 		}
-		return files[order[a]].modTime.After(files[order[b]].modTime)
+		if fa.modTime.After(fb.modTime) {
+			return -1
+		}
+		return 1
 	})
 	rank := make(map[string]float64, len(files))
 	for position, index := range order {
@@ -604,7 +605,7 @@ func coldFetchShape(size, chunk int64) (int64, []uint32) {
 	}
 	count := max(1, min(8, int(coldPerFileCap/chunk)))
 	blocks := make([]uint32, 0, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		blocks = append(blocks, uint32(i))
 	}
 	return min(size, chunk*int64(count)), blocks
@@ -651,7 +652,7 @@ func stripExtension(name string) string {
 
 // hasTokenElement reports whether any element of a path matches a token.
 func hasTokenElement(p string, tokens []string) bool {
-	for _, element := range strings.Split(p, "/") {
+	for element := range strings.SplitSeq(p, "/") {
 		if matchesToken(element, tokens) {
 			return true
 		}
@@ -670,7 +671,7 @@ func joinName(dir, name string) string {
 // settleColdstart applies the session's outcome to the learned weights and
 // writes the shadow judgement record. It runs under the same advisory lock as
 // folding, so two sessions cannot interleave their updates.
-func (s *Session) settleColdstart(ctx context.Context) {
+func (s *Session) settleColdstart(_ context.Context) {
 	if s.cold == nil || len(s.coldPlan) == 0 || s.coldSettled {
 		return
 	}
@@ -731,7 +732,7 @@ func updateColdWeights(state *coldState, plan []coldPlanItem) {
 				stat.Wasted++
 			}
 			state.Stats[feature.Name] = stat
-			state.Weights.set(feature.Name, state.Weights.get(feature.Name)+coldEta*gradient*feature.Value)
+			state.Weights = state.Weights.set(feature.Name, state.Weights.get(feature.Name)+coldEta*gradient*feature.Value)
 		}
 	}
 	state.Weights = state.Weights.clamp()

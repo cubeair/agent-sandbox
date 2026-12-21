@@ -21,6 +21,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -61,9 +62,7 @@ func (c *fakeCore) retentionOf() map[string]uint8 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	out := make(map[string]uint8, len(c.retention))
-	for path, grade := range c.retention {
-		out[path] = grade
-	}
+	maps.Copy(out, c.retention)
 	return out
 }
 

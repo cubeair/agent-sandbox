@@ -66,7 +66,7 @@ func TestDocsFlagsMatchDefaults(t *testing.T) {
 
 	table := section(t, readDoc(t), "### 5.4 Flags", "### 5.5")
 	documented := make(map[string]string)
-	for _, line := range strings.Split(table, "\n") {
+	for line := range strings.SplitSeq(table, "\n") {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "| `--") {
 			continue

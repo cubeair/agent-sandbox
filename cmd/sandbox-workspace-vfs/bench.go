@@ -135,7 +135,7 @@ func buildCommit() string {
 // parseVariants expands the variants flag.
 func parseVariants(value string) ([]bench.Variant, error) {
 	var out []bench.Variant
-	for _, item := range strings.Split(value, ",") {
+	for item := range strings.SplitSeq(value, ",") {
 		switch strings.ToUpper(strings.TrimSpace(item)) {
 		case "A":
 			out = append(out, bench.VariantFull)

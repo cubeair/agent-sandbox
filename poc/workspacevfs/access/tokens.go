@@ -16,6 +16,7 @@ package access
 
 import (
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -119,10 +120,8 @@ func matchesToken(name string, tokens []string) bool {
 		if lower == token {
 			return true
 		}
-		for _, word := range words {
-			if word == token {
-				return true
-			}
+		if slices.Contains(words, token) {
+			return true
 		}
 	}
 	return false

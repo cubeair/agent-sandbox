@@ -15,13 +15,14 @@
 package vfs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -151,7 +152,7 @@ func walkVolume(t *testing.T, volume *FS) map[string][]DirEntry {
 		if err != nil {
 			t.Fatalf("ReadDir(%q): %v", dir, err)
 		}
-		sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+		slices.SortFunc(entries, func(a, b DirEntry) int { return cmp.Compare(a.Name, b.Name) })
 		out[dir] = entries
 		for _, entry := range entries {
 			child := filepath.ToSlash(filepath.Join(dir, entry.Name))
@@ -262,7 +263,7 @@ func TestConcurrentStructuralWritesAndListings(t *testing.T) {
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		for round := 0; round < 300; round++ {
+		for round := range 300 {
 			// Listing may fail while the directory is renamed away; the point is
 			// that it must not crash.
 			_, _ = volume.ReadDir(ctx, names[round%dirs])
@@ -270,7 +271,7 @@ func TestConcurrentStructuralWritesAndListings(t *testing.T) {
 	}()
 	go func() {
 		defer wg.Done()
-		for round := 0; round < 300; round++ {
+		for round := range 300 {
 			from := names[round%dirs]
 			to := names[(round+1)%dirs]
 			_ = volume.Rename(ctx, from, to)
@@ -279,7 +280,7 @@ func TestConcurrentStructuralWritesAndListings(t *testing.T) {
 	}()
 	go func() {
 		defer wg.Done()
-		for round := 0; round < 300; round++ {
+		for round := range 300 {
 			dir := names[round%dirs]
 			path := filepath.Join(dir, "x")
 			_ = volume.Mkdir(ctx, path, 0o755)
@@ -439,7 +440,7 @@ func TestStructuralWriteDecodesOutsideTheLock(t *testing.T) {
 	locked := make(chan struct{})
 	go func() {
 		volume.mu.Lock()
-		//lint:ignore SA2001 acquiring the lock is the assertion
+		//nolint:staticcheck // acquiring the lock is the assertion
 		volume.mu.Unlock()
 		close(locked)
 	}()
@@ -466,7 +467,7 @@ func TestLockLoadedDirsStopsOnCancellation(t *testing.T) {
 		t.Fatalf("lockLoadedDirs with a cancelled context = %v, want context.Canceled", err)
 	}
 	volume.mu.Lock()
-	//lint:ignore SA2001 acquiring the lock is the assertion
+	//nolint:staticcheck // acquiring the lock is the assertion
 	volume.mu.Unlock()
 }
 

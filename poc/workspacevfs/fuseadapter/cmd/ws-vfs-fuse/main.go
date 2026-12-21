@@ -12,21 +12,25 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command ws-vfs-fuse mounts a workspace snapshot through Linux FUSE and can
-// run a process inside that mount. It is the sandbox-side workspace runtime
-// used by the k3d integration proof: mount before the workload starts, unmount
-// and save the overlay as a new snapshot when it ends.
+// Command ws-vfs-fuse mounts a workspace snapshot through Linux FUSE. It can
+// run a process inside that mount, or run as a sandbox sidecar that waits for
+// termination and snapshots the overlay. A small unix-socket control endpoint
+// lets the workspace driver trigger a snapshot at run boundaries.
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -35,6 +39,8 @@ import (
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/store"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
+
+const controlSocketName = "control.sock"
 
 func main() {
 	os.Exit(run())
@@ -48,12 +54,15 @@ func run() int {
 	cacheDir := fs.String("cache", "", "persistent read cache directory (optional)")
 	mountpoint := fs.String("mountpoint", "/workspace", "where the VFS is mounted")
 	readyFile := fs.String("ready-file", "", "write a readiness marker here after mount")
+	controlSocket := fs.String("control-socket", "", "unix socket directory for status/snapshot control (optional)")
 	snapshotIDFile := fs.String("snapshot-id-file", "", "write the saved snapshot ID here")
+	terminationMessageFile := fs.String("termination-message-file", "", "write snapshot result for the kubelet termination log here")
 	readOnly := fs.Bool("read-only", false, "refuse every mutation")
 	snapshotOnExit := fs.Bool("snapshot-on-exit", false, "save the modified tree as a new snapshot before exit")
 	directMount := fs.Bool("direct-mount", false, "mount through /dev/fuse directly without fusermount")
-	uid := fs.Uint("uid", 0, "uid reported for every entry (default: this process's)")
-	gid := fs.Uint("gid", 0, "gid reported for every entry (default: this process's)")
+	allowOther := fs.Bool("allow-other", false, "allow other users/containers to access the mount")
+	uid := fs.Uint("uid", 0, "uid reported for every entry (default: root)")
+	gid := fs.Uint("gid", 0, "gid reported for every entry (default: root)")
 	debug := fs.Bool("debug", false, "enable go-fuse request logging")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -66,7 +75,10 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "ws-vfs-fuse: --store, --snapshot, and --spool are required")
 		return 2
 	}
-
+	if err := os.MkdirAll(*storeDir, 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: create store dir: %v\n", err)
+		return 1
+	}
 	local, err := store.OpenLocal(*storeDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: open store: %v\n", err)
@@ -114,6 +126,7 @@ func run() int {
 		UID:         uint32(*uid),
 		GID:         uint32(*gid),
 		ReadOnly:    *readOnly,
+		AllowOther:  *allowOther,
 		DirectMount: *directMount,
 		Debug:       *debug,
 	})
@@ -124,6 +137,17 @@ func run() int {
 	if err := adapter.Mount(context.Background()); err != nil {
 		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: mount %s: %v\n", *mountpoint, err)
 		return 1
+	}
+
+	svc := &snapshotService{
+		volume:         volume,
+		initial:        *snapshot,
+		current:        *snapshot,
+		snapshotIDFile: *snapshotIDFile,
+	}
+	control := startControlServer(*controlSocket, svc)
+	if control != nil {
+		defer control.close()
 	}
 	if *readyFile != "" {
 		if err := os.MkdirAll(filepath.Dir(*readyFile), 0o755); err == nil {
@@ -162,29 +186,139 @@ func run() int {
 		}
 	}
 
+	var saveErr error
 	if *snapshotOnExit {
 		snapCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		result, err := volume.Snapshot(snapCtx)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "ws-vfs-fuse: save snapshot: %v\n", err)
+		_, saveErr = svc.save(snapCtx)
+		cancel()
+		if saveErr != nil {
+			fmt.Fprintf(os.Stderr, "ws-vfs-fuse: save snapshot: %v\n", saveErr)
 			if exitCode == 0 {
 				exitCode = 1
 			}
-		} else {
-			fmt.Fprintf(os.Stderr, "ws-vfs-fuse: saved snapshot %s files=%d dirs=%d symlinks=%d bytes=%d\n",
-				result.ID, result.Stats.Files, result.Stats.Dirs, result.Stats.Symlinks, result.Stats.Bytes)
-			if *snapshotIDFile != "" {
-				if err := os.WriteFile(*snapshotIDFile, []byte(result.ID+"\n"), 0o644); err != nil {
-					fmt.Fprintf(os.Stderr, "ws-vfs-fuse: write snapshot ID: %v\n", err)
-					if exitCode == 0 {
-						exitCode = 1
-					}
-				}
+		}
+	}
+	if *terminationMessageFile != "" {
+		msg := ""
+		if saveErr != nil {
+			msg = "error=" + saveErr.Error()
+		} else if *snapshotOnExit {
+			msg = "snapshot=" + svc.snapshot()
+		}
+		if msg != "" {
+			if err := writeTerminationMessage(*terminationMessageFile, msg); err != nil {
+				fmt.Fprintf(os.Stderr, "ws-vfs-fuse: write termination message: %v\n", err)
 			}
 		}
 	}
 	return exitCode
+}
+
+type snapshotService struct {
+	volume         *vfs.FS
+	initial        string
+	snapshotIDFile string
+
+	mu      sync.Mutex
+	current string
+}
+
+func (s *snapshotService) snapshot() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.current
+}
+
+// save serializes snapshot creation so a control-socket request and exit
+// cleanup cannot race and publish two competing IDs for the same state.
+func (s *snapshotService) save(ctx context.Context) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result, err := s.volume.Snapshot(ctx)
+	if err != nil {
+		return "", err
+	}
+	id := result.ID.String()
+	s.current = id
+	fmt.Fprintf(os.Stderr, "ws-vfs-fuse: saved snapshot %s files=%d dirs=%d symlinks=%d bytes=%d\n",
+		id, result.Stats.Files, result.Stats.Dirs, result.Stats.Symlinks, result.Stats.Bytes)
+	if s.snapshotIDFile != "" {
+		if err := os.MkdirAll(filepath.Dir(s.snapshotIDFile), 0o755); err == nil {
+			if err := os.WriteFile(s.snapshotIDFile, []byte(id+"\n"), 0o644); err != nil {
+				return id, fmt.Errorf("write snapshot ID: %w", err)
+			}
+		}
+	}
+	return id, nil
+}
+
+type controlServer struct {
+	listener net.Listener
+	server   *http.Server
+}
+
+func (c *controlServer) close() {
+	_ = c.server.Close()
+	_ = c.listener.Close()
+}
+
+func startControlServer(dir string, svc *snapshotService) *controlServer {
+	if dir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: create control dir: %v\n", err)
+		return nil
+	}
+	sock := filepath.Join(dir, controlSocketName)
+	_ = os.Remove(sock)
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: listen control socket: %v\n", err)
+		return nil
+	}
+	_ = os.Chmod(sock, 0o666)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{
+			"initial_snapshot": svc.initial,
+			"snapshot":         svc.snapshot(),
+		})
+	})
+	mux.HandleFunc("/snapshot", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+		defer cancel()
+		id, err := svc.save(ctx)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error(), "snapshot": svc.snapshot()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"snapshot": id})
+	})
+	srv := &http.Server{Handler: mux}
+	go func() {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			fmt.Fprintf(os.Stderr, "ws-vfs-fuse: control server: %v\n", err)
+		}
+	}()
+	return &controlServer{listener: ln, server: srv}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeTerminationMessage(path, msg string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(msg+"\n"), 0o644)
 }
 
 // runChild starts the workload inside the mounted filesystem and forwards
