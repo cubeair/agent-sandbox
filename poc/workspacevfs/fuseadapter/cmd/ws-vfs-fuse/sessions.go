@@ -25,6 +25,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -54,7 +55,7 @@ type sessionFlags struct {
 // runSessionMode serves per-session mounts until the process is signalled.
 // It never mounts anything before a session asks for it, so a warm pod can
 // start without knowing which snapshot it will host.
-func runSessionMode(_ context.Context, f sessionFlags, local *store.Local, cache *store.Cache) int {
+func runSessionMode(_ context.Context, f sessionFlags, snapshots store.SnapshotStore, writes store.Store, cache *store.Cache) int {
 	if err := os.MkdirAll(f.sessionRoot, 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: create session root: %v\n", err)
 		return 1
@@ -68,7 +69,8 @@ func runSessionMode(_ context.Context, f sessionFlags, local *store.Local, cache
 		direct:     f.directMount,
 		debug:      f.debug,
 		readOnly:   f.readOnly,
-		local:      local,
+		snapshots:  snapshots,
+		writes:     writes,
 		cache:      cache,
 	})
 	control := startSessionControlServer(f.controlSocket, mgr)
@@ -104,7 +106,8 @@ type sessionOptions struct {
 	direct     bool
 	debug      bool
 	readOnly   bool
-	local      *store.Local
+	snapshots  store.SnapshotStore
+	writes     store.Store
 	cache      *store.Cache
 }
 
@@ -163,7 +166,7 @@ func (m *sessionManager) emptySnapshot(ctx context.Context) (string, error) {
 			return
 		}
 		defer os.RemoveAll(dir)
-		result, err := vfs.Build(ctx, m.opts.local, m.opts.local, dir, vfs.BuildOptions{
+		result, err := vfs.Build(ctx, m.opts.snapshots, m.opts.writes, dir, vfs.BuildOptions{
 			Source: "empty session workspace",
 		})
 		if err != nil {
@@ -176,11 +179,35 @@ func (m *sessionManager) emptySnapshot(ctx context.Context) (string, error) {
 	return m.emptyID, m.emptyErr
 }
 
-// mount attaches a session workspace at <root>/<session_id>. If the session is
-// already mounted with the requested snapshot the call is a no-op; remounting
-// with another snapshot unmounts the old volume first, which is what a
+// resolveMountPath picks the directory a session is mounted at. The default is
+// <root>/<session_id>; a warm slot asks for its pre-created slot directory
+// under the same root instead, so the provider that already boots there sees
+// the session workspace at its own cwd.
+func (m *sessionManager) resolveMountPath(sessionID, mountPath string) (string, error) {
+	base, err := filepath.Abs(m.opts.root)
+	if err != nil {
+		return "", err
+	}
+	if mountPath == "" {
+		return filepath.Join(base, sessionID), nil
+	}
+	abs, err := filepath.Abs(mountPath)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(base, abs)
+	if err != nil || rel == "." || rel == ".." || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("mount path %q is outside session root %s", mountPath, base)
+	}
+	return abs, nil
+}
+
+// mount attaches a session workspace at <root>/<session_id> (or at mountPath
+// when the session adopted a warm slot). If the session is already mounted
+// with the requested snapshot at the same path the call is a no-op; remounting
+// with another snapshot or path unmounts the old volume first, which is what a
 // released and recreated session needs.
-func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot string) (string, error) {
+func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPath string) (string, error) {
 	if err := validateSessionID(sessionID); err != nil {
 		return "", err
 	}
@@ -194,10 +221,14 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot string) 
 	if !format.Digest(snapshot).Valid() {
 		return "", fmt.Errorf("invalid snapshot id %q", snapshot)
 	}
+	path, err := m.resolveMountPath(sessionID, mountPath)
+	if err != nil {
+		return "", err
+	}
 
 	m.mu.Lock()
 	if existing, ok := m.sessions[sessionID]; ok {
-		if existing.snapshot == snapshot {
+		if existing.snapshot == snapshot && existing.path == path {
 			m.mu.Unlock()
 			return snapshot, nil
 		}
@@ -211,14 +242,13 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot string) 
 		m.mu.Unlock()
 	}
 
-	path := filepath.Join(m.opts.root, sessionID)
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		return "", fmt.Errorf("create session workspace %s: %w", path, err)
 	}
 	volume, err := vfs.Open(ctx, vfs.Options{
-		Snapshots: m.opts.local,
+		Snapshots: m.opts.snapshots,
 		Objects:   m.opts.cache,
-		Writes:    m.opts.local,
+		Writes:    m.opts.writes,
 		ID:        format.Digest(snapshot),
 		SpoolDir:  m.opts.spool,
 		ReadOnly:  m.opts.readOnly,
@@ -338,6 +368,7 @@ func (m *sessionManager) status() map[string]string {
 type sessionRequest struct {
 	SessionID string `json:"session_id"`
 	Snapshot  string `json:"snapshot,omitempty"`
+	MountPath string `json:"mount_path,omitempty"`
 }
 
 // startSessionControlServer exposes the per-session mount/snapshot endpoints
@@ -374,15 +405,16 @@ func startSessionControlServer(dir string, mgr *sessionManager) *controlServer {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		defer cancel()
-		snapshot, err := mgr.mount(ctx, req.SessionID, req.Snapshot)
+		snapshot, err := mgr.mount(ctx, req.SessionID, req.Snapshot, req.MountPath)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		mountPath, _ := mgr.resolveMountPath(req.SessionID, req.MountPath)
 		writeJSON(w, http.StatusOK, map[string]string{
 			"session_id": req.SessionID,
 			"snapshot":   snapshot,
-			"path":       filepath.Join(mgr.opts.root, req.SessionID),
+			"path":       mountPath,
 		})
 	})
 	mux.HandleFunc("/sessions/snapshot", func(w http.ResponseWriter, r *http.Request) {

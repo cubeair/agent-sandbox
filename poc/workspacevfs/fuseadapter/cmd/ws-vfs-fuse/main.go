@@ -49,6 +49,8 @@ func main() {
 func run() int {
 	fs := flag.NewFlagSet("ws-vfs-fuse", flag.ContinueOnError)
 	storeDir := fs.String("store", "", "object store directory (required)")
+	remoteCAS := fs.String("remote-cas", "", "HTTP URL of a shared content-addressed store to read from and push new snapshots to (optional)")
+	casListen := fs.String("cas-listen", "", "serve the local store over the HTTP CAS protocol on this address and exit (optional test/helper mode)")
 	snapshot := fs.String("snapshot", "", "snapshot ID to serve (required)")
 	spool := fs.String("spool", "", "directory for overlay materialization (required)")
 	cacheDir := fs.String("cache", "", "persistent read cache directory (optional)")
@@ -71,7 +73,7 @@ func run() int {
 		}
 		return 2
 	}
-	if *storeDir == "" || *spool == "" || (*sessionRoot == "" && *snapshot == "") {
+	if *storeDir == "" || (*casListen == "" && (*spool == "" || (*sessionRoot == "" && *snapshot == ""))) {
 		fs.Usage()
 		fmt.Fprintln(os.Stderr, "ws-vfs-fuse: --store and --spool are required, and either --snapshot or --session-root")
 		return 2
@@ -85,8 +87,32 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: open store: %v\n", err)
 		return 1
 	}
+	if *casListen != "" {
+		// Helper mode: expose this store as a shared HTTP CAS so several pods
+		// with independent local stores can exchange snapshots.
+		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: serving store %s as CAS on %s\n", *storeDir, *casListen)
+		if err := http.ListenAndServe(*casListen, store.HTTPHandler(local)); err != nil {
+			fmt.Fprintf(os.Stderr, "ws-vfs-fuse: serve CAS: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	var source store.Source = local
+	var snapshots store.SnapshotStore = local
+	var writes store.Store = local
+	if *remoteCAS != "" {
+		remote, rerr := store.NewHTTPClient(*remoteCAS, nil)
+		if rerr != nil {
+			fmt.Fprintf(os.Stderr, "ws-vfs-fuse: remote CAS: %v\n", rerr)
+			return 1
+		}
+		mirror := &store.Mirror{Local: local, Remote: remote}
+		source = &store.FallbackSource{Primary: local, Secondary: remote}
+		snapshots = mirror
+		writes = mirror
+	}
 	cache, err := store.OpenCache(store.CacheOptions{
-		Source:      local,
+		Source:      source,
 		MemoryBytes: 64 << 20,
 		DiskDir:     *cacheDir,
 		DiskBytes:   512 << 20,
@@ -115,7 +141,7 @@ func run() int {
 			directMount:            *directMount,
 			readOnly:               *readOnly,
 			debug:                  *debug,
-		}, local, cache)
+		}, snapshots, writes, cache)
 	}
 	if err := os.MkdirAll(*mountpoint, 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: create mountpoint: %v\n", err)
@@ -123,9 +149,9 @@ func run() int {
 	}
 
 	volume, err := vfs.Open(context.Background(), vfs.Options{
-		Snapshots: local,
+		Snapshots: snapshots,
 		Objects:   cache,
-		Writes:    local,
+		Writes:    writes,
 		ID:        format.Digest(*snapshot),
 		SpoolDir:  *spool,
 		ReadOnly:  *readOnly,
