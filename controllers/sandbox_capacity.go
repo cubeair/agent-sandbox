@@ -159,7 +159,7 @@ func (r *SandboxReconciler) admitCapacity(ctx context.Context, sandbox *sandboxv
 		asmetrics.RecordCapacityDecision(time.Since(start), sandbox.Namespace, result)
 	}()
 
-	cost, err := capacity.PodRequirements(&sandbox.Spec.PodTemplate.Spec)
+	cost, err := capacity.PodRequirementsWithWorkspace(&sandbox.Spec.PodTemplate.Spec, sandbox.Spec.Workspace)
 	if err != nil {
 		// No declared upper bound means the Sandbox could take the whole Node,
 		// so it cannot be admitted and there is nothing to reserve.
@@ -276,13 +276,13 @@ func (r *SandboxReconciler) waitingSandboxes(ctx context.Context, sandbox *sandb
 			// Suspended and deleting Sandboxes keep their reservation until the
 			// Pod is gone, so their owner still occupies that capacity for
 			// fair-share accounting.
-			ownerUsage[peer.Namespace] = ownerUsage[peer.Namespace].Add(capacity.TemplateCost(&peer.Spec.PodTemplate.Spec))
+			ownerUsage[peer.Namespace] = ownerUsage[peer.Namespace].Add(capacity.TemplateCostWithWorkspace(&peer.Spec.PodTemplate.Spec, peer.Spec.Workspace))
 			continue
 		}
 		if !peer.DeletionTimestamp.IsZero() || peer.Spec.OperatingMode == sandboxv1beta1.SandboxOperatingModeSuspended {
 			continue
 		}
-		cost, err := capacity.PodRequirements(&peer.Spec.PodTemplate.Spec)
+		cost, err := capacity.PodRequirementsWithWorkspace(&peer.Spec.PodTemplate.Spec, peer.Spec.Workspace)
 		if err != nil {
 			// A Sandbox that cannot be admitted does not hold capacity back.
 			continue
@@ -406,7 +406,7 @@ func (r *SandboxReconciler) RebuildCapacity(ctx context.Context) (int, error) {
 		if _, ok := backed[sandbox.UID]; !ok || !sandbox.DeletionTimestamp.IsZero() {
 			continue
 		}
-		gate.ledger.Hold(sandbox.UID, client.ObjectKeyFromObject(sandbox), capacity.TemplateCost(&sandbox.Spec.PodTemplate.Spec))
+		gate.ledger.Hold(sandbox.UID, client.ObjectKeyFromObject(sandbox), capacity.TemplateCostWithWorkspace(&sandbox.Spec.PodTemplate.Spec, sandbox.Spec.Workspace))
 		seeded++
 	}
 	// Pods of deleted Sandboxes are intentionally not held here; budget charges

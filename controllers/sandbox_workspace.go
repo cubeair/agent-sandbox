@@ -20,10 +20,10 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/utils/ptr"
 
 	sandboxv1beta1 "sigs.k8s.io/agent-sandbox/api/v1beta1"
+	"sigs.k8s.io/agent-sandbox/internal/capacity"
 )
 
 const (
@@ -32,13 +32,12 @@ const (
 	// WorkspaceVFSDefaultMountPath is the workload-visible workspace path when unset.
 	WorkspaceVFSDefaultMountPath = "/workspace"
 	// WorkspaceVFSDebugAnnotation enables go-fuse debug logging for troubleshooting.
-	WorkspaceVFSDebugAnnotation  = "agents.x-k8s.io/workspace-vfs-debug"
-	workspaceVFSVolumeName       = "workspace-vfs-workspace"
-	workspaceVFSStoreVolumeName  = "workspace-vfs-store"
-	workspaceVFSControlVolume    = "workspace-vfs-control"
-	workspaceVFSDeviceVolumeName = "workspace-vfs-fuse"
-	workspaceVFSControlPath      = "/run/ws-vfs"
-	workspaceVFSRuntimeDir       = "/var/lib/ws-vfs"
+	WorkspaceVFSDebugAnnotation = "agents.x-k8s.io/workspace-vfs-debug"
+	workspaceVFSVolumeName      = "workspace-vfs-workspace"
+	workspaceVFSStoreVolumeName = "workspace-vfs-store"
+	workspaceVFSControlVolume   = "workspace-vfs-control"
+	workspaceVFSControlPath     = "/run/ws-vfs"
+	workspaceVFSRuntimeDir      = "/var/lib/ws-vfs"
 )
 
 // ApplyWorkspaceVFS injects the VFS sidecar and shared volumes into a Sandbox
@@ -78,7 +77,7 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 	}
 	for _, volume := range spec.Volumes {
 		switch volume.Name {
-		case workspaceVFSVolumeName, workspaceVFSStoreVolumeName, workspaceVFSControlVolume, workspaceVFSDeviceVolumeName:
+		case workspaceVFSVolumeName, workspaceVFSStoreVolumeName, workspaceVFSControlVolume:
 			return fmt.Errorf("volume name %q is reserved for workspace.vfs", volume.Name)
 		}
 	}
@@ -113,18 +112,6 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 			Name: workspaceVFSControlVolume,
 			VolumeSource: corev1.VolumeSource{
 				EmptyDir: &corev1.EmptyDirVolumeSource{},
-			},
-		},
-		// Kubernetes has no portable /dev/fuse device plugin in-tree. The
-		// local/k3d profile exposes the host device to the trusted sidecar only;
-		// workload containers never receive it.
-		corev1.Volume{
-			Name: workspaceVFSDeviceVolumeName,
-			VolumeSource: corev1.VolumeSource{
-				HostPath: &corev1.HostPathVolumeSource{
-					Path: "/dev/fuse",
-					Type: ptr.To(corev1.HostPathCharDev),
-				},
 			},
 		},
 	)
@@ -168,11 +155,14 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 			// system component isolated from user workloads; production clusters
 			// can later replace it with a CSI/device-plugin workspace volume.
 			// It must also override any pod-level runAsNonRoot/runAsUser so the
-			// mount and the persistent store are accessed as root.
-			Privileged:   new(true),
-			RunAsUser:    ptr.To[int64](0),
-			RunAsGroup:   ptr.To[int64](0),
-			RunAsNonRoot: new(false),
+			// mount and the persistent store are accessed as root. A privileged
+			// container already receives /dev/fuse, so no hostPath device mount
+			// is needed, and the sidecar root filesystem stays read-only.
+			Privileged:             new(true),
+			RunAsUser:              ptr.To[int64](0),
+			RunAsGroup:             ptr.To[int64](0),
+			RunAsNonRoot:           new(false),
+			ReadOnlyRootFilesystem: new(true),
 		},
 		StartupProbe: &corev1.Probe{
 			ProbeHandler: corev1.ProbeHandler{
@@ -189,16 +179,7 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 			PeriodSeconds:  2,
 			TimeoutSeconds: 2,
 		},
-		Resources: corev1.ResourceRequirements{
-			Requests: corev1.ResourceList{
-				corev1.ResourceCPU:    resource.MustParse("25m"),
-				corev1.ResourceMemory: resource.MustParse("32Mi"),
-			},
-			Limits: corev1.ResourceList{
-				corev1.ResourceCPU:    resource.MustParse("100m"),
-				corev1.ResourceMemory: resource.MustParse("128Mi"),
-			},
-		},
+		Resources:                capacity.WorkspaceVFSSidecarResources(),
 		TerminationMessagePath:   corev1.TerminationMessagePathDefault,
 		TerminationMessagePolicy: corev1.TerminationMessageReadFile,
 		VolumeMounts: []corev1.VolumeMount{
@@ -209,10 +190,6 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 			{
 				Name:      workspaceVFSControlVolume,
 				MountPath: workspaceVFSControlPath,
-			},
-			{
-				Name:      workspaceVFSDeviceVolumeName,
-				MountPath: "/dev/fuse",
 			},
 			{
 				Name:             workspaceVFSVolumeName,

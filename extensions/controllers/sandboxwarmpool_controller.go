@@ -944,7 +944,7 @@ func (r *SandboxWarmPoolReconciler) capacityTarget(
 	template *extensionsv1beta1.SandboxTemplate,
 	desired int32,
 ) (target int32, reason, message string, err error) {
-	slot, err := capacity.PodRequirements(&template.Spec.PodTemplate.Spec)
+	slot, err := capacity.PodRequirementsWithWorkspace(&template.Spec.PodTemplate.Spec, template.Spec.Workspace)
 	if err != nil {
 		if _, missing := errors.AsType[*capacity.MissingLimitsError](err); missing {
 			return 0, sandboxv1beta1.SandboxReasonMissingLimits,
@@ -1011,7 +1011,7 @@ func (r *SandboxWarmPoolReconciler) queuedSandboxCost(ctx context.Context, own m
 		if r.Capacity.HasReservation(sb.UID) || sandboxHasBackingPod(sb) {
 			continue
 		}
-		cost, err := capacity.PodRequirements(&sb.Spec.PodTemplate.Spec)
+		cost, err := capacity.PodRequirementsWithWorkspace(&sb.Spec.PodTemplate.Spec, sb.Spec.Workspace)
 		if err != nil {
 			// A Sandbox that cannot be admitted does not hold capacity back.
 			continue

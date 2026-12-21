@@ -79,8 +79,17 @@ func TestApplyWorkspaceVFSInjectsSidecarAndSharedMounts(t *testing.T) {
 	}
 	if sidecar.SecurityContext.RunAsUser == nil || *sidecar.SecurityContext.RunAsUser != 0 ||
 		sidecar.SecurityContext.RunAsGroup == nil || *sidecar.SecurityContext.RunAsGroup != 0 ||
-		sidecar.SecurityContext.RunAsNonRoot == nil || *sidecar.SecurityContext.RunAsNonRoot {
-		t.Fatalf("sidecar security context must override pod-level non-root identity: %+v", sidecar.SecurityContext)
+		sidecar.SecurityContext.RunAsNonRoot == nil || *sidecar.SecurityContext.RunAsNonRoot ||
+		sidecar.SecurityContext.ReadOnlyRootFilesystem == nil || !*sidecar.SecurityContext.ReadOnlyRootFilesystem {
+		t.Fatalf("sidecar security context must be root + read-only root filesystem: %+v", sidecar.SecurityContext)
+	}
+	if len(spec.Volumes) != 3 {
+		t.Fatalf("expected workspace/store/control volumes only (no hostPath), got %+v", spec.Volumes)
+	}
+	for _, v := range spec.Volumes {
+		if v.HostPath != nil {
+			t.Fatalf("workspace injection must not add hostPath volume: %+v", v)
+		}
 	}
 	if sidecar.StartupProbe == nil {
 		t.Fatalf("sidecar needs a startup probe to gate workload start")
@@ -106,7 +115,7 @@ func TestApplyWorkspaceVFSInjectsSidecarAndSharedMounts(t *testing.T) {
 				t.Errorf("workload workspace mount propagation = %v", vm.MountPropagation)
 			}
 		}
-		if vm.Name == workspaceVFSDeviceVolumeName {
+		if vm.MountPath == "/dev/fuse" {
 			t.Errorf("workload container must not mount /dev/fuse")
 		}
 		if vm.MountPath == workspaceVFSControlPath {
@@ -116,7 +125,7 @@ func TestApplyWorkspaceVFSInjectsSidecarAndSharedMounts(t *testing.T) {
 	if !shared || !control {
 		t.Fatalf("workload mounts shared=%v control=%v; want both", shared, control)
 	}
-	var sidecarShared, sidecarStore, sidecarDevice bool
+	var sidecarShared, sidecarStore bool
 	for _, vm := range sidecar.VolumeMounts {
 		switch vm.Name {
 		case workspaceVFSVolumeName:
@@ -126,12 +135,12 @@ func TestApplyWorkspaceVFSInjectsSidecarAndSharedMounts(t *testing.T) {
 			}
 		case workspaceVFSStoreVolumeName:
 			sidecarStore = true
-		case workspaceVFSDeviceVolumeName:
-			sidecarDevice = true
+		case "workspace-vfs-fuse":
+			t.Errorf("sidecar must not need a hostPath fuse device mount")
 		}
 	}
-	if !sidecarShared || !sidecarStore || !sidecarDevice {
-		t.Fatalf("sidecar mounts shared=%v store=%v device=%v; want all", sidecarShared, sidecarStore, sidecarDevice)
+	if !sidecarShared || !sidecarStore {
+		t.Fatalf("sidecar mounts shared=%v store=%v; want both", sidecarShared, sidecarStore)
 	}
 
 	volumes := map[string]corev1.Volume{}
@@ -141,9 +150,6 @@ func TestApplyWorkspaceVFSInjectsSidecarAndSharedMounts(t *testing.T) {
 	claim := volumes[workspaceVFSStoreVolumeName].PersistentVolumeClaim
 	if claim == nil || claim.ClaimName != "workspace-store-ws-sandbox" {
 		t.Fatalf("store claim = %+v, want generated workspace-store-ws-sandbox", claim)
-	}
-	if dev := volumes[workspaceVFSDeviceVolumeName].HostPath; dev == nil || dev.Path != "/dev/fuse" || dev.Type == nil || *dev.Type != corev1.HostPathCharDev {
-		t.Fatalf("fuse device volume = %+v", dev)
 	}
 }
 
