@@ -12,6 +12,7 @@ fuseadapter/            platform-independent: ops, node, file, inode, attr, errn
   transport_darwin.go   FUSE is not available; use the nfs package
   transport_other.go    no transport
   cmd/ws-vfs-nfs/       serves one snapshot over NFS and prints the mount command
+  cmd/ws-vfs-fuse/      mounts a snapshot over Linux FUSE and runs a workload inside it
 ```
 
 ## Status
@@ -51,6 +52,18 @@ CGO_ENABLED=0 go run ./cmd/ws-vfs-nfs --store /path/to/store --snapshot <id>
 
 It prints the port and the exact `mount` command for macOS and for a privileged
 Linux host.
+
+`cmd/ws-vfs-fuse` is the sandbox-side Linux runtime used by the k3d integration
+proof. It mounts a snapshot at `--mountpoint`, optionally runs a command inside
+that mount, unmounts on exit, and with `--snapshot-on-exit` saves the overlay as
+a new snapshot and writes its ID to `--snapshot-id-file`:
+
+```console
+CGO_ENABLED=0 go build -o ws-vfs-fuse ./cmd/ws-vfs-fuse
+./ws-vfs-fuse --store /path/to/store --snapshot <id> --spool /tmp/spool \
+  --mountpoint /workspace --direct-mount --snapshot-on-exit \
+  --snapshot-id-file /tmp/new-snapshot.id -- /bin/sh -c 'ls /workspace'
+```
 
 ## Build and test
 
