@@ -21,7 +21,10 @@ import "fmt"
 // hang or a silently wrong answer rather than a slower mount.
 const (
 	// DarwinOptions is the option list for macOS, the primary path.
-	DarwinOptions = "vers=3,tcp,nolocks,noacl,nobrowse,nosuid,nodev," +
+	// locallocks rather than nolocks: nolocks makes flock and fcntl return
+	// ENOTSUP, which breaks tools such as Go and git. The server serves no NLM,
+	// so the client satisfies locks locally for this single-user loopback mount.
+	DarwinOptions = "vers=3,tcp,locallocks,noacl,nobrowse,nosuid,nodev," +
 		"rsize=131072,wsize=131072,hard,intr,actimeo=1"
 
 	// LinuxOptions is for a privileged Linux check. It is not a delivery
@@ -54,8 +57,9 @@ const MountHelp = `Mount options and why each one is required:
                different state machine; it is not implemented here.
   port/mountport  Both name the same listener. Passing them explicitly means
                the client never asks rpcbind, which this server does not run.
-  nolocks      The server implements no NLM. Without this the client starts
-               lockd/statd traffic that cannot succeed.
+  locallocks   The server implements no NLM, so network locks cannot work.
+               Locallocks satisfies flock/fcntl in the local VFS instead of
+               failing with ENOTSUP; locks are not shared between clients.
   noacl        No NFSACL side program is served.
   nobrowse     Stops Finder and Spotlight from walking the whole tree, which
                would turn a metadata-only mount into a full materialization.

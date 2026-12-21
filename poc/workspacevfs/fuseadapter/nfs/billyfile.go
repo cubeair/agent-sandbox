@@ -125,7 +125,7 @@ func (f *File) Close() error {
 }
 
 // Lock and Unlock are refused rather than silently accepted. The mount uses
-// nolocks, so the client handles locking locally; a server-side lock table
+// locallocks, so the client handles locking locally; a server-side lock table
 // would claim a guarantee this transport does not provide.
 func (f *File) Lock() error { return billy.ErrNotSupported }
 

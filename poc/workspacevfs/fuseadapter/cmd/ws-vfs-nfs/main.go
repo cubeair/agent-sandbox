@@ -52,6 +52,8 @@ func run() error {
 	uid := flag.Uint("uid", 0, "uid reported for every entry (default: this process's)")
 	gid := flag.Uint("gid", 0, "gid reported for every entry (default: this process's)")
 	readOnly := flag.Bool("read-only", false, "refuse every mutation")
+	caseFold := flag.Bool("case-fold", false, "resolve missing names case-insensitively for a case-insensitive client volume")
+	snapshotOnExit := flag.Bool("snapshot-on-exit", false, "write the modified tree as a new snapshot when the server stops")
 	handleLimit := flag.Int("handle-limit", nfs.DefaultHandleLimit, "opaque handle cache size")
 	mountpoint := flag.String("mountpoint", "/Volumes/wsvfs", "where the client mounts the export")
 	flag.Parse()
@@ -96,6 +98,7 @@ func run() error {
 		Provider:    fuseadapter.NewCoreProvider(volume, *spool),
 		SpoolDir:    *spool,
 		ReadOnly:    *readOnly,
+		CaseFold:    *caseFold,
 		UID:         uint32(*uid),
 		GID:         uint32(*gid),
 		HandleLimit: *handleLimit,
@@ -114,5 +117,18 @@ func run() error {
 	<-ctx.Done()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return server.Shutdown(shutdownCtx)
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+	if *snapshotOnExit {
+		snapshotCtx, cancelSnapshot := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancelSnapshot()
+		result, err := volume.Snapshot(snapshotCtx)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Saved snapshot %s (files=%d dirs=%d symlinks=%d bytes=%d)\n",
+			result.ID, result.Stats.Files, result.Stats.Dirs, result.Stats.Symlinks, result.Stats.Bytes)
+	}
+	return nil
 }

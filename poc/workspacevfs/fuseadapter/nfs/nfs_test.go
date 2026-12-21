@@ -622,6 +622,55 @@ func readAll(target *nfsclient.Target, path string) ([]byte, error) {
 	}
 }
 
+// TestCaseFoldLookupAndCreate pins the two halves of case folding. A lookup
+// finds an existing entry under a different spelling, while a create may name
+// a final component that does not exist yet and must not be folded.
+func TestCaseFoldLookupAndCreate(t *testing.T) {
+	base := newTestEnv(t, false)
+	ctx := context.Background()
+	server, err := Serve(ctx, Config{
+		Provider:           fuseadapter.NewCoreProvider(base.volume, base.spool),
+		SpoolDir:           base.spool,
+		CaseFold:           true,
+		UID:                1000,
+		GID:                1000,
+		HandleLimit:        1024,
+		ConcurrentHandlers: 4,
+	})
+	if err != nil {
+		t.Fatalf("serve case-fold: %v", err)
+	}
+	t.Cleanup(func() { _ = server.Shutdown(context.Background()) })
+	client, err := nfsclient.DialServiceAtPort("127.0.0.1", server.Port())
+	if err != nil {
+		t.Fatalf("dial case-fold: %v", err)
+	}
+	mounter := &nfsclient.Mount{Client: client}
+	target, err := mounter.Mount("/", rpc.AuthNull)
+	if err != nil {
+		t.Fatalf("mount case-fold: %v", err)
+	}
+	t.Cleanup(func() { _ = mounter.Unmount() })
+
+	got, err := readAll(target, "HELLO.TXT")
+	if err != nil {
+		t.Fatalf("case-fold lookup: %v", err)
+	}
+	if string(got) != "hello world\n" {
+		t.Fatalf("case-fold lookup content = %q", got)
+	}
+	if err := writeAll(target, "created.txt", []byte("created\n")); err != nil {
+		t.Fatalf("case-fold create: %v", err)
+	}
+	got, err = readAll(target, "CREATED.TXT")
+	if err != nil {
+		t.Fatalf("read created file: %v", err)
+	}
+	if string(got) != "created\n" {
+		t.Fatalf("created file content = %q", got)
+	}
+}
+
 // TestSetattr covers assertion 10: size truncates, mode is now stored and
 // persists, owner is refused with PERM, and times are refused with NOTSUPP.
 func TestSetattr(t *testing.T) {

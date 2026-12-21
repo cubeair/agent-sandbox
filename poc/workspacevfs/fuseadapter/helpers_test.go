@@ -48,7 +48,7 @@ func TestErrnoMapping(t *testing.T) {
 		{"chunk corrupt", vfs.ErrChunkCorrupt, syscall.EIO},
 		{"corrupt manifest", vfs.ErrCorruptManifest, syscall.EIO},
 		{"case collision", vfs.ErrCaseCollision, syscall.EINVAL},
-		{"unsupported", vfs.ErrUnsupported, syscall.ENOTSUP},
+		{"unsupported", vfs.ErrUnsupported, syscall.EOPNOTSUPP},
 		{"permission", os.ErrPermission, syscall.EACCES},
 		{"context canceled", context.Canceled, syscall.EINTR},
 		{"deadline", context.DeadlineExceeded, syscall.ETIMEDOUT},

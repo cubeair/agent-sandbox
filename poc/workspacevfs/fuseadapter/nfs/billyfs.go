@@ -16,6 +16,7 @@ package nfsmount
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -87,7 +88,7 @@ func (b *FileSystem) OpenFile(filename string, flag int, perm os.FileMode) (bill
 }
 
 func (b *FileSystem) open(filename string, flag int, perm os.FileMode) (billy.File, error) {
-	rel, err := b.sem.Resolve(b.ctx, filename)
+	rel, err := b.resolvePath(filename, flag&os.O_CREATE != 0)
 	if err != nil {
 		return nil, osPathError("open", filename, err)
 	}
@@ -158,13 +159,24 @@ func (b *FileSystem) ReadDir(path string) ([]os.FileInfo, error) {
 	return out, nil
 }
 
+// resolvePath resolves an existing path with case folding when enabled. A
+// creation that names a missing final component falls back to folding only the
+// parent, because the new name has no existing spelling to match.
+func (b *FileSystem) resolvePath(filename string, create bool) (string, error) {
+	rel, err := b.sem.Resolve(b.ctx, filename)
+	if err == nil || !create || !errors.Is(err, vfs.ErrNotFound) {
+		return rel, err
+	}
+	return b.sem.ResolveParent(b.ctx, filename)
+}
+
 // MkdirAll creates one directory. The parent must exist.
 //
 // NFS MKDIR means "make this directory", not "make every missing parent".
 // Creating intermediates would accept paths the client never proved, so the
 // call goes to ops.Mkdir, which is single level.
 func (b *FileSystem) MkdirAll(filename string, perm os.FileMode) error {
-	rel, err := b.sem.Resolve(b.ctx, filename)
+	rel, err := b.resolvePath(filename, true)
 	if err != nil {
 		return osPathError("mkdir", filename, err)
 	}
@@ -188,7 +200,7 @@ func (b *FileSystem) Rename(oldpath, newpath string) error {
 	if err != nil {
 		return osPathError("rename", oldpath, err)
 	}
-	to, err := b.sem.Resolve(b.ctx, newpath)
+	to, err := b.resolvePath(newpath, true)
 	if err != nil {
 		return osPathError("rename", newpath, err)
 	}
@@ -212,7 +224,7 @@ func (b *FileSystem) Remove(filename string) error {
 }
 
 func (b *FileSystem) Symlink(target, link string) error {
-	rel, err := b.sem.Resolve(b.ctx, link)
+	rel, err := b.resolvePath(link, true)
 	if err != nil {
 		return osPathError("symlink", link, err)
 	}

@@ -114,6 +114,38 @@ func (o *Ops) Resolve(ctx context.Context, p string) (string, error) {
 	if _, err := o.provider.Lstat(ctx, rel); err == nil {
 		return rel, nil
 	}
+	return o.fold(ctx, rel)
+}
+
+// ResolveParent folds only the existing parent components and leaves the final
+// entry name unchanged. Create, mkdir, symlink, and rename targets name an
+// entry that does not exist yet, so folding the final component would turn a
+// valid creation into ENOENT.
+func (o *Ops) ResolveParent(ctx context.Context, p string) (string, error) {
+	rel, err := Resolve(p)
+	if err != nil || !o.cfg.CaseFold || rel == "" {
+		return rel, err
+	}
+	parent, base := Parent(rel), Base(rel)
+	if parent == "" {
+		return base, nil
+	}
+	resolvedParent, err := o.Resolve(ctx, parent)
+	if err != nil {
+		return "", err
+	}
+	return Join(resolvedParent, base), nil
+}
+
+func (o *Ops) resolveWrite(ctx context.Context, p string) (string, error) {
+	rel, err := o.Resolve(ctx, p)
+	if err == nil || !errors.Is(err, vfs.ErrNotFound) {
+		return rel, err
+	}
+	return o.ResolveParent(ctx, p)
+}
+
+func (o *Ops) fold(ctx context.Context, rel string) (string, error) {
 	// Fold one component at a time so "Docs/readme.md" finds "docs/README.md"
 	// without listing directories the path does not name.
 	o.foldMu.Lock()
@@ -204,7 +236,7 @@ func (o *Ops) Create(ctx context.Context, dir, name string, flag int, perm os.Fi
 	if err := ValidName(name); err != nil {
 		return nil, Attr{}, err
 	}
-	rel, err := o.Resolve(ctx, Join(dir, name))
+	rel, err := o.resolveWrite(ctx, Join(dir, name))
 	if err != nil {
 		return nil, Attr{}, err
 	}
@@ -230,7 +262,7 @@ func (o *Ops) Mkdir(ctx context.Context, dir, name string, mode os.FileMode) (At
 	if err := ValidName(name); err != nil {
 		return Attr{}, err
 	}
-	rel, err := o.Resolve(ctx, Join(dir, name))
+	rel, err := o.resolveWrite(ctx, Join(dir, name))
 	if err != nil {
 		return Attr{}, err
 	}
@@ -248,7 +280,7 @@ func (o *Ops) Symlink(ctx context.Context, dir, name, target string) (Attr, erro
 	if err := ValidName(name); err != nil {
 		return Attr{}, err
 	}
-	rel, err := o.Resolve(ctx, Join(dir, name))
+	rel, err := o.resolveWrite(ctx, Join(dir, name))
 	if err != nil {
 		return Attr{}, err
 	}
@@ -382,7 +414,7 @@ func (o *Ops) RenamePath(ctx context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
-	toRel, err := o.Resolve(ctx, to)
+	toRel, err := o.resolveWrite(ctx, to)
 	if err != nil {
 		return err
 	}

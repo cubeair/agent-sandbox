@@ -29,7 +29,7 @@ func TestMountCommandPinsOptions(t *testing.T) {
 		"port=4242",
 		"mountport=4242",
 		"vers=3",
-		"nolocks",
+		"locallocks",
 		"noacl",
 		"nobrowse",
 		"actimeo=1",
@@ -53,6 +53,9 @@ func TestMountCommandPinsOptions(t *testing.T) {
 	}
 	if strings.Contains(linux, "nolocks") {
 		t.Errorf("linux mount command uses the macOS spelling nolocks: %q", linux)
+	}
+	if strings.Contains(linux, "locallocks") {
+		t.Errorf("linux mount command uses the macOS-only option locallocks: %q", linux)
 	}
 }
 

@@ -67,7 +67,7 @@ func TestErrnoIsTheOnlyMapping(t *testing.T) {
 		{vfs.ErrExists, syscall.EEXIST},
 		{vfs.ErrChunkCorrupt, syscall.EIO},
 		{vfs.ErrSymlinkLoop, syscall.ELOOP},
-		{vfs.ErrUnsupported, syscall.ENOTSUP},
+		{vfs.ErrUnsupported, syscall.EOPNOTSUPP},
 		{fmt.Errorf("stat x: %w", vfs.ErrNotFound), syscall.ENOENT},
 		{nil, 0},
 	}
