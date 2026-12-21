@@ -26,7 +26,7 @@ Record before starting:
 ## Operations
 
 - [ ] 4. `echo >> f`, `cp`, `mv`, `rm`, and `mkdir -p a/b/c` behave as they do on local APFS. Record any difference.
-- [ ] 5. `truncate -s 0 f` takes effect. `chmod 600 f` succeeds and `ls -l` shows `600`; after remounting the same snapshot the mode is still `600`. `chown` and `touch -m` fail with a permission or not-supported error rather than succeeding silently.
+- [ ] 5. `truncate -s 0 f` takes effect. `chmod 600 f` succeeds and `ls -l` shows `600`; after remounting the same snapshot the mode is still `600`. `chown` fails with a permission error rather than succeeding silently. `touch`, `touch -m`, and `touch -t` succeed and the requested timestamp persists after remount and snapshot restore.
 - [ ] 6. `git init && git add . && git commit` succeeds on the mount, and `git status` is correct afterwards.
 - [ ] 7. `python3 -c "open('f').read()"`, `grep -r`, and `head -1` all work.
 - [ ] 8. `find . -name '*.go' | head` does not trigger a full materialization. Record the spool size before and after, and the bytes fetched if the server reports them.
