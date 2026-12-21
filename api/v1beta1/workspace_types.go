@@ -34,19 +34,28 @@ type WorkspaceVFS struct {
 	StoreClaimName string `json:"storeClaimName"`
 
 	// snapshot is the immutable VFS snapshot ID mounted when the Sandbox starts.
-	// +kubebuilder:validation:MinLength=1
-	Snapshot string `json:"snapshot"`
+	// It is required in single-mount mode and ignored in session mode, where a
+	// driver mounts and snapshots each session workspace on demand.
+	// +optional
+	Snapshot string `json:"snapshot,omitempty"`
 
 	// image is the container image that provides the ws-vfs-fuse runtime.
 	// +kubebuilder:validation:MinLength=1
 	Image string `json:"image"`
 
 	// mountPath is where workload containers see the mounted workspace.
-	// Defaults to /workspace.
+	// Defaults to /workspace. In session mode it is the root directory under
+	// which per-session workspaces are mounted.
 	// +kubebuilder:validation:Pattern=`^/`
 	// +kubebuilder:default=/workspace
 	// +optional
 	MountPath string `json:"mountPath,omitempty"`
+
+	// sessionMode starts the sidecar without a fixed snapshot and lets an
+	// external workspace driver mount and snapshot one workspace per session
+	// over the control socket. Used by multi-session runtimes such as Chamber.
+	// +optional
+	SessionMode bool `json:"sessionMode,omitempty"`
 
 	// readOnly mounts the snapshot read-only and rejects mutations.
 	// +optional

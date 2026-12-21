@@ -273,6 +273,18 @@ func (n *Node) Access(_ context.Context, _ uint32) syscall.Errno {
 	return 0
 }
 
+// Fsync on a directory is a no-op: entries are published immediately, so there
+// is nothing buffered to sync. Tools such as Node's write-file-atomic fsync the
+// parent directory of a rename and fail when a filesystem answers ENOTSUP.
+func (n *Node) Fsync(_ context.Context, _ fs.FileHandle, _ uint32) syscall.Errno {
+	return 0
+}
+
+// Flush on a directory is a no-op for the same reason.
+func (n *Node) Flush(_ context.Context, _ fs.FileHandle) syscall.Errno {
+	return 0
+}
+
 // Symlink creates a link. The target is stored verbatim; the next snapshot
 // records it as a symlink entry.
 func (n *Node) Symlink(ctx context.Context, target, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
@@ -290,16 +302,21 @@ func (n *Node) Mknod(_ context.Context, _ string, _ uint32, _ uint32, _ *fuse.En
 	return nil, syscall.ENOTSUP
 }
 
-// Link refuses a hard link. The snapshot format describes links by target, so a
-// second name for one inode has no representation. The refusal goes through the
-// shared semantics layer, which answers EROFS on a read-only mount and
-// EOPNOTSUPP on a writable one.
-func (n *Node) Link(ctx context.Context, target fs.InodeEmbedder, name string, _ *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+// Link creates a second name for a file's content. The core materializes it as
+// an independent copy because snapshots have no inode identity; the kernel
+// expects the newly created inode back on success.
+func (n *Node) Link(ctx context.Context, target fs.InodeEmbedder, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	existing := ""
 	if node, ok := target.(*Node); ok {
 		existing = node.path()
 	}
-	return nil, n.operations().link(ctx, n.path(), name, existing)
+	attr, e := n.operations().link(ctx, n.path(), name, existing)
+	if e != 0 {
+		return nil, e
+	}
+	child := n.newChild(ctx, name, attr)
+	n.state.fillEntry(out, attr, child.ino)
+	return child.EmbeddedInode(), 0
 }
 
 // Getxattr is unsupported.

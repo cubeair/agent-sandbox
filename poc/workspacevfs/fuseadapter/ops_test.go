@@ -211,7 +211,7 @@ func TestSymlinkChmodAndHardLink(t *testing.T) {
 		t.Fatalf("mode = %o, want 600", entry.mode)
 	}
 
-	if e := o.link(ctx, "", "hard", "a.txt"); e != syscall.EOPNOTSUPP {
+	if _, e := o.link(ctx, "", "hard", "a.txt"); e != syscall.EOPNOTSUPP {
 		t.Fatalf("link = %v, want EOPNOTSUPP", e)
 	}
 }
@@ -233,7 +233,7 @@ func TestChmodReadOnlyAtOpsLayer(t *testing.T) {
 	if e := o.unlink(ctx, "", "a.txt"); e != syscall.EROFS {
 		t.Fatalf("unlink on a read-only mount = %v, want EROFS", e)
 	}
-	if e := o.link(ctx, "", "hard", "a.txt"); e != syscall.EROFS {
+	if _, e := o.link(ctx, "", "hard", "a.txt"); e != syscall.EROFS {
 		t.Fatalf("link on a read-only mount = %v, want EROFS", e)
 	}
 }

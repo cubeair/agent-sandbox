@@ -161,12 +161,12 @@ func (o *ops) chtimes(ctx context.Context, path string, atime, mtime time.Time) 
 	return 0
 }
 
-// link refuses a hard link; the error class maps to EOPNOTSUPP.
-func (o *ops) link(ctx context.Context, dir, name, existing string) syscall.Errno {
+// link creates a second name for a file's content and returns the new entry.
+func (o *ops) link(ctx context.Context, dir, name, existing string) (vfs.Attr, syscall.Errno) {
 	if err := o.semantics().Link(ctx, dir, name, existing); err != nil {
-		return wops.Errno(err)
+		return vfs.Attr{}, wops.Errno(err)
 	}
-	return 0
+	return o.lookup(ctx, dir, name)
 }
 
 // remove deletes a file, symlink, or empty directory.

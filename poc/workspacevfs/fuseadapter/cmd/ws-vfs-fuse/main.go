@@ -52,7 +52,8 @@ func run() int {
 	snapshot := fs.String("snapshot", "", "snapshot ID to serve (required)")
 	spool := fs.String("spool", "", "directory for overlay materialization (required)")
 	cacheDir := fs.String("cache", "", "persistent read cache directory (optional)")
-	mountpoint := fs.String("mountpoint", "/workspace", "where the VFS is mounted")
+	mountpoint := fs.String("mountpoint", "/workspace", "where the VFS is mounted in single-mount mode")
+	sessionRoot := fs.String("session-root", "", "mount one VFS workspace per session below this directory; enables session mode")
 	readyFile := fs.String("ready-file", "", "write a readiness marker here after mount")
 	controlSocket := fs.String("control-socket", "", "unix socket directory for status/snapshot control (optional)")
 	snapshotIDFile := fs.String("snapshot-id-file", "", "write the saved snapshot ID here")
@@ -70,9 +71,9 @@ func run() int {
 		}
 		return 2
 	}
-	if *storeDir == "" || *snapshot == "" || *spool == "" {
+	if *storeDir == "" || *spool == "" || (*sessionRoot == "" && *snapshot == "") {
 		fs.Usage()
-		fmt.Fprintln(os.Stderr, "ws-vfs-fuse: --store, --snapshot, and --spool are required")
+		fmt.Fprintln(os.Stderr, "ws-vfs-fuse: --store and --spool are required, and either --snapshot or --session-root")
 		return 2
 	}
 	if err := os.MkdirAll(*storeDir, 0o755); err != nil {
@@ -96,12 +97,28 @@ func run() int {
 	}
 	defer cache.Close()
 
-	if err := os.MkdirAll(*mountpoint, 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: create mountpoint: %v\n", err)
-		return 1
-	}
 	if err := os.MkdirAll(*spool, 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: create spool: %v\n", err)
+		return 1
+	}
+	if *sessionRoot != "" {
+		return runSessionMode(context.Background(), sessionFlags{
+			storeDir:               *storeDir,
+			sessionRoot:            *sessionRoot,
+			spool:                  *spool,
+			readyFile:              *readyFile,
+			controlSocket:          *controlSocket,
+			terminationMessageFile: *terminationMessageFile,
+			uid:                    uint32(*uid),
+			gid:                    uint32(*gid),
+			allowOther:             *allowOther,
+			directMount:            *directMount,
+			readOnly:               *readOnly,
+			debug:                  *debug,
+		}, local, cache)
+	}
+	if err := os.MkdirAll(*mountpoint, 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: create mountpoint: %v\n", err)
 		return 1
 	}
 

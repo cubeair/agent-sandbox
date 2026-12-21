@@ -4120,8 +4120,9 @@ spec:
                         type: string
                       readOnly:
                         type: boolean
+                      sessionMode:
+                        type: boolean
                       snapshot:
-                        minLength: 1
                         type: string
                       snapshotOnExit:
                         type: boolean
@@ -4130,7 +4131,6 @@ spec:
                         type: string
                     required:
                     - image
-                    - snapshot
                     - storeClaimName
                     type: object
                 type: object

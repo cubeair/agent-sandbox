@@ -51,8 +51,11 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 	if vfs.StoreClaimName == "" {
 		return fmt.Errorf("workspace.vfs.storeClaimName is required")
 	}
-	if vfs.Snapshot == "" {
-		return fmt.Errorf("workspace.vfs.snapshot is required")
+	if vfs.Snapshot == "" && !vfs.SessionMode {
+		return fmt.Errorf("workspace.vfs.snapshot is required unless sessionMode is set")
+	}
+	if vfs.SessionMode && vfs.SnapshotOnExit {
+		return fmt.Errorf("workspace.vfs.snapshotOnExit is not supported in sessionMode")
 	}
 	if vfs.Image == "" {
 		return fmt.Errorf("workspace.vfs.image is required")
@@ -118,18 +121,24 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 
 	args := []string{
 		"--store=" + workspaceVFSRuntimeDir + "/store",
-		"--snapshot=" + vfs.Snapshot,
 		"--spool=" + workspaceVFSRuntimeDir + "/spool",
 		"--cache=" + workspaceVFSRuntimeDir + "/cache",
-		"--mountpoint=/workspace",
 		fmt.Sprintf("--uid=%d", uid),
 		fmt.Sprintf("--gid=%d", gid),
 		"--allow-other",
 		"--direct-mount",
 		"--ready-file=" + workspaceVFSControlPath + "/ready",
 		"--control-socket=" + workspaceVFSControlPath,
-		"--snapshot-id-file=" + workspaceVFSRuntimeDir + "/out/snapshot.id",
 		"--termination-message-file=" + corev1.TerminationMessagePathDefault,
+	}
+	if vfs.SessionMode {
+		args = append(args, "--session-root="+mountPath)
+	} else {
+		args = append(args,
+			"--snapshot="+vfs.Snapshot,
+			"--mountpoint="+mountPath,
+			"--snapshot-id-file="+workspaceVFSRuntimeDir+"/out/snapshot.id",
+		)
 	}
 	if vfs.ReadOnly {
 		args = append(args, "--read-only")
@@ -193,7 +202,7 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 			},
 			{
 				Name:             workspaceVFSVolumeName,
-				MountPath:        "/workspace",
+				MountPath:        mountPath,
 				MountPropagation: ptr.To(corev1.MountPropagationBidirectional),
 			},
 		},

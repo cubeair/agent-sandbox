@@ -321,17 +321,24 @@ func (o *Ops) Chtimes(ctx context.Context, p string, atime, mtime time.Time) err
 	return o.provider.Chtimes(ctx, rel, atime, mtime)
 }
 
-// Link refuses a hard link. A snapshot records links by target, so a second
-// name for the same content has no representation; the error class maps to
-// EOPNOTSUPP.
-func (o *Ops) Link(_ context.Context, dir, name, _ string) error {
+// Link creates a second name for a file's content. The provider materializes
+// it as an independent copy because snapshots have no hard-link identity.
+func (o *Ops) Link(ctx context.Context, dir, name, existing string) error {
 	if o.cfg.ReadOnly {
 		return fmt.Errorf("%w: link %s", vfs.ErrReadOnly, Join(dir, name))
 	}
 	if err := ValidName(name); err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: hard links are not supported", vfs.ErrUnsupported)
+	rel, err := o.resolveWrite(ctx, Join(dir, name))
+	if err != nil {
+		return err
+	}
+	existingRel, err := o.Resolve(ctx, existing)
+	if err != nil {
+		return err
+	}
+	return o.provider.Link(ctx, existingRel, rel)
 }
 
 // Remove deletes a file, symlink, or empty directory.
