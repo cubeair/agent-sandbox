@@ -20,6 +20,7 @@ import (
 	"io"
 	"os"
 	"syscall"
+	"time"
 
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
@@ -139,8 +140,8 @@ func (f *File) Getattr(_ context.Context, out *fuse.AttrOut) syscall.Errno {
 	return 0
 }
 
-// Setattr supports truncation and mode changes through the handle, and rejects
-// everything else.
+// Setattr supports truncation, mode, and modification-time changes through the
+// handle, and rejects everything else.
 func (f *File) Setattr(ctx context.Context, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	if f.state.cfg.ReadOnly {
 		return syscall.EROFS
@@ -158,6 +159,16 @@ func (f *File) Setattr(ctx context.Context, in *fuse.SetAttrIn, out *fuse.AttrOu
 		}
 		handled |= fuse.FATTR_SIZE
 	}
+	if in.Valid&setattrTimeBits != 0 {
+		atime, mtime, ok := setattrTimes(in)
+		if !ok {
+			return syscall.ENOTSUP
+		}
+		if e := f.chtimes(atime, mtime); e != 0 {
+			return e
+		}
+		handled |= in.Valid & setattrTimeBits
+	}
 	if in.Valid&^handled&^setattrBookkeeping != 0 {
 		return syscall.ENOTSUP
 	}
@@ -173,6 +184,18 @@ func (f *File) chmod(_ context.Context, mode uint32) syscall.Errno {
 		return syscall.EROFS
 	}
 	if err := f.handle.Chmod(os.FileMode(mode & 0o7777)); err != nil {
+		return wops.Errno(err)
+	}
+	return 0
+}
+
+// chtimes changes the timestamp of the open file through its handle, so a
+// rename between open and futimens cannot retarget the change.
+func (f *File) chtimes(atime, mtime time.Time) syscall.Errno {
+	if f.state.cfg.ReadOnly {
+		return syscall.EROFS
+	}
+	if err := f.handle.Chtimes(atime, mtime); err != nil {
 		return wops.Errno(err)
 	}
 	return 0

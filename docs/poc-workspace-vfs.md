@@ -1,8 +1,11 @@
 # Workspace VFS: snapshot format, on-demand reads, and adaptive prefetch
 
 Status: proof of concept on branch `poc/workspace-vfs-20261217`, built on commit
-`92f7e358`. Nothing in this document changes a production package; the code
-lives in `poc/workspacevfs/` and `cmd/sandbox-workspace-vfs/`.
+`92f7e358`; the macOS NFSv3 validation and single-timestamp follow-up live on
+`poc/workspace-vfs-macos-20261221` (report:
+`poc/workspacevfs/fuseadapter/nfs/MACOS-REPORT.md`). Nothing in this document
+changes a production package; the code lives in `poc/workspacevfs/` and
+`cmd/sandbox-workspace-vfs/`.
 
 ## 1. What it is
 
@@ -627,10 +630,12 @@ What the transports implement, and what stays unimplemented:
   Through an open handle it acts on the file the handle was opened for, so a
   rename between open and `fchmod` cannot move the change onto another file.
   `truncate` and `ftruncate` resize a file in the spool, growing with zeros and
-  shrinking in place; a snapshot records the new size. `chown`, `utimes`, and
-  `xattr` are not implemented; a read-write mount that
-  needs them would have to store owner and time metadata the snapshot format
-  does not carry.
+  shrinking in place; a snapshot records the new size. `utimes` and `Chtimes`
+  update the single recorded modification time, so `touch`/`touch -m`/`touch -t`
+  work and persist through snapshots; `atime` shares that one timestamp and is
+  not tracked separately (`touch -a` has no independent effect). `chown` and
+  `xattr` are not implemented; a read-write mount that needs them would have to
+  store owner and extended attributes the snapshot format does not carry.
 - **Hard links and device nodes.** `link` is refused and `mknod` is `ENOTSUP`:
   the format describes links by target, so a second name for one inode has no
   representation. On a read-only mount the refusal is `EROFS`, which is what a
@@ -686,10 +691,12 @@ claim v4 support.
 The mount command and options are generated, not left to the user:
 
 ```console
-mount -t nfs -o port=P,mountport=P,vers=3,tcp,nolocks,noacl,nobrowse,nosuid,nodev,rsize=131072,wsize=131072,hard,intr,actimeo=1 localhost:/ /Volumes/wsvfs
+mount -t nfs -o port=P,mountport=P,vers=3,tcp,locallocks,noacl,nobrowse,nosuid,nodev,rsize=131072,wsize=131072,hard,intr,actimeo=1 localhost:/ /Volumes/wsvfs
 ```
 
-- `nolocks` because no NLM is served, `noacl` because no NFSACL program exists,
+- `locallocks` because no NLM is served (client-side local locks make
+  `go build`/`go test` work; they do not coordinate across clients),
+  `noacl` because no NFSACL program exists,
   `nobrowse` because Finder and Spotlight would otherwise walk the whole tree,
   and `hard,intr` because a soft mount turns a stall into EIO.
 - `actimeo=1` is the only cache knob: NFSv3 has no server-side attribute
@@ -709,11 +716,12 @@ Semantics and limits, all pinned by tests:
 - **chmod works and persists.** `SETATTR(mode)` reaches `vfs.Chmod`, and the
   mode survives a snapshot. This differs from the older design document, which
   assumed `Mode` was read-only.
-- **chown and utimes are refused** with `NFS3ERR_PERM` and `NFS3ERR_NOTSUPP`.
-- **mknod and link are not registered.** `Change` deliberately stops at
-  `billy.Change`, so go-nfs does not expose the procedures. The library maps
-  "no `UnixChange`" to `NFS3ERR_ACCES`, not the `NFS3ERR_NOTSUPP` the design
-  asked for; changing that needs a library change, not a transport change.
+- **`chown` is refused** with `NFS3ERR_PERM`; **times are supported** through
+  `ops.Chtimes` and persist in snapshots (`touch` / `touch -m` / `touch -t`).
+- **mknod and link are refused** with `NFS3ERR_ACCES`. The compatibility layer
+  in `nfs/compat.go` answers `LINK`/`MKNOD` with correctly shaped refusal
+  bodies and rewrites `CREATE EXCLUSIVE` to `GUARDED` to work around
+  `go-nfs v0.1.0` wire gaps.
 - **Symlinks are created and read.** The snapshot format stores a target, so
   `SYMLINK` and `READLINK` work, again newer than the design document.
 - **Concurrent `O_APPEND` can lose a write.** NFSv3 has no append primitive, so
@@ -1075,15 +1083,14 @@ Executed in this environment (Linux, 4 `GOMAXPROCS`, Go 1.27.4):
 
 Not executed here, and therefore inferred rather than measured:
 
-- Running on macOS. The code compiles and its tests type-check for both macOS
-  architectures, but the case-insensitive volume, directory fsync behaviour,
-  APFS rename semantics, and the cost of `os.Root` there are reasoned about, not
-  observed.
-- FUSE and kernel mount behaviour outside the Linux tests. The FUSE transport
-  has been mounted for real on Linux and checked with ordinary tools, and the
-  NFSv3 export has protocol-level assertions, but the mount checks were run by
-  another machine and are not re-run here: this sandbox has no `/dev/fuse`.
-  macOS mounts are still untested.
+- Running on macOS FUSE: the FUSE transport is Linux-only; macOS uses the NFSv3
+  transport. A real macOS mount, filesystem operations, snapshot restore and
+  `touch` persistence were validated on 2026-12-21 and recorded in
+  `poc/workspacevfs/fuseadapter/nfs/MACOS-REPORT.md`; AppleDouble `._*`
+  sidecars remain a documented NFSv3 limitation.
+- Linux FUSE mount behaviour on the host used for the final validation was not
+  re-run here (no `/dev/fuse` in the sandbox); unit/ops tests and Linux
+  cross-build cover the adapter, while the k3d benchmark exercises the VFS core.
 - Kubernetes scheduling, multiple members on one volume, and the router.
 - `-race`; the sandbox has no C toolchain, so the concurrency tests run without
   the race detector.

@@ -214,8 +214,8 @@ func (n *Node) Statfs(_ context.Context, out *fuse.StatfsOut) syscall.Errno {
 // arrived with a handle fail with ENOTSUP.
 const setattrBookkeeping = fuse.FATTR_FH | fuse.FATTR_LOCKOWNER | fuse.FATTR_CTIME | fuse.FATTR_KILL_SUIDGID
 
-// Setattr supports size and mode changes. chown and utimes would have to invent
-// metadata the snapshot does not store, so they stay unsupported.
+// Setattr supports size, mode, and modification-time changes. chown would have
+// to invent metadata the snapshot does not store, so it stays unsupported.
 func (n *Node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	var handled uint32
 	if mode, ok := in.GetMode(); ok {
@@ -244,6 +244,22 @@ func (n *Node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn,
 			return e
 		}
 		handled |= fuse.FATTR_SIZE
+	}
+	if in.Valid&setattrTimeBits != 0 {
+		atime, mtime, ok := setattrTimes(in)
+		if !ok {
+			return syscall.ENOTSUP
+		}
+		var e syscall.Errno
+		if file, ok := f.(*File); ok {
+			e = file.chtimes(atime, mtime)
+		} else {
+			e = n.operations().chtimes(ctx, n.path(), atime, mtime)
+		}
+		if e != 0 {
+			return e
+		}
+		handled |= in.Valid & setattrTimeBits
 	}
 	if in.Valid&^handled&^setattrBookkeeping != 0 {
 		return syscall.ENOTSUP

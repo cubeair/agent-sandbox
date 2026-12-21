@@ -18,6 +18,7 @@ import (
 	"context"
 	"os"
 	"syscall"
+	"time"
 
 	"github.com/hanwen/go-fuse/v2/fuse"
 
@@ -143,6 +144,18 @@ func (o *ops) chmod(ctx context.Context, path string, mode uint32) syscall.Errno
 		return e
 	}
 	if err := o.semantics().Chmod(ctx, path, os.FileMode(mode&0o7777)); err != nil {
+		return wops.Errno(err)
+	}
+	return 0
+}
+
+// chtimes changes the single recorded timestamp. Read-only is checked at this
+// layer so a transport cannot forget it.
+func (o *ops) chtimes(ctx context.Context, path string, atime, mtime time.Time) syscall.Errno {
+	if e := o.mutable(); e != 0 {
+		return e
+	}
+	if err := o.semantics().Chtimes(ctx, path, atime, mtime); err != nil {
 		return wops.Errno(err)
 	}
 	return 0

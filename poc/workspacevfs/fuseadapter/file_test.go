@@ -178,6 +178,28 @@ func TestFileSetattrTruncates(t *testing.T) {
 	if e := file.Setattr(context.Background(), owner, &out); e != syscall.ENOTSUP {
 		t.Fatalf("setattr uid = %v, want ENOTSUP", e)
 	}
+
+	// utimes updates the single recorded timestamp through the open handle.
+	times := &fuse.SetAttrIn{}
+	times.Valid = fuse.FATTR_ATIME | fuse.FATTR_MTIME
+	times.Atime = 1700000000
+	times.Mtime = 1700000123
+	if e := file.Setattr(context.Background(), times, &out); e != 0 {
+		t.Fatalf("setattr times = %v", e)
+	}
+	if got := out.Mtime; got != 1700000123 {
+		t.Fatalf("mtime after futimens = %d, want 1700000123", got)
+	}
+	if entry, _ := provider.entry("a.txt"); entry.mtime.Unix() != 1700000123 {
+		t.Fatalf("stored mtime = %d, want 1700000123", entry.mtime.Unix())
+	}
+	// atime has no independent representation.
+	atimeOnly := &fuse.SetAttrIn{}
+	atimeOnly.Valid = fuse.FATTR_ATIME
+	atimeOnly.Atime = 1700000000
+	if e := file.Setattr(context.Background(), atimeOnly, &out); e != syscall.ENOTSUP {
+		t.Fatalf("setattr atime only = %v, want ENOTSUP", e)
+	}
 }
 
 func TestNodeSetattrStoresMode(t *testing.T) {
@@ -198,8 +220,18 @@ func TestNodeSetattrStoresMode(t *testing.T) {
 	}
 	times := &fuse.SetAttrIn{}
 	times.Valid = fuse.FATTR_MTIME
-	if e := node.Setattr(context.Background(), file, times, &out); e != syscall.ENOTSUP {
-		t.Fatalf("utimes through the node = %v, want ENOTSUP", e)
+	times.Mtime = 1700000000
+	if e := node.Setattr(context.Background(), file, times, &out); e != 0 {
+		t.Fatalf("utimes through the node = %v", e)
+	}
+	if entry, _ := provider.entry("a.txt"); entry.mtime.Unix() != 1700000000 {
+		t.Fatalf("mtime after utimes = %d, want 1700000000", entry.mtime.Unix())
+	}
+	atimeOnly := &fuse.SetAttrIn{}
+	atimeOnly.Valid = fuse.FATTR_ATIME
+	atimeOnly.Atime = 1700000000
+	if e := node.Setattr(context.Background(), file, atimeOnly, &out); e != syscall.ENOTSUP {
+		t.Fatalf("atime-only utimes through the node = %v, want ENOTSUP", e)
 	}
 }
 
@@ -388,6 +420,12 @@ func TestWriteOnReadOnlyMountIsRefused(t *testing.T) {
 	var out fuse.AttrOut
 	if e := file.Setattr(context.Background(), in, &out); e != syscall.EROFS {
 		t.Fatalf("truncate on a read-only mount = %v, want EROFS", e)
+	}
+	touch := &fuse.SetAttrIn{}
+	touch.Valid = fuse.FATTR_MTIME
+	touch.Mtime = 1700000000
+	if e := file.Setattr(context.Background(), touch, &out); e != syscall.EROFS {
+		t.Fatalf("utimes on a read-only mount = %v, want EROFS", e)
 	}
 }
 

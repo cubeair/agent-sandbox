@@ -15,11 +15,40 @@
 package fuseadapter
 
 import (
+	"time"
+
 	"github.com/hanwen/go-fuse/v2/fuse"
 
 	wops "sigs.k8s.io/agent-sandbox/poc/workspacevfs/fuseadapter/ops"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
+
+const setattrTimeBits = fuse.FATTR_ATIME | fuse.FATTR_MTIME | fuse.FATTR_ATIME_NOW | fuse.FATTR_MTIME_NOW
+
+// setattrTimes extracts a time update from a FUSE setattr request. Snapshots
+// record one timestamp, so atime is accepted only alongside mtime and shares
+// that value; an atime-only change has no representation and is rejected.
+func setattrTimes(in *fuse.SetAttrIn) (atime, mtime time.Time, ok bool) {
+	if in.Valid&setattrTimeBits == 0 {
+		return time.Time{}, time.Time{}, false
+	}
+	mtime, hasMtime := in.GetMTime()
+	if !hasMtime && in.Valid&fuse.FATTR_MTIME_NOW != 0 {
+		mtime = time.Now()
+		hasMtime = true
+	}
+	if !hasMtime {
+		return time.Time{}, time.Time{}, false
+	}
+	if a, hasAtime := in.GetATime(); hasAtime {
+		atime = a
+	} else if in.Valid&fuse.FATTR_ATIME_NOW != 0 {
+		atime = time.Now()
+	} else {
+		atime = mtime
+	}
+	return atime, mtime, true
+}
 
 const blockSize = uint32(4096)
 

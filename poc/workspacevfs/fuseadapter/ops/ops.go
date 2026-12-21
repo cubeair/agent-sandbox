@@ -66,6 +66,9 @@ type Handle interface {
 	// lookup would miss a file that was renamed after the open, which is what
 	// fchmod on an open descriptor is for.
 	Chmod(mode os.FileMode) error
+	// Chtimes changes the modification time of the open file; atime shares the
+	// snapshot's single timestamp.
+	Chtimes(atime, mtime time.Time) error
 	Sync() error
 	Close() error
 	Stat() (vfs.Attr, error)

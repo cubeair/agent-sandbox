@@ -367,6 +367,13 @@ func (h *fakeHandle) Chmod(mode os.FileMode) error {
 	return nil
 }
 
+func (h *fakeHandle) Chtimes(_, mtime time.Time) error {
+	h.provider.mu.Lock()
+	defer h.provider.mu.Unlock()
+	h.entry.mtime = mtime
+	return nil
+}
+
 func (h *fakeHandle) Sync() error {
 	h.provider.mu.Lock()
 	defer h.provider.mu.Unlock()

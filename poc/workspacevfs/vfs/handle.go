@@ -377,6 +377,23 @@ func (h *Handle) Chmod(mode os.FileMode) error {
 	return nil
 }
 
+// Chtimes changes the recorded modification time of the open file. It acts on
+// the node the handle was opened for, matching Chmod across a rename.
+func (h *Handle) Chtimes(_, mtime time.Time) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return os.ErrClosed
+	}
+	if h.fs.readOnly {
+		return fmt.Errorf("%w: chtimes %s", ErrReadOnly, h.path)
+	}
+	h.node.mu.Lock()
+	h.node.mtime = mtime
+	h.node.mu.Unlock()
+	return nil
+}
+
 // Sync flushes the spool file. A virtual file that was never written has
 // nothing to flush.
 func (h *Handle) Sync() error {

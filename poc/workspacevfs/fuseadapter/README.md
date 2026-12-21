@@ -19,7 +19,7 @@ fuseadapter/            platform-independent: ops, node, file, inode, attr, errn
 | Platform | State |
 | --- | --- |
 | Linux | FUSE transport implemented and exercised with a real mount inside a user namespace. It needs `/dev/fuse` plus mount privileges, so it still does not run in an unprivileged container or CI. |
-| macOS | NFSv3 loopback transport implemented and covered by protocol tests on Linux. A real mount has **not** been run on a Mac; `nfs/MACOS-CHECKLIST.md` is the only acceptable evidence for that. The FUSE transport still returns `ErrUnsupported`. |
+| macOS | NFSv3 loopback transport implemented; a real macOS mount passed `nfs/MACOS-CHECKLIST.md` on 2026-12-21 (see `nfs/MACOS-REPORT.md`). The FUSE transport still returns `ErrUnsupported`. |
 | Other | Builds; mounting is unsupported. |
 
 Unit tests run the node, file, and ops layers against a mock provider and need
@@ -109,8 +109,9 @@ darwin builds never include it.
 - **Attributes report the mounting user.** A snapshot stores permission bits but
   no owner, so every entry reports `UID`/`GID` from the config. `chmod` is
   stored and survives a snapshot; `truncate` and `ftruncate` resize the file in
-  the spool, filling a grown tail with zeros; `chown` and `utimes` return
-  `ENOTSUP`. A truncate request carries kernel bookkeeping bits such as
+  the spool, filling a grown tail with zeros; `utimes` updates the single
+  recorded modification time and persists in snapshots (`atime` shares it);
+  `chown` returns `ENOTSUP`. A truncate request carries kernel bookkeeping bits such as
   `FATTR_FH`; only real attribute changes are checked against what the adapter
   supports.
 - **Unsupported operations fail.** `mknod`, `link`, xattrs, ACLs, locks, and
