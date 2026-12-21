@@ -33,9 +33,17 @@ import (
 )
 
 const (
-	// SnapshotFormat is the value of Snapshot.Format that this package writes
-	// and the only one it reads.
+	// SnapshotFormat is the v1 header. It stays readable so snapshots written
+	// before packs existed keep their IDs and bytes.
 	SnapshotFormat = "wsvfs-snapshot/1"
+
+	// SnapshotFormatV2 is the header this package writes. It may list pack
+	// objects that carry small tree/file/chunk objects, which removes one store
+	// round trip per small object.
+	SnapshotFormatV2 = "wsvfs-snapshot/2"
+
+	// PackFormat is the value of Pack.Format.
+	PackFormat = "wsvfs-pack/1"
 
 	// TreeFormat is the value of Tree.Format.
 	TreeFormat = "wsvfs-tree/1"
@@ -58,6 +66,15 @@ const (
 	// MaxChunkSize bounds a configured chunk size. A larger chunk trades
 	// latency for a single small read against cache pressure.
 	MaxChunkSize int64 = 64 << 20
+
+	// DefaultPackObjectMax is the largest object a snapshot copies into a pack.
+	// Trees, file objects and ordinary small-file chunks sit below it; large
+	// chunks stay standalone so they can be fetched without unpacking a pack.
+	DefaultPackObjectMax int64 = 8 << 10
+
+	// DefaultPackTargetBytes bounds the raw member bytes collected into one
+	// pack before the writer starts another one.
+	DefaultPackTargetBytes int64 = 2 << 20
 
 	// maxObjectBytes bounds a decoded tree or file object. A directory with
 	// millions of entries is not a workspace, and refusing it keeps a corrupt

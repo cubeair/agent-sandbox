@@ -56,15 +56,60 @@ func newFixture(t *testing.T) *fixture {
 	}
 }
 
-// build snapshots the fixture's source directory.
+// build snapshots the fixture's source directory. The fixture stores the
+// snapshot in the unpacked v1 layout so tests about lazy object fetches and
+// object-level corruption keep exercising those mechanics; pack mechanics have
+// their own tests.
 func (f *fixture) build() format.Digest {
 	f.t.Helper()
 	result, err := Build(context.Background(), f.snaps, f.objects, f.src, BuildOptions{Layout: f.layout})
 	if err != nil {
 		f.t.Fatalf("Build: %v", err)
 	}
-	f.id = result.ID
-	return result.ID
+	f.id = unpackSnapshotForTest(f.t, f.snaps, f.objects, result.ID)
+	return f.id
+}
+
+// unpackSnapshotForTest rewrites a packed snapshot as its v1 equivalent by
+// copying every pack member into the object store and dropping the pack
+// objects. The returned digest is the ID of the v1 header.
+func unpackSnapshotForTest(t *testing.T, snaps store.SnapshotStore, objects *store.Memory, id format.Digest) format.Digest {
+	t.Helper()
+	ctx := context.Background()
+	snapshot, err := snaps.LoadSnapshot(ctx, id)
+	if err != nil {
+		t.Fatalf("LoadSnapshot: %v", err)
+	}
+	if snapshot.Format != format.SnapshotFormatV2 {
+		return id
+	}
+	for _, digest := range snapshot.Packs {
+		raw, err := objects.Get(ctx, digest)
+		if err != nil {
+			t.Fatalf("Get pack %s: %v", digest, err)
+		}
+		pack, err := format.DecodePack(raw)
+		if err != nil {
+			t.Fatalf("DecodePack %s: %v", digest, err)
+		}
+		headerLen := int64(format.PackHeaderLen(raw))
+		for _, entry := range pack.Entries {
+			start := headerLen + entry.Offset
+			member := raw[start : start+entry.Size]
+			if _, err := objects.Put(ctx, entry.Digest, append([]byte(nil), member...)); err != nil {
+				t.Fatalf("Put unpacked object %s: %v", entry.Digest, err)
+			}
+		}
+		objects.Delete(digest)
+	}
+	plain := *snapshot
+	plain.Format = format.SnapshotFormat
+	plain.Packs = nil
+	plainID, _, err := snaps.SaveSnapshot(ctx, &plain, store.SnapshotMeta{})
+	if err != nil {
+		t.Fatalf("SaveSnapshot unpacked: %v", err)
+	}
+	return plainID
 }
 
 // openCache returns a cache over the fixture's objects.

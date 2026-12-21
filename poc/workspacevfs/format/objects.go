@@ -58,12 +58,13 @@ func (s *Stats) Add(other Stats) {
 // that changes the encoding of an existing snapshot: a new shape gets a new
 // SnapshotFormat.
 type Snapshot struct {
-	Format       string `json:"format"`
-	ChunkSize    int64  `json:"chunkSize"`
-	SmallFileMax int64  `json:"smallFileMax"`
-	Compression  string `json:"compression"`
-	Root         Digest `json:"root"`
-	Stats        Stats  `json:"stats"`
+	Format       string   `json:"format"`
+	ChunkSize    int64    `json:"chunkSize"`
+	SmallFileMax int64    `json:"smallFileMax"`
+	Compression  string   `json:"compression"`
+	Root         Digest   `json:"root"`
+	Stats        Stats    `json:"stats"`
+	Packs        []Digest `json:"packs,omitempty"`
 }
 
 // Layout returns the chunking rules the snapshot was written with.
@@ -91,8 +92,24 @@ func (s *Snapshot) Marshal() ([]byte, error) {
 // Validate reports whether the header describes a snapshot this package can
 // read.
 func (s *Snapshot) Validate() error {
-	if s.Format != SnapshotFormat {
-		return fmt.Errorf("%w: snapshot format %q (want %q)", ErrUnsupportedFormat, s.Format, SnapshotFormat)
+	switch s.Format {
+	case SnapshotFormat:
+		if len(s.Packs) > 0 {
+			return fmt.Errorf("%w: snapshot format %q cannot list packs", ErrUnsupportedFormat, s.Format)
+		}
+	case SnapshotFormatV2:
+		var previous Digest
+		for i, pack := range s.Packs {
+			if !pack.Valid() {
+				return fmt.Errorf("%w: snapshot pack digest %q", ErrCorrupt, pack)
+			}
+			if i > 0 && pack <= previous {
+				return fmt.Errorf("%w: snapshot packs are not in canonical order at %q", ErrCorrupt, pack)
+			}
+			previous = pack
+		}
+	default:
+		return fmt.Errorf("%w: snapshot format %q (want %q or %q)", ErrUnsupportedFormat, s.Format, SnapshotFormat, SnapshotFormatV2)
 	}
 	if s.Compression != CompressionNone {
 		return fmt.Errorf("%w: compression %q (want %q)", ErrUnsupportedFormat, s.Compression, CompressionNone)

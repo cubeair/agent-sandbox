@@ -45,6 +45,9 @@ func Verify(ctx context.Context, snapshots store.SnapshotStore, objects *store.C
 	if err != nil {
 		return result, fmt.Errorf("load snapshot: %w", err)
 	}
+	if err := objects.AddPacks(ctx, snapshot.Packs); err != nil {
+		return result, fmt.Errorf("load snapshot packs: %w", err)
+	}
 	verifier := &verifier{
 		objects: objects,
 		layout:  snapshot.Layout(),

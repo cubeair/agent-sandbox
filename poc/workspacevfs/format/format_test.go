@@ -158,7 +158,7 @@ func TestDecodeRejectsUnknownFieldsAndVersions(t *testing.T) {
 		t.Fatal("decoder accepted an unknown field")
 	}
 
-	otherVersion := strings.Replace(string(data), SnapshotFormat, "wsvfs-snapshot/2", 1)
+	otherVersion := strings.Replace(string(data), SnapshotFormat, "wsvfs-snapshot/9", 1)
 	if _, err := DecodeSnapshot([]byte(otherVersion)); !errors.Is(err, ErrUnsupportedFormat) {
 		t.Fatalf("unknown version error = %v", err)
 	}

@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
@@ -66,6 +67,44 @@ type BuildResult struct {
 	Duration      time.Duration
 }
 
+// mergePacks returns the sorted, deduplicated union of two pack lists.
+func mergePacks(first, second []format.Digest) []format.Digest {
+	if len(first) == 0 && len(second) == 0 {
+		return nil
+	}
+	merged := make([]format.Digest, 0, len(first)+len(second))
+	merged = append(merged, first...)
+	merged = append(merged, second...)
+	slices.Sort(merged)
+	unique := merged[:0]
+	for _, pack := range merged {
+		if len(unique) == 0 || unique[len(unique)-1] != pack {
+			unique = append(unique, pack)
+		}
+	}
+	return unique
+}
+
+// loadPackMembers reads the pack objects a parent snapshot references and
+// returns the set of member digests, so a child build can reuse them.
+func loadPackMembers(ctx context.Context, fetch func(context.Context, format.Digest) ([]byte, error), packs []format.Digest) (map[format.Digest]struct{}, error) {
+	members := make(map[format.Digest]struct{})
+	for _, digest := range packs {
+		data, err := fetch(ctx, digest)
+		if err != nil {
+			return nil, fmt.Errorf("load pack %s: %w", digest, err)
+		}
+		pack, err := format.DecodePack(data)
+		if err != nil {
+			return nil, fmt.Errorf("decode pack %s: %w", digest, err)
+		}
+		for _, entry := range pack.Entries {
+			members[entry.Digest] = struct{}{}
+		}
+	}
+	return members, nil
+}
+
 // Build writes a snapshot of source into the store.
 //
 // The tree is walked in sorted order and every object is encoded canonically,
@@ -91,18 +130,43 @@ func Build(ctx context.Context, snapshots store.SnapshotStore, objects store.Sto
 		return BuildResult{}, err
 	}
 	writer := newObjectWriter(objects, opts.Layout)
+	var parentPacks []format.Digest
+	if opts.Parent != "" {
+		parent, err := snapshots.LoadSnapshot(ctx, opts.Parent)
+		if err != nil {
+			return BuildResult{}, fmt.Errorf("load parent snapshot: %w", err)
+		}
+		parentPacks = parent.Packs
+		if len(parentPacks) > 0 {
+			members, err := loadPackMembers(ctx, func(ctx context.Context, d format.Digest) ([]byte, error) {
+				return objects.Get(ctx, d)
+			}, parentPacks)
+			if err != nil {
+				return BuildResult{}, err
+			}
+			writer.packed = func(d format.Digest) bool {
+				_, ok := members[d]
+				return ok
+			}
+		}
+	}
 	root, stats, err := buildDirectory(ctx, writer, source, "", opts)
 	if err != nil {
 		return BuildResult{}, err
 	}
-	stats = writer.finalize(stats)
+	stats, packs, err := writer.finalize(ctx, stats)
+	if err != nil {
+		return BuildResult{}, err
+	}
+	packs = mergePacks(parentPacks, packs)
 	snapshot := &format.Snapshot{
-		Format:       format.SnapshotFormat,
+		Format:       format.SnapshotFormatV2,
 		ChunkSize:    opts.Layout.ChunkSize,
 		SmallFileMax: opts.Layout.SmallFileMax,
 		Compression:  format.CompressionNone,
 		Root:         root,
 		Stats:        stats,
+		Packs:        packs,
 	}
 	id, _, err := snapshots.SaveSnapshot(ctx, snapshot, store.SnapshotMeta{
 		Source:      opts.Source,
@@ -225,6 +289,12 @@ type objectWriter struct {
 	reusedBytes   int64
 	metaBytes     int64
 	chunkSet      map[format.Digest]int64
+	pending       map[format.Digest][]byte
+	pendingBytes  int64
+	packs         []format.Digest
+	// packed lets an overlay snapshot tell whether an object already lives in
+	// the base snapshot's packs, so unchanged trees are not wrapped again.
+	packed func(format.Digest) bool
 }
 
 // newObjectWriter returns a writer that reuses one chunk buffer across files.
@@ -234,11 +304,42 @@ func newObjectWriter(objects store.Store, layout format.Layout) *objectWriter {
 		layout:   layout,
 		buffer:   make([]byte, min(layout.ChunkSize, 1<<20)),
 		chunkSet: make(map[format.Digest]int64),
+		pending:  make(map[format.Digest][]byte),
 	}
 }
 
-// putObject writes one object unless it is already present.
+// putObject writes one object unless it is already present. Small objects are
+// gathered into pack objects and flushed by finalize, which cuts the number of
+// store objects (and CAS requests) for trees, file objects and small chunks.
 func (w *objectWriter) putObject(ctx context.Context, digest format.Digest, data []byte) error {
+	if int64(len(data)) <= format.DefaultPackObjectMax {
+		if _, ok := w.pending[digest]; ok {
+			return nil
+		}
+		if w.packed != nil && w.packed(digest) {
+			w.reusedObjects++
+			w.reusedBytes += int64(len(data))
+			return nil
+		}
+		exists, err := w.hasExisting(ctx, digest)
+		if err != nil {
+			return fmt.Errorf("check object %s: %w", digest, err)
+		}
+		if exists {
+			w.reusedObjects++
+			w.reusedBytes += int64(len(data))
+			return nil
+		}
+		if w.pendingBytes+int64(len(data)) > format.DefaultPackTargetBytes {
+			if err := w.flushPack(ctx); err != nil {
+				return err
+			}
+		}
+		// The chunk buffer is reused for the next chunk, so keep a copy.
+		w.pending[digest] = append([]byte(nil), data...)
+		w.pendingBytes += int64(len(data))
+		return nil
+	}
 	created, err := w.objects.Put(ctx, digest, data)
 	if err != nil {
 		return fmt.Errorf("store object %s: %w", digest, err)
@@ -250,6 +351,46 @@ func (w *objectWriter) putObject(ctx context.Context, digest format.Digest, data
 		w.reusedObjects++
 		w.reusedBytes += int64(len(data))
 	}
+	return nil
+}
+
+// hasExisting checks the destination without asking a remote CAS; a pod
+// writing a new snapshot should not spend a network round trip per new object.
+func (w *objectWriter) hasExisting(ctx context.Context, digest format.Digest) (bool, error) {
+	type localHaser interface {
+		HasLocal(context.Context, format.Digest) (bool, error)
+	}
+	if haser, ok := w.objects.(localHaser); ok {
+		return haser.HasLocal(ctx, digest)
+	}
+	return w.objects.Has(ctx, digest)
+}
+
+// flushPack encodes the pending small objects as one pack object.
+func (w *objectWriter) flushPack(ctx context.Context) error {
+	if len(w.pending) == 0 {
+		return nil
+	}
+	pack := format.NewPack(w.pending)
+	data, err := pack.Marshal()
+	if err != nil {
+		return fmt.Errorf("encode pack: %w", err)
+	}
+	digest := format.Sum(data)
+	created, err := w.objects.Put(ctx, digest, data)
+	if err != nil {
+		return fmt.Errorf("store pack %s: %w", digest, err)
+	}
+	if created {
+		w.newObjects++
+		w.newBytes += int64(len(data))
+	} else {
+		w.reusedObjects++
+		w.reusedBytes += int64(len(data))
+	}
+	w.packs = append(w.packs, digest)
+	clear(w.pending)
+	w.pendingBytes = 0
 	return nil
 }
 
@@ -328,11 +469,22 @@ func (w *objectWriter) chunkReaderAt(ctx context.Context, r io.ReaderAt, size in
 	return digest, size, nil
 }
 
-// finalize fills in the chunk statistics from the unique chunks written.
-func (w *objectWriter) finalize(stats format.Stats) format.Stats {
+// finalize flushes the last pack, fills in the chunk statistics from the
+// unique chunks written, and returns the sorted pack list for the header.
+func (w *objectWriter) finalize(ctx context.Context, stats format.Stats) (format.Stats, []format.Digest, error) {
+	if err := w.flushPack(ctx); err != nil {
+		return format.Stats{}, nil, err
+	}
+	slices.Sort(w.packs)
+	packs := w.packs[:0]
+	for _, pack := range w.packs {
+		if len(packs) == 0 || packs[len(packs)-1] != pack {
+			packs = append(packs, pack)
+		}
+	}
 	stats.Chunks = len(w.chunkSet)
 	for _, size := range w.chunkSet {
 		stats.ChunkBytes += size
 	}
-	return stats
+	return stats, packs, nil
 }

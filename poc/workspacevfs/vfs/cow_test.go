@@ -132,8 +132,26 @@ func TestCOWWriteFetchesNothingAndRewritesOnlyDirtyChunks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
-	if result.NewObjects != 3 {
-		t.Fatalf("new objects = %d, want 3 (dirty chunk + file object + tree)", result.NewObjects)
+	if result.NewObjects != 1 {
+		t.Fatalf("new objects = %d, want 1 pack (dirty chunk + file object + tree)", result.NewObjects)
+	}
+	snapshot, err := f.snaps.LoadSnapshot(ctx, result.ID)
+	if err != nil {
+		t.Fatalf("LoadSnapshot: %v", err)
+	}
+	if len(snapshot.Packs) != 1 {
+		t.Fatalf("snapshot packs = %v, want one pack", snapshot.Packs)
+	}
+	rawPack, err := f.objects.Get(ctx, snapshot.Packs[0])
+	if err != nil {
+		t.Fatalf("Get pack: %v", err)
+	}
+	pack, err := format.DecodePack(rawPack)
+	if err != nil {
+		t.Fatalf("DecodePack: %v", err)
+	}
+	if len(pack.Entries) != 3 {
+		t.Fatalf("pack entries = %d, want 3 (dirty chunk + file object + tree)", len(pack.Entries))
 	}
 	if got := source.count(baseChunks[2]); got != 0 {
 		t.Fatalf("snapshot fetched untouched base chunk 2 %d times", got)

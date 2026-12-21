@@ -47,7 +47,7 @@ func (l *Local) GC(ctx context.Context, keep []format.Digest) (GCResult, error) 
 	for _, id := range keep {
 		kept[id] = struct{}{}
 	}
-	marked := make(map[format.Digest]struct{})
+	headers := make([]*format.Snapshot, 0, len(kept))
 	for id := range kept {
 		if err := ctx.Err(); err != nil {
 			return result, err
@@ -57,7 +57,18 @@ func (l *Local) GC(ctx context.Context, keep []format.Digest) (GCResult, error) 
 			return result, fmt.Errorf("gc keep snapshot %s: %w", id, err)
 		}
 		result.KeptSnapshots++
-		if err := l.markSnapshot(ctx, header, marked); err != nil {
+		headers = append(headers, header)
+	}
+	marked := make(map[format.Digest]struct{})
+	packs, err := l.loadGCPacks(ctx, headers)
+	if err != nil {
+		return result, err
+	}
+	for id := range packs.packs {
+		marked[id] = struct{}{}
+	}
+	for _, header := range headers {
+		if err := l.markSnapshot(ctx, header, marked, packs); err != nil {
 			return result, err
 		}
 	}
@@ -123,15 +134,74 @@ func (l *Local) GC(ctx context.Context, keep []format.Digest) (GCResult, error) 
 	return result, nil
 }
 
+// gcPackMember locates one packed object inside a kept snapshot's pack.
+type gcPackMember struct {
+	pack   format.Digest
+	offset int64
+	size   int64
+}
+
+// gcPacks resolves objects packed by the kept snapshots while GC walks them.
+type gcPacks struct {
+	local   *Local
+	packs   map[format.Digest]*format.Pack
+	members map[format.Digest]gcPackMember
+}
+
+func (l *Local) loadGCPacks(ctx context.Context, headers []*format.Snapshot) (*gcPacks, error) {
+	packSet := make(map[format.Digest]struct{})
+	for _, header := range headers {
+		for _, pack := range header.Packs {
+			packSet[pack] = struct{}{}
+		}
+	}
+	packs := &gcPacks{
+		local:   l,
+		packs:   make(map[format.Digest]*format.Pack, len(packSet)),
+		members: make(map[format.Digest]gcPackMember),
+	}
+	for id := range packSet {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		data, err := l.Get(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("gc read pack %s: %w", id, err)
+		}
+		pack, err := format.DecodePack(data)
+		if err != nil {
+			return nil, fmt.Errorf("gc decode pack %s: %w", id, err)
+		}
+		packs.packs[id] = pack
+		for _, entry := range pack.Entries {
+			if _, isPack := packSet[entry.Digest]; isPack {
+				return nil, fmt.Errorf("%w: pack %s contains pack object %s", ErrCorruptObject, id, entry.Digest)
+			}
+			if _, exists := packs.members[entry.Digest]; !exists {
+				packs.members[entry.Digest] = gcPackMember{pack: id, offset: entry.Offset, size: entry.Size}
+			}
+		}
+	}
+	return packs, nil
+}
+
 // markSnapshot walks one snapshot and records every reachable object digest.
-func (l *Local) markSnapshot(ctx context.Context, header *format.Snapshot, marked map[format.Digest]struct{}) error {
+func (l *Local) markSnapshot(ctx context.Context, header *format.Snapshot, marked map[format.Digest]struct{}, packs *gcPacks) error {
+	read := func(digest format.Digest) ([]byte, error) {
+		if member, ok := packs.members[digest]; ok {
+			marked[member.pack] = struct{}{}
+			pack := packs.packs[member.pack]
+			return pack.Data[member.offset : member.offset+member.size], nil
+		}
+		return l.Get(ctx, digest)
+	}
 	var walkTree func(digest format.Digest) error
 	walkTree = func(digest format.Digest) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		marked[digest] = struct{}{}
-		data, err := l.Get(ctx, digest)
+		data, err := read(digest)
 		if err != nil {
 			return fmt.Errorf("read tree %s: %w", digest, err)
 		}
@@ -147,7 +217,7 @@ func (l *Local) markSnapshot(ctx context.Context, header *format.Snapshot, marke
 				}
 			case format.TypeFile:
 				marked[entry.Digest] = struct{}{}
-				fileData, err := l.Get(ctx, entry.Digest)
+				fileData, err := read(entry.Digest)
 				if err != nil {
 					return fmt.Errorf("read file object %s: %w", entry.Digest, err)
 				}

@@ -126,6 +126,12 @@ func (m *Mirror) Has(ctx context.Context, d format.Digest) (bool, error) {
 	return m.Remote.Has(ctx, d)
 }
 
+// HasLocal reports whether the local write cache already holds d without
+// asking the remote CAS.
+func (m *Mirror) HasLocal(ctx context.Context, d format.Digest) (bool, error) {
+	return m.Local.Has(ctx, d)
+}
+
 // LoadSnapshot reads the header from the local store and otherwise from the
 // remote CAS, which is how a pod with an empty local store opens a snapshot
 // saved by another pod.

@@ -396,6 +396,7 @@ func TestSnapshotExcludeAndIgnoreMTime(t *testing.T) {
 	if result.Stats.Files != 1 {
 		t.Fatalf("stats = %+v", result.Stats)
 	}
+	result.ID = unpackSnapshotForTest(t, f.snaps, f.objects, result.ID)
 	snapshot, err := f.snaps.LoadSnapshot(context.Background(), result.ID)
 	if err != nil {
 		t.Fatalf("LoadSnapshot: %v", err)
@@ -426,11 +427,13 @@ func TestBuildMetadataBytesExcludeContent(t *testing.T) {
 	if result.MetaBytes == 0 {
 		t.Fatal("metadata bytes = 0")
 	}
-	// Every written object is either a chunk or a tree/file object, and nothing
-	// is reused in a fresh store.
-	if want := result.Stats.ChunkBytes + result.MetaBytes; result.NewBytes != want {
-		t.Fatalf("new bytes = %d, want chunks %d + metadata %d = %d",
+	// New bytes cover every chunk and metadata object plus the JSON header
+	// line each pack adds.
+	if want := result.Stats.ChunkBytes + result.MetaBytes; result.NewBytes < want {
+		t.Fatalf("new bytes = %d, want at least chunks %d + metadata %d = %d",
 			result.NewBytes, result.Stats.ChunkBytes, result.MetaBytes, want)
+	} else if overhead := result.NewBytes - want; overhead >= want {
+		t.Fatalf("pack headers added %d bytes to %d payload bytes", overhead, want)
 	}
 	if result.MetaBytes >= result.NewBytes {
 		t.Fatalf("metadata %d swallows the content of %d new bytes", result.MetaBytes, result.NewBytes)

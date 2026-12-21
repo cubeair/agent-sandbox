@@ -152,6 +152,9 @@ func Open(ctx context.Context, opts Options) (*FS, error) {
 		}
 		return nil, fmt.Errorf("%w: %w", ErrCorruptManifest, err)
 	}
+	if err := opts.Objects.AddPacks(ctx, snapshot.Packs); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrCorruptManifest, err)
+	}
 	layout := snapshot.Layout()
 	if err := layout.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCorruptManifest, err)

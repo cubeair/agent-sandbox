@@ -75,9 +75,12 @@ func TestPushIncrementalAndPullRoundTrip(t *testing.T) {
 	if pushSecond.ReusedObjects == 0 {
 		t.Fatal("second push reused no objects; unchanged content was not deduplicated")
 	}
-	if pushSecond.TransferredObjects >= pushFirst.TransferredObjects {
-		t.Fatalf("second push transferred %d objects, first transferred %d; expected incremental transfer",
-			pushSecond.TransferredObjects, pushFirst.TransferredObjects)
+	if pushSecond.TransferredObjects >= pushSecond.Objects {
+		t.Fatalf("second push transferred %d of %d objects", pushSecond.TransferredObjects, pushSecond.Objects)
+	}
+	if pushSecond.TransferredBytes >= pushFirst.TransferredBytes {
+		t.Fatalf("second push transferred %d bytes, first transferred %d; expected incremental transfer",
+			pushSecond.TransferredBytes, pushFirst.TransferredBytes)
 	}
 
 	// Pull into a fresh local store and verify the snapshot end to end.

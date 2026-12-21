@@ -59,6 +59,9 @@ func Restore(ctx context.Context, snapshots store.SnapshotStore, objects *store.
 	if err != nil {
 		return result, fmt.Errorf("load snapshot: %w", err)
 	}
+	if err := objects.AddPacks(ctx, snapshot.Packs); err != nil {
+		return result, fmt.Errorf("load snapshot packs: %w", err)
+	}
 	if err := os.MkdirAll(opts.Target, 0o755); err != nil {
 		return result, fmt.Errorf("create restore target: %w", err)
 	}

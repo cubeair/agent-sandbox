@@ -128,16 +128,30 @@ func Pull(ctx context.Context, local store.SnapshotStore, localObjects store.Sto
 	return result, nil
 }
 
-// reachableObjects walks a snapshot tree and returns every object digest it
-// references: tree objects, file objects, and chunks, each once.
+// reachableObjects walks a snapshot tree and returns every store object digest
+// it references: its pack objects plus unpacked tree/file/chunk objects.
 func reachableObjects(ctx context.Context, header *format.Snapshot, reader *store.Cache) ([]format.Digest, error) {
+	if err := reader.AddPacks(ctx, header.Packs); err != nil {
+		return nil, fmt.Errorf("load snapshot packs: %w", err)
+	}
 	seen := make(map[format.Digest]struct{})
 	var order []format.Digest
-	add := func(d format.Digest) {
+	addRaw := func(d format.Digest) {
 		if _, ok := seen[d]; !ok {
 			seen[d] = struct{}{}
 			order = append(order, d)
 		}
+	}
+	// Members travel inside their pack object; only the pack itself and
+	// unpacked objects are individual store objects.
+	add := func(d format.Digest) {
+		if reader.IsPacked(d) {
+			return
+		}
+		addRaw(d)
+	}
+	for _, pack := range header.Packs {
+		addRaw(pack)
 	}
 	get := func(d format.Digest) ([]byte, error) {
 		data, _, err := reader.Get(ctx, d)

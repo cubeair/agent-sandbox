@@ -63,20 +63,47 @@ func (f *FS) Snapshot(ctx context.Context) (SnapshotResult, error) {
 	}
 	f.mu.RLock()
 	writer := newObjectWriter(f.writes, f.layout)
+	// Only objects in this snapshot's own parent packs may be reused by
+	// reference; the cache is shared across sessions and may know packs from
+	// unrelated snapshots that this header will not list.
+	if len(f.snapshot.Packs) > 0 {
+		members, err := loadPackMembers(ctx, func(ctx context.Context, d format.Digest) ([]byte, error) {
+			data, _, err := f.objects.Get(ctx, d)
+			return data, err
+		}, f.snapshot.Packs)
+		if err != nil {
+			f.mu.RUnlock()
+			f.emit(Event{Op: OpSnapshot, Duration: time.Since(start), Err: err})
+			return SnapshotResult{}, err
+		}
+		writer.packed = func(d format.Digest) bool {
+			_, ok := members[d]
+			return ok
+		}
+	}
 	root, stats, err := f.snapshotDirectory(ctx, writer, f.root)
 	f.mu.RUnlock()
 	if err != nil {
 		f.emit(Event{Op: OpSnapshot, Duration: time.Since(start), Err: err})
 		return SnapshotResult{}, err
 	}
-	stats = writer.finalize(stats)
+	stats, packs, err := writer.finalize(ctx, stats)
+	if err != nil {
+		f.emit(Event{Op: OpSnapshot, Duration: time.Since(start), Err: err})
+		return SnapshotResult{}, err
+	}
+	// Unchanged files keep the file objects they had in the base snapshot,
+	// which may live in the base snapshot's packs; a reader of this snapshot
+	// needs both sets of packs.
+	packs = mergePacks(f.snapshot.Packs, packs)
 	snapshot := &format.Snapshot{
-		Format:       format.SnapshotFormat,
+		Format:       format.SnapshotFormatV2,
 		ChunkSize:    f.layout.ChunkSize,
 		SmallFileMax: f.layout.SmallFileMax,
 		Compression:  format.CompressionNone,
 		Root:         root,
 		Stats:        stats,
+		Packs:        packs,
 	}
 	id, _, err := f.snaps.SaveSnapshot(ctx, snapshot, store.SnapshotMeta{
 		Source:     "overlay of " + string(f.id),

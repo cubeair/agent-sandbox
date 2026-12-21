@@ -52,6 +52,10 @@ func Diff(ctx context.Context, snapshots store.SnapshotStore, objects *store.Cac
 	if baseSnapshot.ChunkSize != nextSnapshot.ChunkSize || baseSnapshot.SmallFileMax != nextSnapshot.SmallFileMax {
 		return result, fmt.Errorf("%w: snapshots were written with different chunk layouts", ErrUnsupported)
 	}
+	packs := append(append([]format.Digest{}, baseSnapshot.Packs...), nextSnapshot.Packs...)
+	if err := objects.AddPacks(ctx, packs); err != nil {
+		return result, fmt.Errorf("load snapshot packs: %w", err)
+	}
 	if err := diffTrees(ctx, objects, baseSnapshot.Root, nextSnapshot.Root, "", &result); err != nil {
 		return result, err
 	}

@@ -17,6 +17,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -85,15 +86,18 @@ const (
 
 // Cache is a bounded two-level cache in front of a Source.
 type Cache struct {
-	source   Source
-	l1       *l1
-	l2       *l2
-	flight   *inflight
-	retries  int
-	backoff  time.Duration
-	verify   bool
-	closed   atomic.Bool
-	counters struct {
+	source      Source
+	l1          *l1
+	l2          *l2
+	flight      *inflight
+	retries     int
+	backoff     time.Duration
+	verify      bool
+	closed      atomic.Bool
+	packsMu     sync.RWMutex
+	packs       map[format.Digest]packRef
+	packDigests map[format.Digest]struct{}
+	counters    struct {
 		l1Hits, l2Hits, misses, fetchedObjects, fetchedBytes atomic.Int64
 		corrupt, fetchErrors                                 atomic.Int64
 	}
@@ -154,6 +158,9 @@ func (c *Cache) Get(ctx context.Context, d format.Digest) (data []byte, fetched 
 			c.counters.l2Hits.Add(1)
 			return data, false, nil
 		}
+	}
+	if ref, ok := c.lookupPack(d); ok {
+		return c.getPacked(ctx, d, ref)
 	}
 	c.counters.misses.Add(1)
 	return c.flight.do(ctx, d, func(ctx context.Context) ([]byte, bool, error) {
