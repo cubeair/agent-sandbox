@@ -508,20 +508,39 @@ func TestCreateModes(t *testing.T) {
 		t.Fatalf("guarded create status = %d, want EXIST", status)
 	}
 
-	// EXCLUSIVE is not implemented by go-nfs v0.1.0: it answers NOTSUPP
-	// before touching the filesystem. Record that instead of claiming EXIST.
-	status = rawCall(t, env.target, &struct {
+	// EXCLUSIVE is translated to GUARDED by the transport: a new name
+	// succeeds, and a taken name reports EXIST like O_CREAT|O_EXCL.
+	type exclusiveArgs struct {
 		rpc.Header
 		Where    nfsclient.Diropargs3
 		How      uint32
-		Verifier [8]byte
-	}{
-		Header: header(nfsclient.NFSProc3Create),
-		Where:  nfsclient.Diropargs3{FH: dirFH, Filename: "exclusive.txt"},
-		How:    2,
-	})
-	if status != nfsclient.NFS3ErrNotSupp {
-		t.Fatalf("exclusive create status = %d, want NOTSUPP", status)
+		Verifier uint64
+	}
+	exclusive := func(name string) uint32 {
+		t.Helper()
+		res, err := env.target.Call(&exclusiveArgs{
+			Header:   header(nfsclient.NFSProc3Create),
+			Where:    nfsclient.Diropargs3{FH: dirFH, Filename: name},
+			How:      2,
+			Verifier: 0x1122334455667788,
+		})
+		if err != nil {
+			t.Fatalf("exclusive create %s: %v", name, err)
+		}
+		status, err := xdr.ReadUint32(res)
+		if err != nil {
+			t.Fatalf("exclusive create status: %v", err)
+		}
+		return status
+	}
+	if status := exclusive("exclusive.txt"); status != nfsclient.NFS3Ok {
+		t.Fatalf("exclusive create new file: status = %d, want OK", status)
+	}
+	if _, _, err := env.target.Lookup("dir/exclusive.txt"); err != nil {
+		t.Fatalf("lookup exclusive file: %v", err)
+	}
+	if status := exclusive("exclusive.txt"); status != nfsclient.NFS3ErrExist {
+		t.Fatalf("exclusive create existing file: status = %d, want EXIST", status)
 	}
 }
 
@@ -707,10 +726,124 @@ func TestSetattr(t *testing.T) {
 	}); nfsStatus(err) != nfsclient.NFS3ErrPerm {
 		t.Fatalf("setattr owner: status = %d, want PERM", nfsStatus(err))
 	}
+	// macOS maps NFS3ERR_NOTSUPP to EIO, which looks like a transport fault;
+	// PERM refuses the recorded time explicitly, like the owner change above.
 	if err := env.target.Setattr("dir/nested.txt", nfsclient.Sattr3{
 		Mtime: nfsclient.SetTime{SetIt: 2, Time: nfsclient.NFS3Time{Seconds: 1700000000}},
-	}); nfsStatus(err) != nfsclient.NFS3ErrNotSupp {
-		t.Fatalf("setattr mtime: status = %d, want NOTSUPP", nfsStatus(err))
+	}); nfsStatus(err) != nfsclient.NFS3ErrPerm {
+		t.Fatalf("setattr mtime: status = %d, want PERM", nfsStatus(err))
+	}
+
+	// macOS follows CREATE EXCLUSIVE with mode plus timestamps; the transport
+	// drops the immutable times so the mode part still applies.
+	if err := env.target.Setattr("dir/nested.txt", nfsclient.Sattr3{
+		Mode:  nfsclient.SetMode{SetIt: true, Mode: 0o640},
+		Mtime: nfsclient.SetTime{SetIt: 2, Time: nfsclient.NFS3Time{Seconds: 1700000000}},
+	}); err != nil {
+		t.Fatalf("setattr mode+time: %v", err)
+	}
+	attr, err = env.target.Getattr("dir/nested.txt")
+	if err != nil {
+		t.Fatalf("getattr after combined setattr: %v", err)
+	}
+	if got := attr.Mode().Perm(); got != 0o640 {
+		t.Fatalf("mode after combined setattr = %o, want 640", got)
+	}
+}
+
+// TestExclusiveCreateCompatibility pins the wire rewrite that lets
+// O_CREAT|O_EXCL tools such as git work despite go-nfs v0.1.0 refusing
+// CREATE EXCLUSIVE.
+func TestExclusiveCreateCompatibility(t *testing.T) {
+	env := newTestEnv(t, false)
+	dirFH := env.dirHandle(t, "dir")
+
+	type createExclusiveArgs struct {
+		rpc.Header
+		Where nfsclient.Diropargs3
+		How   uint32
+		Verf  uint64
+	}
+	create := func(name string) uint32 {
+		t.Helper()
+		res, err := env.target.Call(&createExclusiveArgs{
+			Header: header(8),
+			Where:  nfsclient.Diropargs3{FH: dirFH, Filename: name},
+			How:    2,
+			Verf:   0x1122334455667788,
+		})
+		if err != nil {
+			t.Fatalf("exclusive create %s: %v", name, err)
+		}
+		status, err := xdr.ReadUint32(res)
+		if err != nil {
+			t.Fatalf("read exclusive create status: %v", err)
+		}
+		return status
+	}
+
+	if status := create("exclusive.txt"); status != nfsclient.NFS3Ok {
+		t.Fatalf("exclusive create new file: status = %d, want OK", status)
+	}
+	if _, _, err := env.target.Lookup("dir/exclusive.txt"); err != nil {
+		t.Fatalf("lookup created file: %v", err)
+	}
+	if status := create("exclusive.txt"); status != nfsclient.NFS3ErrExist {
+		t.Fatalf("exclusive create existing file: status = %d, want EXIST", status)
+	}
+	if status := create("nested.txt"); status != nfsclient.NFS3ErrExist {
+		t.Fatalf("exclusive create snapshot file: status = %d, want EXIST", status)
+	}
+}
+
+// TestRefusalReplyShape pins the LINK3resfail/MKNOD3resfail bodies so macOS
+// decodes them as EACCES instead of "RPC struct is bad".
+func TestRefusalReplyShape(t *testing.T) {
+	env := newTestEnv(t, false)
+	dirFH := env.dirHandle(t, "dir")
+
+	linkRes, err := env.target.Call(&struct {
+		rpc.Header
+		Where nfsclient.Diropargs3
+	}{
+		Header: header(15),
+		Where:  nfsclient.Diropargs3{FH: dirFH, Filename: "hardlink.txt"},
+	})
+	if err != nil {
+		t.Fatalf("link call: %v", err)
+	}
+	if status, err := xdr.ReadUint32(linkRes); err != nil || status != nfsclient.NFS3ErrAcces {
+		t.Fatalf("link status = %d, err = %v, want ACCES", status, err)
+	}
+	// LINK3resfail = status + post_op_attr file_attributes + wcc_data.
+	for i := range 3 {
+		word, err := xdr.ReadUint32(linkRes)
+		if err != nil || word != 0 {
+			t.Fatalf("LINK3resfail field %d = %d, err = %v, want 0", i, word, err)
+		}
+	}
+
+	mknodRes, err := env.target.Call(&struct {
+		rpc.Header
+		Where nfsclient.Diropargs3
+		Type  uint32
+		Attr  nfsclient.Sattr3
+	}{
+		Header: header(11),
+		Where:  nfsclient.Diropargs3{FH: dirFH, Filename: "fifo"},
+		Type:   7,
+	})
+	if err != nil {
+		t.Fatalf("mknod call: %v", err)
+	}
+	if status, err := xdr.ReadUint32(mknodRes); err != nil || status != nfsclient.NFS3ErrAcces {
+		t.Fatalf("mknod status = %d, err = %v, want ACCES", status, err)
+	}
+	for i := range 2 {
+		word, err := xdr.ReadUint32(mknodRes)
+		if err != nil || word != 0 {
+			t.Fatalf("MKNOD3resfail field %d = %d, err = %v, want 0", i, word, err)
+		}
 	}
 }
 

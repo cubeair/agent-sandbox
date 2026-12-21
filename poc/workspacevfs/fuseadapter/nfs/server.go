@@ -117,7 +117,7 @@ func Serve(ctx context.Context, cfg Config) (*Server, error) {
 	}
 	s := &Server{listener: ln, srv: srv}
 	go func() {
-		if err := srv.Serve(ln); err != nil && err != gonfs.ErrServerClosed {
+		if err := srv.Serve(compatListener{Listener: ln}); err != nil && err != gonfs.ErrServerClosed {
 			// The listener is gone; there is no caller left to report to.
 			fmt.Fprintf(os.Stderr, "nfsmount: serve: %v\n", err)
 		}
