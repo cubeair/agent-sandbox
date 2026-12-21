@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // TestSymlinkSurvivesSnapshotAndRestore creates a link in the overlay, checks
@@ -146,6 +147,57 @@ func TestChmodReadOnlyIsEROFS(t *testing.T) {
 	fs := f.open(Options{SpoolDir: t.TempDir(), ReadOnly: true})
 	if err := fs.Chmod(context.Background(), "a.txt", 0o600); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("chmod on a read-only volume = %v, want ErrReadOnly", err)
+	}
+}
+
+// TestChtimesPersistsThroughSnapshot checks that a modification time changed in
+// the overlay is visible to stat, survives a snapshot and a reopen, and is
+// written when the snapshot is restored to a directory.
+func TestChtimesPersistsThroughSnapshot(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", "x")
+	f.build()
+	ctx := context.Background()
+	fs := f.open(Options{SpoolDir: t.TempDir()})
+	want := time.Unix(1700000123, 0)
+
+	if err := fs.Chtimes(ctx, "a.txt", want, want); err != nil {
+		t.Fatalf("Chtimes: %v", err)
+	}
+	if attr, err := fs.Lstat(ctx, "a.txt"); err != nil || !attr.ModTime.Equal(want) {
+		t.Fatalf("mtime after Chtimes = %v, %v; want %v", attr.ModTime, err, want)
+	}
+
+	result, err := fs.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	reopened := f.open(Options{ID: result.ID, SpoolDir: t.TempDir()})
+	if attr, err := reopened.Lstat(ctx, "a.txt"); err != nil || !attr.ModTime.Equal(want) {
+		t.Fatalf("mtime after reopen = %v, %v; want %v", attr.ModTime, err, want)
+	}
+	targetDir := t.TempDir()
+	if _, err := Restore(ctx, f.snaps, f.openCache(), result.ID, RestoreOptions{Target: targetDir}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	info, err := os.Stat(filepath.Join(targetDir, "a.txt"))
+	if err != nil {
+		t.Fatalf("Stat restored file: %v", err)
+	}
+	if got := info.ModTime().Unix(); got != want.Unix() {
+		t.Fatalf("restored mtime = %d, want %d", got, want.Unix())
+	}
+}
+
+// TestChtimesReadOnlyIsEROFS checks the read-only volume refuses time changes
+// with the error a mount would translate to EROFS.
+func TestChtimesReadOnlyIsEROFS(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.txt", "x")
+	f.build()
+	fs := f.open(Options{SpoolDir: t.TempDir(), ReadOnly: true})
+	if err := fs.Chtimes(context.Background(), "a.txt", time.Unix(1, 0), time.Unix(1, 0)); !errors.Is(err, ErrReadOnly) {
+		t.Fatalf("chtimes on a read-only volume = %v, want ErrReadOnly", err)
 	}
 }
 

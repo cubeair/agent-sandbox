@@ -21,6 +21,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
@@ -42,6 +43,7 @@ type Provider interface {
 	Mkdir(ctx context.Context, path string, mode os.FileMode) error
 	Symlink(ctx context.Context, path, target string) error
 	Chmod(ctx context.Context, path string, mode os.FileMode) error
+	Chtimes(ctx context.Context, path string, atime, mtime time.Time) error
 	Link(ctx context.Context, existing, path string) error
 	Remove(ctx context.Context, path string) error
 	Rename(ctx context.Context, from, to string) error
@@ -301,6 +303,19 @@ func (o *Ops) Chmod(ctx context.Context, p string, mode os.FileMode) error {
 		return err
 	}
 	return o.provider.Chmod(ctx, rel, mode)
+}
+
+// Chtimes changes the recorded modification time. The transports that cannot
+// express it simply do not call this method.
+func (o *Ops) Chtimes(ctx context.Context, p string, atime, mtime time.Time) error {
+	if o.cfg.ReadOnly {
+		return fmt.Errorf("%w: chtimes %s", vfs.ErrReadOnly, p)
+	}
+	rel, err := o.Resolve(ctx, p)
+	if err != nil {
+		return err
+	}
+	return o.provider.Chtimes(ctx, rel, atime, mtime)
 }
 
 // Link refuses a hard link. A snapshot records links by target, so a second

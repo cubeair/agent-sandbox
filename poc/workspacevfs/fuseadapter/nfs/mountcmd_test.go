@@ -76,6 +76,8 @@ func TestDurabilityWarningIsExplicit(t *testing.T) {
 		"NFS3ERR_ACCES",
 		"chown",
 		"chmod",
+		"modification times",
+		"AppleDouble",
 		"O_APPEND",
 	} {
 		if !strings.Contains(MountHelp, want) {

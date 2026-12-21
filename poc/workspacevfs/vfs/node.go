@@ -82,6 +82,7 @@ const (
 	OpMkdir    Op = "mkdir"
 	OpSymlink  Op = "symlink"
 	OpChmod    Op = "chmod"
+	OpChtimes  Op = "chtimes"
 	OpLink     Op = "link"
 	OpTruncate Op = "truncate"
 	OpRename   Op = "rename"

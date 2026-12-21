@@ -22,16 +22,11 @@ import (
 	"sync"
 )
 
-// go-nfs v0.1.0 has three NFSv3 wire gaps that macOS clients expose:
+// go-nfs v0.1.0 has two NFSv3 wire gaps that macOS clients expose:
 //
 //   - CREATE EXCLUSIVE always answers NFS3ERR_NOTSUPP before the filesystem
 //     is called. Rewriting it to GUARDED preserves O_CREAT|O_EXCL semantics
 //     (the server refuses an existing name) without touching the dependency.
-//   - The SETATTR that macOS sends after CREATE EXCLUSIVE carries mode plus
-//     initial timestamps. Times are immutable in a snapshot, so applying the
-//     whole SETATTR would refuse the create; the transport drops the times
-//     when other attributes are present, while a pure time update (touch -m)
-//     still reaches Change and is refused.
 //   - LINK and MKNOD parse the wrong argument layout and LINK's error reply
 //     omits the post_op_attr that LINK3resfail requires, so macOS reports a
 //     malformed RPC instead of EACCES. Answering those procedures in the
@@ -49,10 +44,9 @@ const (
 	nfsProgram = 100003
 	nfsVersion = 3
 
-	nfsProcSetattr = 2
-	nfsProcCreate  = 8
-	nfsProcMknod   = 11
-	nfsProcLink    = 15
+	nfsProcCreate = 8
+	nfsProcMknod  = 11
+	nfsProcLink   = 15
 
 	createModeGuarded   = 1
 	createModeExclusive = 2
@@ -208,10 +202,6 @@ func transformRequest(msg []byte) (forward, reply []byte) {
 		return msg, nil
 	}
 	switch proc {
-	case nfsProcSetattr:
-		if rewritten, ok := stripTimesFromAttributeUpdate(msg, argsOff); ok {
-			return rewritten, nil
-		}
 	case nfsProcCreate:
 		if rewritten, ok := rewriteExclusiveCreate(msg, argsOff); ok {
 			return rewritten, nil
@@ -299,95 +289,6 @@ func rewriteExclusiveCreate(msg []byte, argsOff int) ([]byte, bool) {
 	out = append(out, msg[:howOff]...)
 	out = appendU32(out, createModeGuarded)
 	out = append(out, make([]byte, guardedSattrBytes)...)
-	return out, true
-}
-
-// stripTimesFromAttributeUpdate removes atime/mtime from a SETATTR that also
-// sets mode, owner, or size. macOS follows CREATE EXCLUSIVE with such a SETATTR
-// to apply the mode and initial timestamps; the snapshot time is immutable, so
-// keeping times would turn a successful create into EPERM. A SETATTR that only
-// changes times (touch -m) is left alone and refused with PERM by Change.
-func stripTimesFromAttributeUpdate(msg []byte, argsOff int) ([]byte, bool) {
-	off, ok := skipOpaque(msg, argsOff) // object file handle
-	if !ok {
-		return nil, false
-	}
-	readBool := func() (bool, bool) {
-		if len(msg) < off+4 {
-			return false, false
-		}
-		v := be32(msg[off:]) != 0
-		off += 4
-		return v, true
-	}
-	hasMode, ok := readBool()
-	if !ok {
-		return nil, false
-	}
-	if hasMode {
-		off += 4
-	}
-	hasUID, ok := readBool()
-	if !ok {
-		return nil, false
-	}
-	if hasUID {
-		off += 4
-	}
-	hasGID, ok := readBool()
-	if !ok {
-		return nil, false
-	}
-	if hasGID {
-		off += 4
-	}
-	hasSize, ok := readBool()
-	if !ok {
-		return nil, false
-	}
-	if hasSize {
-		if len(msg) < off+8 {
-			return nil, false
-		}
-		off += 8
-	}
-	atimePos := off
-	if len(msg) < off+4 {
-		return nil, false
-	}
-	atimeHow := be32(msg[off:])
-	off += 4
-	if atimeHow > 2 {
-		return nil, false
-	}
-	if atimeHow == 2 {
-		if len(msg) < off+8 {
-			return nil, false
-		}
-		off += 8
-	}
-	if len(msg) < off+4 {
-		return nil, false
-	}
-	mtimeHow := be32(msg[off:])
-	off += 4
-	if mtimeHow > 2 {
-		return nil, false
-	}
-	if mtimeHow == 2 {
-		if len(msg) < off+8 {
-			return nil, false
-		}
-		off += 8
-	}
-	if !(hasMode || hasUID || hasGID || hasSize) || (atimeHow == 0 && mtimeHow == 0) {
-		return nil, false
-	}
-	out := make([]byte, 0, len(msg))
-	out = append(out, msg[:atimePos]...)
-	out = append(out, 0, 0, 0, 0) // atime: DONT_CHANGE
-	out = append(out, 0, 0, 0, 0) // mtime: DONT_CHANGE
-	out = append(out, msg[off:]...)
 	return out, true
 }
 

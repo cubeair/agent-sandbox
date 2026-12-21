@@ -757,6 +757,35 @@ func (f *FS) chmod(ctx context.Context, p string, mode os.FileMode) error {
 	return nil
 }
 
+// Chtimes changes the recorded modification time of p. Snapshots store one
+// timestamp per entry, which the NFS transport reports for atime, mtime, and
+// ctime, so atime is accepted for POSIX callers but not tracked separately.
+// Like chmod(2) it follows a symlink in the final component.
+func (f *FS) Chtimes(ctx context.Context, p string, _, mtime time.Time) error {
+	start := time.Now()
+	err := f.chtimes(ctx, p, mtime)
+	f.emit(Event{Op: OpChtimes, Path: p, Duration: time.Since(start), Err: err})
+	return err
+}
+
+func (f *FS) chtimes(ctx context.Context, p string, mtime time.Time) error {
+	if f.readOnly {
+		return fmt.Errorf("%w: chtimes %s", ErrReadOnly, p)
+	}
+	rel, err := Normalize(p)
+	if err != nil {
+		return err
+	}
+	n, err := f.resolve(ctx, rel)
+	if err != nil {
+		return err
+	}
+	n.mu.Lock()
+	n.mtime = mtime
+	n.mu.Unlock()
+	return nil
+}
+
 // Link refuses to create a hard link. Snapshots describe links by target, and a
 // hard link has no on-disk identity here, so the operation reports
 // ErrUnsupported instead of copying content behind the caller's back. The FUSE

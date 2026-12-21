@@ -17,6 +17,7 @@ package fuseadapter
 import (
 	"context"
 	"os"
+	"time"
 
 	wops "sigs.k8s.io/agent-sandbox/poc/workspacevfs/fuseadapter/ops"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
@@ -80,6 +81,10 @@ func (p *CoreProvider) Symlink(ctx context.Context, path, target string) error {
 
 func (p *CoreProvider) Chmod(ctx context.Context, path string, mode os.FileMode) error {
 	return p.FS.Chmod(ctx, path, mode)
+}
+
+func (p *CoreProvider) Chtimes(ctx context.Context, path string, atime, mtime time.Time) error {
+	return p.FS.Chtimes(ctx, path, atime, mtime)
 }
 
 func (p *CoreProvider) Link(ctx context.Context, existing, path string) error {

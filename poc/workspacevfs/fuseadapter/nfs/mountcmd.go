@@ -83,6 +83,10 @@ Known limitations:
     because the upstream server maps "no UnixChange implementation" to that
     status; the design's preferred NFS3ERR_NOTSUPP would need a change in the
     library.
-  * chown and utimes are refused. chmod is stored and persists in the
-    snapshot.
+  * chown is refused because a snapshot records no owner. chmod and
+    modification times are stored and persist in the snapshot; atime shares
+    the same single timestamp.
+  * macOS turns xattr/provenance into AppleDouble ._* files because NFSv3 has
+    no native xattr operation. They are real workspace files; ignore ._* in
+    git if the sidecars are unwanted.
 `

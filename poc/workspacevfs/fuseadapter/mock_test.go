@@ -224,6 +224,17 @@ func (p *fakeProvider) Chmod(_ context.Context, path string, mode os.FileMode) e
 	return nil
 }
 
+func (p *fakeProvider) Chtimes(_ context.Context, path string, _, mtime time.Time) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e, ok := p.entries[path]
+	if !ok {
+		return vfs.ErrNotFound
+	}
+	e.mtime = mtime
+	return nil
+}
+
 func (p *fakeProvider) Link(_ context.Context, _, _ string) error {
 	return vfs.ErrUnsupported
 }

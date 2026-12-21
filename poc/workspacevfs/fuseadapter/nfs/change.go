@@ -68,16 +68,13 @@ func (c *Change) Chown(name string, uid, gid int) error {
 	return c.Lchown(name, uid, gid)
 }
 
-// Chtimes refuses: the snapshot time is a property of the recorded tree, and
-// accepting a new one would make the mount disagree with what a restore
-// writes. NFS3ERR_NOTSUPP (10004) is mapped to EIO by macOS clients, which
-// looks like a transport failure rather than a refusal; PERM matches Lchown
-// and surfaces as "Operation not permitted" while still refusing the change.
-func (c *Change) Chtimes(_ string, _, _ time.Time) error {
-	return &gonfs.NFSStatusError{
-		NFSStatus:  gonfs.NFSStatusPerm,
-		WrappedErr: errors.New("nfsmount: a workspace snapshot's recorded time cannot be changed"),
+// Chtimes updates the overlay's modification time; the snapshot persists it.
+// A snapshot stores one timestamp per entry, so atime shares the value.
+func (c *Change) Chtimes(name string, atime, mtime time.Time) error {
+	if err := c.sem.Chtimes(c.ctx, name, atime, mtime); err != nil {
+		return statusOf(err)
 	}
+	return nil
 }
 
 var _ billy.Change = (*Change)(nil)

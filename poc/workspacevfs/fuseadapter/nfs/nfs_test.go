@@ -690,8 +690,8 @@ func TestCaseFoldLookupAndCreate(t *testing.T) {
 	}
 }
 
-// TestSetattr covers assertion 10: size truncates, mode is now stored and
-// persists, owner is refused with PERM, and times are refused with NOTSUPP.
+// TestSetattr covers assertion 10: size truncates, mode and times are stored
+// and observable, and owner is refused with PERM.
 func TestSetattr(t *testing.T) {
 	env := newTestEnv(t, false)
 
@@ -726,19 +726,24 @@ func TestSetattr(t *testing.T) {
 	}); nfsStatus(err) != nfsclient.NFS3ErrPerm {
 		t.Fatalf("setattr owner: status = %d, want PERM", nfsStatus(err))
 	}
-	// macOS maps NFS3ERR_NOTSUPP to EIO, which looks like a transport fault;
-	// PERM refuses the recorded time explicitly, like the owner change above.
 	if err := env.target.Setattr("dir/nested.txt", nfsclient.Sattr3{
 		Mtime: nfsclient.SetTime{SetIt: 2, Time: nfsclient.NFS3Time{Seconds: 1700000000}},
-	}); nfsStatus(err) != nfsclient.NFS3ErrPerm {
-		t.Fatalf("setattr mtime: status = %d, want PERM", nfsStatus(err))
+	}); err != nil {
+		t.Fatalf("setattr mtime: %v", err)
+	}
+	attr, err = env.target.Getattr("dir/nested.txt")
+	if err != nil {
+		t.Fatalf("getattr after setattr mtime: %v", err)
+	}
+	if got := attr.Mtime.Seconds; got != 1700000000 {
+		t.Fatalf("mtime = %d, want 1700000000", got)
 	}
 
-	// macOS follows CREATE EXCLUSIVE with mode plus timestamps; the transport
-	// drops the immutable times so the mode part still applies.
+	// macOS follows CREATE EXCLUSIVE with mode plus timestamps; both parts
+	// must land now that the overlay stores a real modification time.
 	if err := env.target.Setattr("dir/nested.txt", nfsclient.Sattr3{
 		Mode:  nfsclient.SetMode{SetIt: true, Mode: 0o640},
-		Mtime: nfsclient.SetTime{SetIt: 2, Time: nfsclient.NFS3Time{Seconds: 1700000000}},
+		Mtime: nfsclient.SetTime{SetIt: 2, Time: nfsclient.NFS3Time{Seconds: 1700000123}},
 	}); err != nil {
 		t.Fatalf("setattr mode+time: %v", err)
 	}
@@ -748,6 +753,9 @@ func TestSetattr(t *testing.T) {
 	}
 	if got := attr.Mode().Perm(); got != 0o640 {
 		t.Fatalf("mode after combined setattr = %o, want 640", got)
+	}
+	if got := attr.Mtime.Seconds; got != 1700000123 {
+		t.Fatalf("mtime after combined setattr = %d, want 1700000123", got)
 	}
 }
 
@@ -964,6 +972,11 @@ func TestReadOnlyExport(t *testing.T) {
 		Mode: nfsclient.SetMode{SetIt: true, Mode: 0o600},
 	}); nfsStatus(err) != nfsclient.NFS3ErrROFS {
 		t.Fatalf("chmod on read-only export: status = %d, want ROFS", nfsStatus(err))
+	}
+	if err := env.target.Setattr("hello.txt", nfsclient.Sattr3{
+		Mtime: nfsclient.SetTime{SetIt: 2, Time: nfsclient.NFS3Time{Seconds: 1700000000}},
+	}); nfsStatus(err) != nfsclient.NFS3ErrROFS {
+		t.Fatalf("touch on read-only export: status = %d, want ROFS", nfsStatus(err))
 	}
 	if got := countSpoolFiles(t, env.spool); got != 0 {
 		t.Fatalf("read-only export materialized %d files", got)
