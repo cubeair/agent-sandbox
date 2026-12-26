@@ -1,0 +1,34 @@
+# A warm pool larger than the capacity budget.
+#
+# The pool asks for 10 members of 2 CPU / 4Gi. On a 10 CPU / 16Gi Node only a few
+# fit, so the controller creates that many, leaves the pool there, and reports
+#   CapacityLimited=True, reason=InsufficientCapacity, message="3 of 10 replicas fit: ..."
+# instead of filling the pool with members that can never get a Pod.
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: cap-template
+spec:
+  podTemplate:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: agent
+          image: busybox
+          command: ["sleep", "infinity"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: cap-pool
+spec:
+  replicas: 10
+  sandboxTemplateRef:
+    name: cap-template

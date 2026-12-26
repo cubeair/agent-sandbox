@@ -3044,7 +3044,13 @@ func TestReconcile(t *testing.T) {
 				opts := []cmp.Option{
 					cmpopts.IgnoreFields(metav1.Condition{}, "LastTransitionTime"),
 				}
-				if diff := cmp.Diff(tc.wantStatus, liveSandbox.Status, opts...); diff != "" {
+				wantStatus := tc.wantStatus
+				if liveSandbox.Status.BlueprintHash != "" {
+					hash, hashErr := SandboxBlueprintHash(&tc.sandboxSpec.SandboxBlueprint)
+					require.NoError(t, hashErr)
+					wantStatus.BlueprintHash = hash
+				}
+				if diff := cmp.Diff(wantStatus, liveSandbox.Status, opts...); diff != "" {
 					t.Fatalf("unexpected sandbox status (-want,+got):\n%s", diff)
 				}
 			}
@@ -3068,6 +3074,368 @@ func TestReconcile(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestContainerImagesFromPod(t *testing.T) {
+	pod := &corev1.Pod{
+		Status: corev1.PodStatus{
+			InitContainerStatuses: []corev1.ContainerStatus{{
+				Name:    "init",
+				Image:   "busybox:1.36",
+				ImageID: "docker.io/library/busybox@sha256:initdigest",
+			}},
+			ContainerStatuses: []corev1.ContainerStatus{
+				{Name: "main", Image: "chamber:latest", ImageID: "docker.io/cubeair/chamber@sha256:maindigest"},
+				{Name: "sidecar", Image: "proxy:1", ImageID: ""},
+			},
+		},
+	}
+	got := containerImagesFromPod(pod)
+	want := []sandboxv1beta1.SandboxContainerImage{
+		{Name: "init", Image: "busybox:1.36", ImageID: "docker.io/library/busybox@sha256:initdigest", Init: true},
+		{Name: "main", Image: "chamber:latest", ImageID: "docker.io/cubeair/chamber@sha256:maindigest"},
+		{Name: "sidecar", Image: "proxy:1"},
+	}
+	require.Equal(t, want, got)
+	require.Nil(t, containerImagesFromPod(&corev1.Pod{}))
+}
+
+func TestSandboxBlueprintHashDeterministic(t *testing.T) {
+	bp := sandboxv1beta1.SandboxBlueprint{PodTemplate: sandboxv1beta1.PodTemplate{
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "main", Image: "busybox:1.36"}}},
+	}}
+	h1, err := SandboxBlueprintHash(&bp)
+	require.NoError(t, err)
+	h2, err := SandboxBlueprintHash(&bp)
+	require.NoError(t, err)
+	require.Equal(t, h1, h2)
+	require.Len(t, h1, 8)
+
+	changed := bp.DeepCopy()
+	changed.PodTemplate.Spec.Containers[0].Image = "busybox:1.37"
+	h3, err := SandboxBlueprintHash(changed)
+	require.NoError(t, err)
+	require.NotEqual(t, h1, h3)
+}
+
+func newTemplateDriftTestScheme(t *testing.T) *runtime.Scheme {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, sandboxv1beta1.AddToScheme(scheme))
+	require.NoError(t, extensionsv1beta1.AddToScheme(scheme))
+	return scheme
+}
+
+func TestUpdateTemplateUpToDateCondition(t *testing.T) {
+	scheme := newTemplateDriftTestScheme(t)
+	template := &extensionsv1beta1.SandboxTemplate{
+		ObjectMeta: metav1.ObjectMeta{Name: "tmpl", Namespace: "tenant-a", Generation: 1},
+		Spec: extensionsv1beta1.SandboxTemplateSpec{SandboxBlueprint: sandboxv1beta1.SandboxBlueprint{
+			PodTemplate: sandboxv1beta1.PodTemplate{Spec: corev1.PodSpec{
+				Containers: []corev1.Container{{Name: "main", Image: "busybox:1.36"}},
+			}},
+		}},
+	}
+	sandbox := &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "sb", Namespace: "tenant-a",
+			Annotations: map[string]string{sandboxv1beta1.SandboxTemplateRefAnnotation: "tmpl"},
+		},
+		Spec: sandboxv1beta1.SandboxSpec{SandboxBlueprint: template.Spec.SandboxBlueprint},
+	}
+	sandbox.Status.BlueprintHash, _ = SandboxBlueprintHash(&sandbox.Spec.SandboxBlueprint)
+	r := &SandboxReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(template).Build(), Scheme: scheme}
+	r.updateTemplateUpToDateCondition(t.Context(), sandbox)
+	cond := meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionTemplateUpToDate))
+	require.NotNil(t, cond)
+	require.Equal(t, metav1.ConditionTrue, cond.Status)
+	require.Equal(t, sandboxv1beta1.SandboxReasonTemplateCurrent, cond.Reason)
+
+	// Template spec drift: same-name Sandbox's recorded blueprint hash no longer matches.
+	template.Spec.PodTemplate.Spec.Containers[0].Image = "busybox:1.37"
+	template.Generation = 2
+	r.Client = fake.NewClientBuilder().WithScheme(scheme).WithObjects(template).Build()
+	r.updateTemplateUpToDateCondition(t.Context(), sandbox)
+	cond = meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionTemplateUpToDate))
+	require.NotNil(t, cond)
+	require.Equal(t, metav1.ConditionFalse, cond.Status)
+	require.Equal(t, sandboxv1beta1.SandboxReasonTemplateChanged, cond.Reason)
+	require.Contains(t, cond.Message, "generation 2")
+
+	// Template removed while Sandbox remains.
+	r.Client = fake.NewClientBuilder().WithScheme(scheme).Build()
+	r.updateTemplateUpToDateCondition(t.Context(), sandbox)
+	cond = meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionTemplateUpToDate))
+	require.NotNil(t, cond)
+	require.Equal(t, metav1.ConditionFalse, cond.Status)
+	require.Equal(t, sandboxv1beta1.SandboxReasonTemplateNotFound, cond.Reason)
+
+	// No template annotation: condition is removed and not set.
+	delete(sandbox.Annotations, sandboxv1beta1.SandboxTemplateRefAnnotation)
+	r.updateTemplateUpToDateCondition(t.Context(), sandbox)
+	require.Nil(t, meta.FindStatusCondition(sandbox.Status.Conditions, string(sandboxv1beta1.SandboxConditionTemplateUpToDate)))
+}
+
+func TestReconcileRecordsEffectiveImagesAndTemplateCondition(t *testing.T) {
+	scheme := newTemplateDriftTestScheme(t)
+	template := &extensionsv1beta1.SandboxTemplate{
+		ObjectMeta: metav1.ObjectMeta{Name: "tmpl", Namespace: "tenant-a", Generation: 1},
+		Spec: extensionsv1beta1.SandboxTemplateSpec{SandboxBlueprint: sandboxv1beta1.SandboxBlueprint{
+			PodTemplate: sandboxv1beta1.PodTemplate{Spec: corev1.PodSpec{
+				Containers: []corev1.Container{{Name: "main", Image: "busybox:1.36"}},
+			}},
+		}},
+	}
+	sandbox := &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "sb", Namespace: "tenant-a", UID: "test-sandbox-uid", Generation: 1,
+			Annotations: map[string]string{sandboxv1beta1.SandboxTemplateRefAnnotation: "tmpl"},
+		},
+		Spec: sandboxv1beta1.SandboxSpec{SandboxBlueprint: template.Spec.SandboxBlueprint},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "sb", Namespace: "tenant-a",
+			OwnerReferences: []metav1.OwnerReference{sandboxControllerRef("sb")},
+			Labels: map[string]string{
+				sandboxv1beta1.SandboxNameHashLabel: NameHash("sb"),
+				sandboxv1beta1.SandboxUIDLabel:      "test-sandbox-uid",
+			},
+		},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodRunning,
+			Conditions: []corev1.PodCondition{
+				{Type: corev1.PodScheduled, Status: corev1.ConditionTrue},
+				{Type: corev1.PodReady, Status: corev1.ConditionTrue},
+			},
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "main", Image: "busybox:1.36", ImageID: "docker.io/library/busybox@sha256:abc",
+			}},
+		},
+	}
+	r := &SandboxReconciler{
+		Client: fake.NewClientBuilder().WithScheme(scheme).
+			WithStatusSubresource(sandbox).
+			WithIndex(&corev1.Pod{}, podSandboxNameHashIndex, podSandboxNameHashIndexer).
+			WithObjects(template, sandbox, pod).Build(),
+		Scheme:         scheme,
+		Recorder:       events.NewFakeRecorder(10),
+		Tracer:         asmetrics.NewNoOp(),
+		WatchTemplates: true,
+	}
+	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "sb", Namespace: "tenant-a"}})
+	require.NoError(t, err)
+
+	live := &sandboxv1beta1.Sandbox{}
+	require.NoError(t, r.Get(t.Context(), types.NamespacedName{Name: "sb", Namespace: "tenant-a"}, live))
+	expectedHash, err := SandboxBlueprintHash(&sandbox.Spec.SandboxBlueprint)
+	require.NoError(t, err)
+	require.Equal(t, expectedHash, live.Status.BlueprintHash)
+	require.Equal(t, []sandboxv1beta1.SandboxContainerImage{{
+		Name: "main", Image: "busybox:1.36", ImageID: "docker.io/library/busybox@sha256:abc",
+	}}, live.Status.EffectiveImages)
+	cond := meta.FindStatusCondition(live.Status.Conditions, string(sandboxv1beta1.SandboxConditionTemplateUpToDate))
+	require.NotNil(t, cond)
+	require.Equal(t, metav1.ConditionTrue, cond.Status)
+	require.Equal(t, sandboxv1beta1.SandboxReasonTemplateCurrent, cond.Reason)
+}
+
+func TestSandboxesForTemplate(t *testing.T) {
+	scheme := newTemplateDriftTestScheme(t)
+	template := &extensionsv1beta1.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tmpl", Namespace: "tenant-a"}}
+	matching := &sandboxv1beta1.Sandbox{ObjectMeta: metav1.ObjectMeta{
+		Name: "match", Namespace: "tenant-a",
+		Annotations: map[string]string{sandboxv1beta1.SandboxTemplateRefAnnotation: "tmpl"},
+	}}
+	otherTemplate := &sandboxv1beta1.Sandbox{ObjectMeta: metav1.ObjectMeta{
+		Name: "other", Namespace: "tenant-a",
+		Annotations: map[string]string{sandboxv1beta1.SandboxTemplateRefAnnotation: "other"},
+	}}
+	otherNS := &sandboxv1beta1.Sandbox{ObjectMeta: metav1.ObjectMeta{
+		Name: "other-ns", Namespace: "tenant-b",
+		Annotations: map[string]string{sandboxv1beta1.SandboxTemplateRefAnnotation: "tmpl"},
+	}}
+	r := &SandboxReconciler{
+		Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(template, matching, otherTemplate, otherNS).Build(),
+		Scheme: scheme,
+	}
+	requests := r.sandboxesForTemplate(t.Context(), template)
+	require.Len(t, requests, 1)
+	require.Equal(t, "match", requests[0].Name)
+	require.Equal(t, "tenant-a", requests[0].Namespace)
+}
+
+func TestTemplateSpecChangedPredicate(t *testing.T) {
+	p := templateSpecChangedPredicate()
+	oldTemplate := &extensionsv1beta1.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Generation: 1}}
+	newTemplate := &extensionsv1beta1.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Generation: 1}}
+	require.False(t, p.Update(event.UpdateEvent{ObjectOld: oldTemplate, ObjectNew: newTemplate}))
+	newTemplate.Generation = 2
+	require.True(t, p.Update(event.UpdateEvent{ObjectOld: oldTemplate, ObjectNew: newTemplate}))
+	require.True(t, p.Create(event.CreateEvent{Object: oldTemplate}))
+	require.True(t, p.Delete(event.DeleteEvent{Object: oldTemplate}))
+}
+
+func TestComputePodIssueCondition(t *testing.T) {
+	sandbox := &sandboxv1beta1.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "sb", Namespace: "tenant-a", UID: "test-sandbox-uid"}}
+	ownedPod := func(status corev1.PodStatus) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "sb", Namespace: "tenant-a", OwnerReferences: []metav1.OwnerReference{sandboxControllerRef("sb")}},
+			Status:     status,
+		}
+	}
+	waiting := func(reason string) corev1.ContainerState {
+		return corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: reason}}
+	}
+	cases := []struct {
+		name    string
+		pod     *corev1.Pod
+		reason  string
+		message string
+	}{
+		{
+			name:    "evicted",
+			pod:     ownedPod(corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted", Message: "The node was low on resource: ephemeral-storage"}),
+			reason:  sandboxv1beta1.SandboxReasonPodIssueEvicted,
+			message: "Pod was evicted: The node was low on resource: ephemeral-storage",
+		},
+		{
+			name: "image pull backoff",
+			pod: ownedPod(corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "main", State: waiting("ImagePullBackOff"),
+			}}}),
+			reason:  sandboxv1beta1.SandboxReasonPodIssueImagePullFailed,
+			message: `container "main" is waiting: ImagePullBackOff`,
+		},
+		{
+			name: "init image pull error takes precedence",
+			pod: ownedPod(corev1.PodStatus{Phase: corev1.PodPending,
+				InitContainerStatuses: []corev1.ContainerStatus{{Name: "setup", State: waiting("ErrImagePull")}},
+				ContainerStatuses:     []corev1.ContainerStatus{{Name: "main", State: waiting("CreateContainerConfigError")}},
+			}),
+			reason:  sandboxv1beta1.SandboxReasonPodIssueImagePullFailed,
+			message: `init container "setup" is waiting: ErrImagePull`,
+		},
+		{
+			name: "crash loop backoff with last exit",
+			pod: ownedPod(corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "main", State: waiting("CrashLoopBackOff"),
+				LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Error"}},
+			}}}),
+			reason:  sandboxv1beta1.SandboxReasonPodIssueCrashLoopBackOff,
+			message: `container "main" is in CrashLoopBackOff (last exit: Error)`,
+		},
+		{
+			name: "container start failed",
+			pod: ownedPod(corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "main", State: waiting("CreateContainerConfigError"),
+			}}}),
+			reason:  sandboxv1beta1.SandboxReasonPodIssueContainerStartFailed,
+			message: `container "main" is waiting: CreateContainerConfigError`,
+		},
+		{
+			name: "starting normally has no issue",
+			pod: ownedPod(corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "main", State: waiting("ContainerCreating"),
+			}}}),
+		},
+		{name: "absent pod", pod: nil},
+		{
+			name: "unowned pod",
+			pod: &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "sb", Namespace: "tenant-a"},
+				Status:     corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted"},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := computePodIssueCondition(sandbox, tc.pod)
+			if tc.reason == "" {
+				require.Nil(t, got)
+				return
+			}
+			require.NotNil(t, got)
+			require.Equal(t, metav1.ConditionTrue, got.Status)
+			require.Equal(t, string(sandboxv1beta1.SandboxConditionPodIssue), got.Type)
+			require.Equal(t, tc.reason, got.Reason)
+			require.Equal(t, tc.message, got.Message)
+		})
+	}
+}
+
+func TestReconcilePodIssueSetAndCleared(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, sandboxv1beta1.AddToScheme(scheme))
+	sandbox := &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Name: "sb", Namespace: "tenant-a", UID: "test-sandbox-uid"},
+		Spec: sandboxv1beta1.SandboxSpec{
+			SandboxBlueprint: sandboxv1beta1.SandboxBlueprint{
+				PodTemplate: sandboxv1beta1.PodTemplate{Spec: corev1.PodSpec{
+					Containers: []corev1.Container{{Name: "main", Image: "busybox:1.36"}},
+				}},
+			},
+		},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "sb", Namespace: "tenant-a",
+			OwnerReferences: []metav1.OwnerReference{sandboxControllerRef("sb")},
+			Labels: map[string]string{
+				sandboxv1beta1.SandboxNameHashLabel: NameHash("sb"),
+				sandboxv1beta1.SandboxUIDLabel:      "test-sandbox-uid",
+			},
+		},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodPending,
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "main", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}},
+			}},
+		},
+	}
+	r := &SandboxReconciler{
+		Client: fake.NewClientBuilder().WithScheme(scheme).
+			WithStatusSubresource(sandbox).
+			WithIndex(&corev1.Pod{}, podSandboxNameHashIndex, podSandboxNameHashIndexer).
+			WithObjects(sandbox, pod).Build(),
+		Scheme:   scheme,
+		Recorder: events.NewFakeRecorder(10),
+		Tracer:   asmetrics.NewNoOp(),
+	}
+	key := types.NamespacedName{Name: "sb", Namespace: "tenant-a"}
+	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	live := &sandboxv1beta1.Sandbox{}
+	require.NoError(t, r.Get(t.Context(), key, live))
+	cond := meta.FindStatusCondition(live.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodIssue))
+	require.NotNil(t, cond)
+	require.Equal(t, sandboxv1beta1.SandboxReasonPodIssueImagePullFailed, cond.Reason)
+
+	// Resolve the issue on the Pod and reconcile again: PodIssue must disappear.
+	livePod := &corev1.Pod{}
+	require.NoError(t, r.Get(t.Context(), key, livePod))
+	livePod.Status = corev1.PodStatus{
+		Phase: corev1.PodRunning,
+		Conditions: []corev1.PodCondition{
+			{Type: corev1.PodScheduled, Status: corev1.ConditionTrue},
+			{Type: corev1.PodReady, Status: corev1.ConditionTrue},
+		},
+		PodIPs: []corev1.PodIP{{IP: "10.0.0.1"}},
+		ContainerStatuses: []corev1.ContainerStatus{{
+			Name: "main", Image: "busybox:1.36", ImageID: "digest",
+		}},
+	}
+	require.NoError(t, r.Status().Update(t.Context(), livePod))
+	updatedPod := &corev1.Pod{}
+	require.NoError(t, r.Get(t.Context(), key, updatedPod))
+	require.Equal(t, corev1.PodRunning, updatedPod.Status.Phase, "fake client should persist updated Pod status")
+	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+	require.NoError(t, err)
+	require.NoError(t, r.Get(t.Context(), key, live))
+	require.Nil(t, meta.FindStatusCondition(live.Status.Conditions, string(sandboxv1beta1.SandboxConditionPodIssue)),
+		"PodIssue should be removed after the Pod becomes healthy")
 }
 
 func TestReconcilePod(t *testing.T) {
@@ -8522,6 +8890,126 @@ func TestRecordSandboxCreationMetrics(t *testing.T) {
 			assert.Equal(t, tc.template, labelValues["sandbox_template"])
 		})
 	}
+}
+
+func TestRecordSandboxScheduleMetrics(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		launchType string
+		template   string
+	}{
+		{name: "direct", launchType: "cold", template: "__unknown__"},
+		{name: "claim", launchType: "cold", template: "test-template"},
+		{name: "warm pool", launchType: "warm", template: "test-template"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			asmetrics.SandboxScheduleLatency.Reset()
+			createdAt := metav1.NewTime(time.Now().UTC().Add(-10 * time.Second).Truncate(time.Second))
+			scheduledAt := metav1.NewTime(createdAt.Add(2 * time.Second))
+			sandbox := &sandboxv1beta1.Sandbox{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "sandbox-schedule-metrics", Namespace: "default", UID: "schedule-metrics-uid",
+					CreationTimestamp: createdAt,
+					Labels:            map[string]string{sandboxv1beta1.SandboxLaunchTypeLabel: tc.launchType},
+				},
+				Status: sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
+					Type:               string(sandboxv1beta1.SandboxConditionPodScheduled),
+					Status:             metav1.ConditionTrue,
+					LastTransitionTime: scheduledAt,
+				}}},
+			}
+			if tc.template != "__unknown__" {
+				sandbox.Annotations = map[string]string{sandboxv1beta1.SandboxTemplateRefAnnotation: tc.template}
+			}
+			oldStatus := &sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
+				Type:   string(sandboxv1beta1.SandboxConditionPodScheduled),
+				Status: metav1.ConditionFalse,
+				Reason: sandboxv1beta1.SandboxReasonPodSchedulingUnknown,
+			}}}
+			r := &SandboxReconciler{}
+			r.trackSandboxCreationMetrics(sandbox)
+			r.recordSandboxScheduleMetrics(t.Context(), sandbox, oldStatus)
+
+			// A steady-state update with PodScheduled already True must not record again.
+			oldTrue := sandbox.Status.DeepCopy()
+			sandbox.Status.Conditions[0].LastTransitionTime = metav1.NewTime(scheduledAt.Add(5 * time.Second))
+			r.recordSandboxScheduleMetrics(t.Context(), sandbox, oldTrue)
+
+			// A resume or Pod rebuild that makes PodScheduled True again must not
+			// record another sample or measure the Sandbox's later lifetime.
+			resume := sandbox.DeepCopy()
+			resume.Status.Conditions[0].LastTransitionTime = metav1.NewTime(scheduledAt.Add(30 * time.Second))
+			resumeOld := &sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
+				Type:   string(sandboxv1beta1.SandboxConditionPodScheduled),
+				Status: metav1.ConditionFalse,
+			}}}
+			r.recordSandboxScheduleMetrics(t.Context(), resume, resumeOld)
+
+			metricsCh := make(chan prometheus.Metric, 1)
+			asmetrics.SandboxScheduleLatency.Collect(metricsCh)
+			metric := <-metricsCh
+			collected := &dto.Metric{}
+			require.NoError(t, metric.Write(collected))
+			assert.Equal(t, uint64(1), collected.GetHistogram().GetSampleCount())
+			assert.InDelta(t, 2.0, collected.GetHistogram().GetSampleSum(), 0.001)
+			labelValues := make(map[string]string)
+			for _, label := range collected.GetLabel() {
+				labelValues[label.GetName()] = label.GetValue()
+			}
+			assert.Equal(t, "default", labelValues["namespace"])
+			assert.Equal(t, tc.launchType, labelValues["launch_type"])
+			assert.Equal(t, tc.template, labelValues["sandbox_template"])
+		})
+	}
+}
+
+func TestRecordSandboxScheduleMetricsInvalidTimestamps(t *testing.T) {
+	asmetrics.SandboxScheduleLatency.Reset()
+	r := &SandboxReconciler{}
+	noCreation := &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{UID: "invalid-no-creation"},
+		Status: sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
+			Type:               string(sandboxv1beta1.SandboxConditionPodScheduled),
+			Status:             metav1.ConditionTrue,
+			LastTransitionTime: metav1.Now(),
+		}}},
+	}
+	r.trackSandboxCreationMetrics(noCreation)
+	r.recordSandboxScheduleMetrics(t.Context(), noCreation, &sandboxv1beta1.SandboxStatus{})
+	assert.Zero(t, testutil.CollectAndCount(asmetrics.SandboxScheduleLatency))
+
+	createdAt := metav1.NewTime(time.Now().Add(time.Minute))
+	negative := &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{UID: "invalid-negative", CreationTimestamp: createdAt},
+		Status: sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
+			Type:               string(sandboxv1beta1.SandboxConditionPodScheduled),
+			Status:             metav1.ConditionTrue,
+			LastTransitionTime: metav1.NewTime(createdAt.Add(-time.Second)),
+		}}},
+	}
+	r.trackSandboxCreationMetrics(negative)
+	r.recordSandboxScheduleMetrics(t.Context(), negative, &sandboxv1beta1.SandboxStatus{})
+	assert.Zero(t, testutil.CollectAndCount(asmetrics.SandboxScheduleLatency))
+}
+
+func TestRecordSandboxScheduleMetricsRequiresWatchEligibility(t *testing.T) {
+	asmetrics.SandboxScheduleLatency.Reset()
+	defer asmetrics.SandboxScheduleLatency.Reset()
+	createdAt := metav1.NewTime(time.Now().Add(-time.Hour))
+	sandbox := &sandboxv1beta1.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Name: "existing", Namespace: "default", UID: "existing-uid", CreationTimestamp: createdAt},
+		Status: sandboxv1beta1.SandboxStatus{Conditions: []metav1.Condition{{
+			Type:               string(sandboxv1beta1.SandboxConditionPodScheduled),
+			Status:             metav1.ConditionTrue,
+			LastTransitionTime: metav1.NewTime(createdAt.Add(time.Second)),
+		}}},
+	}
+	r := &SandboxReconciler{}
+	watch := r.sandboxCreationMetricsPredicate()
+	require.True(t, watch.Create(event.CreateEvent{Object: sandbox, IsInInitialList: true}))
+	r.recordSandboxScheduleMetrics(t.Context(), sandbox, &sandboxv1beta1.SandboxStatus{})
+	assert.Zero(t, testutil.CollectAndCount(asmetrics.SandboxScheduleLatency),
+		"initial inventory must not record a schedule sample")
 }
 
 func TestSandboxCreationMetricsInitialInventory(t *testing.T) {

@@ -46,10 +46,18 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1beta1.SandboxApplyConfiguration{}
 	case v1beta1.SchemeGroupVersion.WithKind("SandboxBlueprint"):
 		return &apiv1beta1.SandboxBlueprintApplyConfiguration{}
+	case v1beta1.SchemeGroupVersion.WithKind("SandboxContainerImage"):
+		return &apiv1beta1.SandboxContainerImageApplyConfiguration{}
 	case v1beta1.SchemeGroupVersion.WithKind("SandboxSpec"):
 		return &apiv1beta1.SandboxSpecApplyConfiguration{}
 	case v1beta1.SchemeGroupVersion.WithKind("SandboxStatus"):
 		return &apiv1beta1.SandboxStatusApplyConfiguration{}
+	case v1beta1.SchemeGroupVersion.WithKind("WorkspaceSpec"):
+		return &apiv1beta1.WorkspaceSpecApplyConfiguration{}
+	case v1beta1.SchemeGroupVersion.WithKind("WorkspaceStatus"):
+		return &apiv1beta1.WorkspaceStatusApplyConfiguration{}
+	case v1beta1.SchemeGroupVersion.WithKind("WorkspaceVFS"):
+		return &apiv1beta1.WorkspaceVFSApplyConfiguration{}
 
 	}
 	return nil

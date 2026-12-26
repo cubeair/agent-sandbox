@@ -28,6 +28,92 @@ For the benchmark data and sizing rationale behind these settings — including 
 * `--sandbox-warm-pool-replenish-delay` (default: `0`): How long the SandboxWarmPool controller defers creating replacement sandboxes after pool members drop out of the pool (e.g. a burst of SandboxClaims adopting warm sandboxes), so the burst gets API server priority. The hold re-arms while members keep dropping. `0` (default) replenishes immediately. Caution: while refill is deferred, a failed claim create can leave the pool drained — see the fragility warning in [Performance Tuning](performance-tuning.md#warm-pool-refill-shaping) before enabling.
 * `--enable-warm-pool-eviction` (default: `true`): Mark pods created by a warm pool as ready-to-evict by default.
 
+## Capacity Admission
+
+The Sandbox controller admits a Sandbox only when the declared capacity of its Pod fits in the cluster budget. The flag below tunes that budget; the rest of this section describes the semantics and the limits of the estimate.
+
+* `--capacity-overcommit-factor` (default: `1.0`): Multiplier applied to the Nodes' allocatable CPU and memory when deciding whether a Sandbox fits. `1.0` admits declared limits up to the allocatable total; values above `1` allow deliberate overcommit. A non-finite, zero, or negative value stops the controller at startup instead of silently admitting everything.
+* `--capacity-admission-policy` (default: `fair-share`): Admission policy for waiting Sandboxes. `fair-share` (default) lets light Sandboxes backfill around a larger head that does not fit, prefers namespaces (owners) with the lowest dominant share, and yields queued WarmPool members to waiting user Sandboxes (`poolGuard`). `best-effort` keeps backfill/poolGuard without the owner fairness ordering. `aging-reservation` also freezes backfill once the oldest waiter exceeds a 3s aging threshold. `strict-fifo` preserves the historical prefix-FIFO behavior. Non-strict policies expose `agent_sandbox_admission_policy_decisions_total` and `agent_sandbox_admission_wait_seconds`.
+
+### How the budget is computed
+
+* **Budget**: the sum of `status.allocatable` over every schedulable Node, multiplied by `--capacity-overcommit-factor`.
+* **Already reserved**: the `requests` of every Pod that is not a sandbox Pod (system components, DaemonSets, other workloads) are subtracted, so a node that is already busy does not lend its capacity to sandboxes twice.
+* **Cost of one Sandbox**: per container, `max(requests, limits)` summed over the containers (init containers count too) of `spec.podTemplate`. A container without `limits` is treated as unbounded: the Sandbox is not admitted and reports `CapacityAvailable=False, reason=MissingLimits`. This is fail-closed on purpose — an unlimited Sandbox could take a whole Node.
+* **Ledger**: the controller keeps an in-memory reservation per Sandbox UID. A reservation is taken at admission, not when the Pod becomes visible, so concurrent reconciles cannot admit the same capacity twice; it is released when the Sandbox is deleted or suspended. The table is rebuilt from the Sandboxes that already have a Pod when the controller starts.
+
+### What a waiting Sandbox looks like
+
+A Sandbox that does not fit is not given a Pod. It reports:
+
+```text
+CapacityAvailable=False
+  reason: InsufficientCapacity
+  message: Needs 2/4Gi; 6200m/12428Mi of the 10/16353344Ki budget is admitted; queue position 2
+Ready=False
+  reason: InsufficientCapacity
+```
+
+Queue position is FIFO by `creationTimestamp` (ties broken by name), and a Sandbox is admitted when everything queued ahead of it plus itself fits — so a small Sandbox is not blocked by a large one behind it. A waiting Sandbox retries with a growing delay (30s, 2m, then 5m) and is woken immediately when capacity is released by a Sandbox deletion or when a Node's capacity changes.
+
+`SandboxWarmPool` uses the same budget: it creates at most the number of members that fit, and reports `CapacityLimited=True, reason=InsufficientCapacity` with a message such as `3 of 10 replicas fit`. Members the gate refused are held, not deleted and re-created.
+
+### Metrics
+
+* `agent_sandbox_capacity_queued{namespace}`: Sandboxes waiting for capacity.
+* `agent_sandbox_warmpool_capacity_limited{namespace, warmpool_name}`: `1` when a pool holds fewer members than `spec.replicas` because the budget is exhausted.
+
+See [examples/capacity](../examples/capacity/) for a runnable walkthrough and [the capacity metrics](metrics.md) alongside the rest of the reference.
+
+### Known limits
+
+* The budget is a cluster-wide total, not a per-Node packing decision. With multiple Nodes, node affinity, topology spread constraints, taints, or large per-Node reservations, the total over- or under-estimates what a given Sandbox can actually get. Scheduler-side rejections still happen; the gate only bounds declared capacity.
+* Declared capacity is not usage. A container that bursts up to its `limits` can still contend with its neighbours on the same Node; cgroups, not this gate, bound that.
+* Only CPU and memory are accounted. `ephemeral-storage`, GPUs, and other extended resources are not part of the budget yet.
+* A Sandbox with `operatingMode: Suspended` releases its reservation, matching a workload that idles most of the time and bursts occasionally.
+* Callers must treat `InsufficientCapacity` as "queued", not "failed": retrying the creation of a queued Sandbox only lengthens the queue.
+* A warm pool is only woken by its own members and by its own re-check interval, so capacity released elsewhere reaches it on that interval rather than immediately.
+
+## Sandbox Deletion and Termination Grace
+
+A Pod's `terminationGracePeriodSeconds` is fixed when the Pod is created, and Kubernetes defaults it to 30s. An agent runtime that ignores `SIGTERM` therefore costs the full 30s on every delete, suspend, and pool scale-down. The Sandbox controller deletes the backing Pod itself, through the `agents.x-k8s.io/sandbox-cleanup` finalizer, so it can choose the grace period at deletion time instead.
+
+* `--sandbox-termination-probe-period` (default: `20`): deletions of one template at the shortest grace period before the controller spends one 30s deletion to check whether the workload has grown to need the time again. Must be positive.
+
+### How the grace period is chosen
+
+In order:
+
+1. **`spec.podTemplate.spec.terminationGracePeriodSeconds`**, when set. The template author's value is authoritative, and the Pod already carries it.
+2. **`0`** when nothing inside the Pod can be waiting to flush:
+   * the Sandbox is a `SandboxWarmPool` member that no `SandboxClaim` has adopted (a spare; adoption replaces the pool's controller reference and drops the pool label), or
+   * every container in the Pod has already terminated.
+3. **The learned value for the template**, otherwise.
+
+### What the learner does
+
+The controller keeps one grace period per SandboxTemplate, in memory:
+
+* It starts at 30s, so a restarted controller behaves like an unmodified one.
+* Three consecutive deletions that hit the deadline in a row (the container was `SIGKILL`ed) halve it, down to a 1s floor: waiting longer does not change the outcome, it only delays the delete.
+* A deletion that ends before its deadline grows it back to 1.5x the *slowest* such exit in the last 8, so a workload that starts to flush is not killed. This is also how a probe promotes a template.
+* At the floor, one deletion in `--sandbox-termination-probe-period` is given the full 30s. That probe is the only way to notice a container that has begun to need more time than the shortened grace period gives it.
+* Terminations that are not this controller's (template-declared, or "nothing to flush") produce no samples, so they cannot distort the statistics.
+
+A container that ignores `SIGTERM` converges as `30s → 15s → 8s → 4s → 2s → 1s`; the slowest possible deletion of a template is re-observed rather than assumed.
+
+### What changes for callers
+
+* A deleted Sandbox stays in `Terminating` until its Pod is gone, then disappears. The wait is bounded by the Pod's grace period plus one minute, after which the Pod is left to the garbage collector so a lost Node cannot block the deletion forever.
+* Capacity is released when the Pod disappears, not when the Sandbox is deleted ([Capacity Admission](#capacity-admission)).
+* `shutdownPolicy: Retain` is unaffected: the Sandbox does not enter this path.
+
+### Known limits
+
+* The learner cannot see sessions opened through the router or `sandboxd`, only whether a `SandboxClaim` adopted the Sandbox. A pool member that was `exec`-ed into but never claimed is still treated as "nothing to flush".
+* Expiry (`spec.shutdownTime`) deletes the Pod directly with the Pod's own grace period, so it does not benefit from the adapted value yet.
+* Learner state is per process. After a restart the first deletions of each template pay 30s again.
+
 ## Warm Pool Readiness
 
 A `SandboxWarmPool` can override the readiness grace period for its own sandboxes with `spec.readinessGracePeriodSeconds`, for example for a pool backed by a slower runtime. The effective value is the pool field, then an explicitly set `--sandbox-warm-pool-readiness-grace-period` flag, then the value from the [agent-sandbox-config ConfigMap](#agent-sandbox-config-configmap), then the built-in default. The unschedulable re-check interval stays controller-level.
@@ -39,6 +125,15 @@ A `SandboxWarmPool` can override the readiness grace period for its own sandboxe
 * `--disable-claim-observability-annotations` (default: `false`): Skip persisting the SandboxClaim observability annotations (controller first-observed timestamp, trace context), removing one API write per claim. The values are still stamped on the in-memory object, so startup-latency metrics and trace propagation keep working within the controller process.
 * `--cache-label-selectors` (default: `false`): Scope the manager's Pod and Service informer caches to objects carrying the sandbox tracking label (`agents.x-k8s.io/sandbox-name-hash`). The controller only ever creates/looks up Pods and Services it labeled itself, so on shared or high-churn clusters this cuts informer list/watch volume, JSON decode CPU, and cache memory from O(cluster) to O(sandboxes). CAVEAT: externally pre-provisioned resources that rely on the `agents.x-k8s.io/adoptable=true` adoption path MUST also carry the tracking label (value = the owning sandbox's name hash) to remain visible to the controller when this flag is enabled.
 * `--sandbox-write-behind-window` (default: `0`): Coalescing window for the Sandbox controller's recoverable metadata-only writes. `0` disables coalescing.
+
+## Ephemeral Storage Default
+
+`--sandbox-ephemeral-storage=<quantity>` (default: unset, disabled) writes the value as both the request and the limit of every container in a Sandbox Pod that declares neither, so a template that forgets the limit cannot fill the Node's disk and take the kubelet — and every other Sandbox on that Node — with it.
+
+* **Only the undeclared case is defaulted.** A container that declares either an `ephemeral-storage` request or a limit is left exactly as submitted: filling in a limit next to a user's larger request would make the Pod invalid, and overriding a deliberate value would change what the template asked for.
+* **The Sandbox object is not rewritten.** The default shapes the Pod the controller creates, so changing the flag affects the next Pod, not the spec the user submitted.
+* **A write over the limit evicts the Pod**, it does not fail the write: the Sandbox's Pod is `Evicted` and the Sandbox reports `Ready=False` while it is recreated. Size it for the workload, not as an exact quota.
+* `emptyDir` `sizeLimit` is not a substitute: on an ext4-backed k3d Node a 64Mi `sizeLimit` accepted a 128Mi write with the Pod still `Running`, while a container-level `ephemeral-storage` limit evicted the same Pod.
 
 ## Sandbox Service routing upgrades
 
@@ -478,13 +573,13 @@ Settable flags: `kube-api-qps`, `kube-api-burst`, `api-connections`,
 `separate-watch-connection`, `sandbox-concurrent-workers`,
 `sandbox-claim-concurrent-workers`, `sandbox-warm-pool-concurrent-workers`,
 `sandbox-template-concurrent-workers`, `sandbox-warm-pool-max-batch-size`,
-`sandbox-warm-pool-replenish-delay`, `sandbox-warm-pool-max-refill-rate`,
+`capacity-admission-policy`, `sandbox-warm-pool-replenish-delay`, `sandbox-warm-pool-max-refill-rate`,
 `sandbox-claim-warm-candidate-grace-period`,
 `sandbox-warm-pool-readiness-grace-period`,
 `sandbox-warm-pool-unschedulable-recheck-interval`,
 `enable-warm-pool-eviction`, `disable-sandbox-events`,
 `disable-claim-events`, `disable-claim-observability-annotations`,
-`sandbox-write-behind-window`.
+`sandbox-write-behind-window`, `sandbox-ephemeral-storage`.
 
 See the flag descriptions earlier in this document for defaults and
 semantics. Keys not in this list are ignored and logged.

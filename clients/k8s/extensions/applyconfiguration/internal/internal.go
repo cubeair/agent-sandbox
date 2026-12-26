@@ -2551,6 +2551,41 @@ var schemaYAML = typed.YAMLObject(`types:
       type:
         namedType: PodSpec.v1.core.api.k8s.io
       default: {}
+- name: io.k8s.sigs.agent-sandbox.api.v1beta1.WorkspaceSpec
+  map:
+    fields:
+    - name: vfs
+      type:
+        namedType: io.k8s.sigs.agent-sandbox.api.v1beta1.WorkspaceVFS
+- name: io.k8s.sigs.agent-sandbox.api.v1beta1.WorkspaceVFS
+  map:
+    fields:
+    - name: image
+      type:
+        scalar: string
+      default: ""
+    - name: mountPath
+      type:
+        scalar: string
+    - name: readOnly
+      type:
+        scalar: boolean
+    - name: remoteCas
+      type:
+        scalar: string
+    - name: sessionMode
+      type:
+        scalar: boolean
+    - name: snapshot
+      type:
+        scalar: string
+    - name: snapshotOnExit
+      type:
+        scalar: boolean
+    - name: storeClaimName
+      type:
+        scalar: string
+      default: ""
 - name: io.k8s.sigs.agent-sandbox.extensions.api.v1beta1.EnvVar
   map:
     fields:
@@ -2725,6 +2760,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: volumeClaimTemplatesPolicy
       type:
         scalar: string
+    - name: workspace
+      type:
+        namedType: io.k8s.sigs.agent-sandbox.api.v1beta1.WorkspaceSpec
 - name: io.k8s.sigs.agent-sandbox.extensions.api.v1beta1.SandboxWarmPool
   map:
     fields:
@@ -2772,6 +2810,14 @@ var schemaYAML = typed.YAMLObject(`types:
 - name: io.k8s.sigs.agent-sandbox.extensions.api.v1beta1.SandboxWarmPoolStatus
   map:
     fields:
+    - name: conditions
+      type:
+        list:
+          elementType:
+            namedType: Condition.v1.meta.apis.pkg.apimachinery.k8s.io
+          elementRelationship: associative
+          keys:
+          - type
     - name: observedGeneration
       type:
         scalar: numeric

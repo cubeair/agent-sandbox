@@ -4295,6 +4295,33 @@ spec:
                 - Allowed
                 - Overrides
                 type: string
+              workspace:
+                properties:
+                  vfs:
+                    properties:
+                      image:
+                        minLength: 1
+                        type: string
+                      mountPath:
+                        default: /workspace
+                        pattern: ^/
+                        type: string
+                      readOnly:
+                        type: boolean
+                      sessionMode:
+                        type: boolean
+                      snapshot:
+                        type: string
+                      snapshotOnExit:
+                        type: boolean
+                      storeClaimName:
+                        minLength: 1
+                        type: string
+                    required:
+                    - image
+                    - storeClaimName
+                    type: object
+                type: object
             required:
             - podTemplate
             type: object

@@ -45,6 +45,7 @@ var tunableFlags = map[string]bool{
 	"sandbox-warm-pool-concurrent-workers":             true,
 	"sandbox-template-concurrent-workers":              true,
 	"sandbox-warm-pool-max-batch-size":                 true,
+	"capacity-admission-policy":                        true,
 	"sandbox-warm-pool-replenish-delay":                true,
 	"sandbox-warm-pool-max-refill-rate":                true,
 	"sandbox-claim-warm-candidate-grace-period":        true,
@@ -55,6 +56,7 @@ var tunableFlags = map[string]bool{
 	"disable-claim-events":                             true,
 	"disable-claim-observability-annotations":          true,
 	"sandbox-write-behind-window":                      true,
+	"sandbox-ephemeral-storage":                        true,
 }
 
 // knownNonFlagKeys are ConfigMap keys consumed by other mechanisms
