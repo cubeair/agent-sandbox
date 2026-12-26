@@ -246,12 +246,13 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPa
 		return "", fmt.Errorf("create session workspace %s: %w", path, err)
 	}
 	volume, err := vfs.Open(ctx, vfs.Options{
-		Snapshots: m.opts.snapshots,
-		Objects:   m.opts.cache,
-		Writes:    m.opts.writes,
-		ID:        format.Digest(snapshot),
-		SpoolDir:  m.opts.spool,
-		ReadOnly:  m.opts.readOnly,
+		Snapshots:    m.opts.snapshots,
+		Objects:      m.opts.cache,
+		Writes:       m.opts.writes,
+		ID:           format.Digest(snapshot),
+		SpoolDir:     m.opts.spool,
+		ReadOnly:     m.opts.readOnly,
+		SnapshotSkip: snapshotSkip,
 	})
 	if err != nil {
 		return "", fmt.Errorf("open snapshot %s: %w", snapshot, err)
@@ -459,4 +460,31 @@ func startSessionControlServer(dir string, mgr *sessionManager) *controlServer {
 		}
 	}()
 	return &controlServer{listener: ln, server: srv}
+}
+
+// snapshotSkip mirrors the legacy tar workspace snapshot's exclusions. Git
+// metadata and the provider's own dot-directories are never part of a workspace
+// snapshot (chamber re-initialises git on restore). Inside the provider scratch
+// only the resumable dsh state is kept: the rest holds credentials, tmp spill
+// and regenerated node_modules that must not reach the shared snapshot store.
+func snapshotSkip(rel string, _ bool) bool {
+	switch rel {
+	case ".git", ".codex", ".pi", ".dsh":
+		return true
+	}
+	const scratch = ".air-chamber-scratch"
+	if rel != scratch && !strings.HasPrefix(rel, scratch+"/") {
+		return false
+	}
+	for _, keep := range []string{
+		scratch + "/dsh-home/workspace",
+		scratch + "/dsh-home/sessions",
+		scratch + "/dsh-home/storages",
+	} {
+		// Ancestors of a kept subtree stay so the walk can descend to it.
+		if rel == keep || strings.HasPrefix(rel, keep+"/") || strings.HasPrefix(keep, rel+"/") {
+			return false
+		}
+	}
+	return true
 }

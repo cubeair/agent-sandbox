@@ -81,7 +81,7 @@ func (f *FS) Snapshot(ctx context.Context) (SnapshotResult, error) {
 			return ok
 		}
 	}
-	root, stats, err := f.snapshotDirectory(ctx, writer, f.root)
+	root, stats, err := f.snapshotDirectory(ctx, writer, f.root, "")
 	f.mu.RUnlock()
 	if err != nil {
 		f.emit(Event{Op: OpSnapshot, Duration: time.Since(start), Err: err})
@@ -129,8 +129,9 @@ func (f *FS) Snapshot(ctx context.Context) (SnapshotResult, error) {
 }
 
 // snapshotDirectory writes one directory of the live tree. The caller holds
-// f.mu for reading, so the structure cannot change underneath.
-func (f *FS) snapshotDirectory(ctx context.Context, writer *objectWriter, n *node) (format.Digest, format.Stats, error) {
+// f.mu for reading, so the structure cannot change underneath. rel is the
+// directory's path relative to the volume root ("" for the root).
+func (f *FS) snapshotDirectory(ctx context.Context, writer *objectWriter, n *node, rel string) (format.Digest, format.Stats, error) {
 	names := make([]string, 0, len(n.children))
 	for name, child := range n.children {
 		if child.removed {
@@ -159,6 +160,14 @@ func (f *FS) snapshotDirectory(ctx context.Context, writer *objectWriter, n *nod
 		cowWritten := append([]byteRange(nil), child.written...)
 		child.mu.Unlock()
 
+		childRel := name
+		if rel != "" {
+			childRel = rel + "/" + name
+		}
+		if f.snapshotSkip != nil && f.snapshotSkip(childRel, kind == KindDir) {
+			continue
+		}
+
 		entry := format.Entry{
 			Name:      name,
 			Mode:      uint32(mode),
@@ -167,7 +176,7 @@ func (f *FS) snapshotDirectory(ctx context.Context, writer *objectWriter, n *nod
 		}
 		switch kind {
 		case KindDir:
-			sub, subStats, err := f.snapshotDirectory(ctx, writer, child)
+			sub, subStats, err := f.snapshotDirectory(ctx, writer, child, childRel)
 			if err != nil {
 				return "", format.Stats{}, err
 			}

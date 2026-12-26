@@ -439,3 +439,49 @@ func TestBuildMetadataBytesExcludeContent(t *testing.T) {
 		t.Fatalf("metadata %d swallows the content of %d new bytes", result.MetaBytes, result.NewBytes)
 	}
 }
+
+// A snapshot skip drops entries from what the volume writes without hiding them
+// from the live tree: the session keeps using its git metadata and caches while
+// the snapshot it saves carries only the workspace.
+func TestSnapshotSkipDropsEntriesFromTheSnapshotOnly(t *testing.T) {
+	f := newFixture(t)
+	f.write("keep.txt", "keep")
+	f.write(".git/HEAD", "ref: refs/heads/main")
+	f.write("cache/data", "cache")
+	base := f.build()
+	skip := func(rel string, _ bool) bool {
+		return rel == ".git" || rel == "cache"
+	}
+	live := f.open(Options{SpoolDir: t.TempDir(), SnapshotSkip: skip})
+	ctx := context.Background()
+	if _, err := live.Stat(ctx, "cache/data"); err != nil {
+		t.Fatalf("skipped entry is not visible in the live tree: %v", err)
+	}
+	handle, err := live.Open(ctx, "keep.txt", os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if _, err := handle.WriteAt([]byte("K"), 0); err != nil {
+		t.Fatalf("WriteAt: %v", err)
+	}
+	handle.Close()
+	result, err := live.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	if result.ID == base {
+		t.Fatal("the edited keep.txt did not change the snapshot")
+	}
+	check := f.open(Options{ID: result.ID, ReadOnly: true})
+	entries, err := check.ReadDir(ctx, ".")
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name)
+	}
+	if len(names) != 1 || names[0] != "keep.txt" {
+		t.Fatalf("snapshot root = %v, want only keep.txt", names)
+	}
+}

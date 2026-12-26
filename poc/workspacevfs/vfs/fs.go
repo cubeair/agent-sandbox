@@ -58,6 +58,13 @@ type Options struct {
 	// ReadOnly rejects every mutating operation.
 	ReadOnly bool
 
+	// SnapshotSkip drops entries from snapshots this volume writes. It receives
+	// the entry path relative to the volume root with '/' separators and whether
+	// the entry is a directory; returning true omits the entry, and for a
+	// directory its whole subtree. Reads are unaffected: a skipped entry stays
+	// visible in the mounted tree. Nil keeps every entry.
+	SnapshotSkip func(rel string, isDir bool) bool
+
 	// Observer receives one event per operation. It must not block.
 	Observer Observer
 
@@ -106,6 +113,8 @@ type FS struct {
 	observer Observer
 	now      func() time.Time
 	seq      atomic.Uint64
+	// snapshotSkip filters entries out of snapshots this volume writes (see Options.SnapshotSkip).
+	snapshotSkip func(rel string, isDir bool) bool
 
 	retainedMu sync.Mutex
 	retained   map[format.Digest]struct{}
@@ -160,16 +169,17 @@ func Open(ctx context.Context, opts Options) (*FS, error) {
 		return nil, fmt.Errorf("%w: %w", ErrCorruptManifest, err)
 	}
 	fs := &FS{
-		snaps:    opts.Snapshots,
-		objects:  opts.Objects,
-		writes:   opts.Writes,
-		snapshot: snapshot,
-		id:       opts.ID,
-		layout:   layout,
-		readOnly: opts.ReadOnly,
-		observer: opts.Observer,
-		now:      opts.Now,
-		retained: make(map[format.Digest]struct{}),
+		snaps:        opts.Snapshots,
+		objects:      opts.Objects,
+		writes:       opts.Writes,
+		snapshot:     snapshot,
+		id:           opts.ID,
+		layout:       layout,
+		readOnly:     opts.ReadOnly,
+		observer:     opts.Observer,
+		now:          opts.Now,
+		retained:     make(map[format.Digest]struct{}),
+		snapshotSkip: opts.SnapshotSkip,
 	}
 	var root *node
 	if opts.BundleTree {
