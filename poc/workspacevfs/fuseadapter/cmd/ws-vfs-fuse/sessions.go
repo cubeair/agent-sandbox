@@ -119,6 +119,7 @@ type sessionMount struct {
 	volume   *vfs.FS
 	adapter  *fuseadapter.Adapter
 	snapshot string
+	spoolDir string
 	// token is the capability issued by the chamber client at mount time; every
 	// later snapshot/unmount for this session must present it so a process
 	// sharing the pod uid cannot operate on another session's mount.
@@ -289,12 +290,28 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPa
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return "", fmt.Errorf("create session workspace %s: %w", path, err)
 	}
+	// Every session owns its spool directory so unmounting removes only that
+	// session's materialized files and two tenants never share scratch paths.
+	spoolDir, err := os.MkdirTemp(m.opts.spool, "session-")
+	if err != nil {
+		return "", fmt.Errorf("create session spool: %w", err)
+	}
+	if err := os.Chmod(spoolDir, 0o700); err != nil {
+		_ = os.RemoveAll(spoolDir)
+		return "", fmt.Errorf("chmod session spool: %w", err)
+	}
+	cleanupSpool := true
+	defer func() {
+		if cleanupSpool {
+			_ = os.RemoveAll(spoolDir)
+		}
+	}()
 	volume, err := vfs.Open(ctx, vfs.Options{
 		Snapshots:    m.opts.snapshots,
 		Objects:      m.opts.cache,
 		Writes:       m.opts.writes,
 		ID:           format.Digest(snapshot),
-		SpoolDir:     m.opts.spool,
+		SpoolDir:     spoolDir,
 		ReadOnly:     m.opts.readOnly,
 		SnapshotSkip: snapshotSkip,
 	})
@@ -302,9 +319,9 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPa
 		return "", fmt.Errorf("open snapshot %s: %w", snapshot, err)
 	}
 	adapter, err := fuseadapter.New(fuseadapter.Config{
-		Provider:    fuseadapter.NewCoreProvider(volume, m.opts.spool),
+		Provider:    fuseadapter.NewCoreProvider(volume, spoolDir),
 		Mountpoint:  path,
-		SpoolDir:    m.opts.spool,
+		SpoolDir:    spoolDir,
 		UID:         m.opts.uid,
 		GID:         m.opts.gid,
 		ReadOnly:    m.opts.readOnly,
@@ -335,7 +352,8 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPa
 		}
 		return "", fmt.Errorf("session %s was concurrently mounted with snapshot %s", sessionID, raced.snapshot)
 	}
-	m.sessions[sessionID] = &sessionMount{id: sessionID, path: path, volume: volume, adapter: adapter, snapshot: snapshot, token: token}
+	m.sessions[sessionID] = &sessionMount{id: sessionID, path: path, volume: volume, adapter: adapter, snapshot: snapshot, token: token, spoolDir: spoolDir}
+	cleanupSpool = false
 	m.mu.Unlock()
 	fmt.Fprintf(os.Stderr, "ws-vfs-fuse: session %s mounted snapshot %s at %s\n", sessionID, snapshot, path)
 	return snapshot, nil
@@ -383,6 +401,9 @@ func unmountSession(session *sessionMount) error {
 		srv.Wait()
 	}
 	closeErr := session.volume.Close()
+	if session.spoolDir != "" {
+		_ = os.RemoveAll(session.spoolDir)
+	}
 	if err != nil {
 		return err
 	}
