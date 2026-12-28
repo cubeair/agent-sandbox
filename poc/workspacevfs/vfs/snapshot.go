@@ -18,12 +18,46 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
+	"sync"
 	"time"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/store"
 )
+
+// snapshotBindings collects overlay nodes that were chunked by one snapshot;
+// after the snapshot header is committed the bindings let the next snapshot of
+// unchanged content reuse the digest instead of reading and hashing the spool
+// file again.
+type snapshotBindings struct {
+	mu      sync.Mutex
+	entries []snapshotBinding
+}
+
+type snapshotBinding struct {
+	node    *node
+	gen     uint64
+	size    int64
+	digest  format.Digest
+	chunks  []format.Chunk
+}
+
+func (b *snapshotBindings) add(n *node, gen uint64, size int64, digest format.Digest, chunks []format.Chunk) {
+	b.mu.Lock()
+	b.entries = append(b.entries, snapshotBinding{
+		node: n, gen: gen, size: size, digest: digest,
+		chunks: append([]format.Chunk(nil), chunks...),
+	})
+	b.mu.Unlock()
+}
+
+func (b *snapshotBindings) apply() {
+	for _, entry := range b.entries {
+		entry.node.bindSnapshot(entry.gen, entry.size, entry.digest, entry.chunks)
+	}
+}
 
 // SnapshotResult reports what writing the overlay cost and how much of it the
 // store already had.
@@ -81,21 +115,39 @@ func (f *FS) Snapshot(ctx context.Context) (SnapshotResult, error) {
 			return ok
 		}
 	}
-	root, stats, err := f.snapshotDirectory(ctx, writer, f.root, "")
+	bindings := &snapshotBindings{}
+	workers := runtime.GOMAXPROCS(0)
+	if workers > 8 {
+		workers = 8
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	root, stats, err := f.snapshotDirectory(ctx, writer, f.root, "", bindings, make(chan struct{}, workers))
 	f.mu.RUnlock()
 	if err != nil {
 		f.emit(Event{Op: OpSnapshot, Duration: time.Since(start), Err: err})
 		return SnapshotResult{}, err
 	}
-	stats, packs, err := writer.finalize(ctx, stats)
+	stats, newPacks, err := writer.finalize(ctx, stats)
 	if err != nil {
 		f.emit(Event{Op: OpSnapshot, Duration: time.Since(start), Err: err})
 		return SnapshotResult{}, err
 	}
+	// Make the new packs readable through this volume's cache before a later
+	// turn can reference objects that live in them. A subsequent snapshot in
+	// the same mounted session inherits every pack written so far, not only
+	// the packs of the snapshot the session originally opened.
+	if len(newPacks) > 0 {
+		if err := f.objects.AddPacks(ctx, newPacks); err != nil {
+			f.emit(Event{Op: OpSnapshot, Duration: time.Since(start), Err: err})
+			return SnapshotResult{}, fmt.Errorf("register snapshot packs: %w", err)
+		}
+	}
 	// Unchanged files keep the file objects they had in the base snapshot,
 	// which may live in the base snapshot's packs; a reader of this snapshot
 	// needs both sets of packs.
-	packs = mergePacks(f.snapshot.Packs, packs)
+	packs := mergePacks(f.snapshot.Packs, newPacks)
 	snapshot := &format.Snapshot{
 		Format:       format.SnapshotFormatV2,
 		ChunkSize:    f.layout.ChunkSize,
@@ -114,6 +166,10 @@ func (f *FS) Snapshot(ctx context.Context) (SnapshotResult, error) {
 		f.emit(Event{Op: OpSnapshot, Duration: time.Since(start), Err: err})
 		return SnapshotResult{}, err
 	}
+	bindings.apply()
+	f.mu.Lock()
+	f.snapshot = snapshot
+	f.mu.Unlock()
 	result := SnapshotResult{
 		ID:            id,
 		Stats:         stats,
@@ -128,10 +184,20 @@ func (f *FS) Snapshot(ctx context.Context) (SnapshotResult, error) {
 	return result, nil
 }
 
+// snapshotChildResult is one directory entry produced either inline or by a
+// worker goroutine; results are assembled in sorted name order afterwards.
+type snapshotChildResult struct {
+	entry   format.Entry
+	stats   format.Stats
+	include bool
+}
+
 // snapshotDirectory writes one directory of the live tree. The caller holds
 // f.mu for reading, so the structure cannot change underneath. rel is the
-// directory's path relative to the volume root ("" for the root).
-func (f *FS) snapshotDirectory(ctx context.Context, writer *objectWriter, n *node, rel string) (format.Digest, format.Stats, error) {
+// directory's path relative to the volume root ("" for the root). Overlay files
+// are chunked concurrently (bounded by sem) and reused through committed
+// snapshot bindings when their content has not changed.
+func (f *FS) snapshotDirectory(ctx context.Context, writer *objectWriter, n *node, rel string, bindings *snapshotBindings, sem chan struct{}) (format.Digest, format.Stats, error) {
 	names := make([]string, 0, len(n.children))
 	for name, child := range n.children {
 		if child.removed {
@@ -141,9 +207,20 @@ func (f *FS) snapshotDirectory(ctx context.Context, writer *objectWriter, n *nod
 	}
 	slices.Sort(names)
 
-	stats := format.Stats{Dirs: 1}
-	entries := make([]format.Entry, 0, len(names))
-	for _, name := range names {
+	results := make([]snapshotChildResult, len(names))
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		firstErr error
+	)
+	setErr := func(err error) {
+		mu.Lock()
+		if firstErr == nil {
+			firstErr = err
+		}
+		mu.Unlock()
+	}
+	for idx, name := range names {
 		child := n.children[name]
 		child.mu.Lock()
 		kind := child.kind
@@ -158,6 +235,11 @@ func (f *FS) snapshotDirectory(ctx context.Context, writer *objectWriter, n *nod
 		cowBase := append([]format.Chunk(nil), child.cowBase...)
 		cowBaseSize := child.cowBaseSize
 		cowWritten := append([]byteRange(nil), child.written...)
+		contentGen := child.contentGen
+		snapGen := child.snapGen
+		snapSize := child.snapSize
+		snapDigest := child.snapDigest
+		snapChunks := append([]format.Chunk(nil), child.snapChunks...)
 		child.mu.Unlock()
 
 		childRel := name
@@ -176,54 +258,87 @@ func (f *FS) snapshotDirectory(ctx context.Context, writer *objectWriter, n *nod
 		}
 		switch kind {
 		case KindDir:
-			sub, subStats, err := f.snapshotDirectory(ctx, writer, child, childRel)
+			sub, subStats, err := f.snapshotDirectory(ctx, writer, child, childRel, bindings, sem)
 			if err != nil {
-				return "", format.Stats{}, err
+				setErr(err)
+				continue
 			}
 			entry.Type = format.TypeDir
 			entry.Digest = sub
-			stats.Add(subStats)
+			results[idx] = snapshotChildResult{entry: entry, stats: subStats, include: true}
 		case KindSymlink:
 			entry.Type = format.TypeSymlink
 			entry.Mode = 0
-			stats.Symlinks++
+			results[idx] = snapshotChildResult{entry: entry, stats: format.Stats{Symlinks: 1}, include: true}
 		default:
 			entry.Type = format.TypeFile
 			entry.Size = size
 			if spooled {
-				var (
-					newDigest format.Digest
-					written   int64
-					err       error
-				)
-				if cow {
-					newDigest, written, err = f.chunkCOWFile(ctx, writer, spoolPath, size, cowBase, cowBaseSize, cowWritten, func(ctx context.Context, digest format.Digest) ([]byte, error) {
-						data, _, err := f.objects.Get(ctx, digest)
-						return data, err
-					})
-				} else {
-					newDigest, written, err = writer.chunkFile(ctx, spoolPath, size)
+				if snapDigest.Valid() && snapGen == contentGen && snapSize == size {
+					entry.Digest = snapDigest
+					entry.Size = snapSize
+					writer.recordChunks(snapChunks)
+					results[idx] = snapshotChildResult{entry: entry, stats: format.Stats{Files: 1, Bytes: entry.Size}, include: true}
+					continue
 				}
-				if err != nil {
-					return "", format.Stats{}, fmt.Errorf("chunk %s: %w", name, err)
-				}
-				entry.Digest = newDigest
-				entry.Size = written
-			} else {
-				if !digest.Valid() {
-					return "", format.Stats{}, fmt.Errorf("%w: file %s has no content address", ErrCorruptManifest, name)
-				}
-				entry.Digest = digest
-				chunks, _, err := f.fileChunks(ctx, child)
-				if err != nil {
-					return "", format.Stats{}, err
-				}
-				writer.recordChunks(chunks)
+				wg.Add(1)
+				go func(idx int, child *node, name, spoolPath string, size int64, contentGen uint64, cow bool, cowBase []format.Chunk, cowBaseSize int64, cowWritten []byteRange, entry format.Entry) {
+					defer wg.Done()
+					sem <- struct{}{}
+					defer func() { <-sem }()
+					var (
+						newDigest format.Digest
+						written   int64
+						chunks    []format.Chunk
+						err       error
+					)
+					if cow {
+						newDigest, written, chunks, err = f.chunkCOWFile(ctx, writer, spoolPath, size, cowBase, cowBaseSize, cowWritten, func(ctx context.Context, digest format.Digest) ([]byte, error) {
+							data, _, err := f.objects.Get(ctx, digest)
+							return data, err
+						})
+					} else {
+						newDigest, written, chunks, err = writer.chunkFileFast(ctx, spoolPath, size)
+					}
+					if err != nil {
+						setErr(fmt.Errorf("chunk %s: %w", name, err))
+						return
+					}
+					entry.Digest = newDigest
+					entry.Size = written
+					bindings.add(child, contentGen, size, newDigest, chunks)
+					results[idx] = snapshotChildResult{entry: entry, stats: format.Stats{Files: 1, Bytes: written}, include: true}
+				}(idx, child, name, spoolPath, size, contentGen, cow, cowBase, cowBaseSize, cowWritten, entry)
+				continue
 			}
-			stats.Files++
-			stats.Bytes += entry.Size
+			if !digest.Valid() {
+				setErr(fmt.Errorf("%w: file %s has no content address", ErrCorruptManifest, name))
+				continue
+			}
+			entry.Digest = digest
+			chunks, _, err := f.fileChunks(ctx, child)
+			if err != nil {
+				setErr(err)
+				continue
+			}
+			writer.recordChunks(chunks)
+			results[idx] = snapshotChildResult{entry: entry, stats: format.Stats{Files: 1, Bytes: entry.Size}, include: true}
 		}
-		entries = append(entries, entry)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return "", format.Stats{}, firstErr
+	}
+
+	stats := format.Stats{Dirs: 1}
+	entries := make([]format.Entry, 0, len(names))
+	for idx := range names {
+		r := results[idx]
+		if !r.include {
+			continue
+		}
+		entries = append(entries, r.entry)
+		stats.Add(r.stats)
 	}
 	tree := format.NewTree(entries)
 	digest, err := tree.Digest()

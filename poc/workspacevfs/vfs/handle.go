@@ -184,6 +184,9 @@ func (f *FS) resetToEmpty(n *node) error {
 		return fmt.Errorf("truncate spool file: %w", err)
 	}
 	n.size = 0
+	n.contentGen++
+	n.snapDigest = ""
+	n.snapChunks = nil
 	n.mtime = f.now()
 	return nil
 }

@@ -1098,6 +1098,9 @@ func (f *FS) truncateNode(ctx context.Context, n *node, size int64) error {
 		return fmt.Errorf("truncate: %w", err)
 	}
 	n.size = size
+	n.contentGen++
+	n.snapDigest = ""
+	n.snapChunks = nil
 	n.mtime = f.now()
 	if n.cow {
 		n.written = clipRanges(n.written, size)

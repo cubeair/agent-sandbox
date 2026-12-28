@@ -152,6 +152,17 @@ type node struct {
 	spooled      bool
 	spoolPath    string
 
+	// contentGen increments on every content mutation of a spooled/overlay node.
+	// A committed snapshot binding is valid only while contentGen and size still
+	// match the state that was chunked.
+	contentGen uint64
+	// The last snapshot binding for a spooled node avoids re-reading and
+	// re-chunking every overlay file on each turn's snapshot.
+	snapGen    uint64
+	snapSize   int64
+	snapDigest format.Digest
+	snapChunks []format.Chunk
+
 	// cow marks a file whose spool holds only the ranges that were written,
 	// over the immutable base chunks. Reads combine the two and Snapshot
 	// rewrites only the chunks a write touched.
@@ -221,8 +232,27 @@ func (n *node) recordWriteRange(start, end int64, now time.Time) {
 	if end > n.size {
 		n.size = end
 	}
+	n.contentGen++
+	n.snapDigest = ""
+	n.snapChunks = nil
 	n.mtime = now
 	if n.cow {
 		n.written = addRange(n.written, start, end)
 	}
+}
+
+// bindSnapshot records that the current overlay content was committed as
+// digest. It returns false when the node changed since the caller captured
+// gen/size, so a concurrent write is never hidden by a stale binding.
+func (n *node) bindSnapshot(gen uint64, size int64, digest format.Digest, chunks []format.Chunk) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if !n.spooled || n.contentGen != gen || n.size != size {
+		return false
+	}
+	n.snapGen = gen
+	n.snapSize = size
+	n.snapDigest = digest
+	n.snapChunks = append([]format.Chunk(nil), chunks...)
+	return true
 }

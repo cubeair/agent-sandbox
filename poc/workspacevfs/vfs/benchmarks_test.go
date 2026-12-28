@@ -166,7 +166,7 @@ func BenchmarkBuildChunking(b *testing.B) {
 	b.ReportAllocs()
 	for range b.N {
 		writer := newObjectWriter(store.NewMemory(), layout)
-		digest, written, err := writer.chunkReaderAt(context.Background(), readerAt{payload: payload}, size)
+		digest, written, _, err := writer.chunkReaderAt(context.Background(), readerAt{payload: payload}, size)
 		if err != nil {
 			b.Fatalf("chunk: %v", err)
 		}

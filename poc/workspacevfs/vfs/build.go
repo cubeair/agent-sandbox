@@ -23,6 +23,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
@@ -230,7 +231,7 @@ func buildDirectory(ctx context.Context, writer *objectWriter, absDir, relDir st
 			item.Digest = digest
 			stats.Add(sub)
 		case info.Mode().IsRegular():
-			digest, size, err := writer.chunkFile(ctx, filepath.Join(absDir, entry.Name()), info.Size())
+			digest, size, _, err := writer.chunkFile(ctx, filepath.Join(absDir, entry.Name()), info.Size())
 			if err != nil {
 				return "", format.Stats{}, fmt.Errorf("chunk %s: %w", relPath, err)
 			}
@@ -280,9 +281,12 @@ func excluded(rel string, patterns []string) bool {
 
 // objectWriter writes objects and records how much was new.
 type objectWriter struct {
+	// mu serializes the writer's maps and counters; chunk hashing and reading
+	// happen outside the lock so snapshot files can be processed concurrently.
+	mu            sync.Mutex
 	objects       store.Store
 	layout        format.Layout
-	buffer        []byte
+	seen          map[format.Digest]struct{}
 	newObjects    int
 	newBytes      int64
 	reusedObjects int
@@ -302,7 +306,7 @@ func newObjectWriter(objects store.Store, layout format.Layout) *objectWriter {
 	return &objectWriter{
 		objects:  objects,
 		layout:   layout,
-		buffer:   make([]byte, min(layout.ChunkSize, 1<<20)),
+		seen:     make(map[format.Digest]struct{}),
 		chunkSet: make(map[format.Digest]int64),
 		pending:  make(map[format.Digest][]byte),
 	}
@@ -312,38 +316,81 @@ func newObjectWriter(objects store.Store, layout format.Layout) *objectWriter {
 // gathered into pack objects and flushed by finalize, which cuts the number of
 // store objects (and CAS requests) for trees, file objects and small chunks.
 func (w *objectWriter) putObject(ctx context.Context, digest format.Digest, data []byte) error {
+	return w.putObjectCheck(ctx, digest, data, true)
+}
+
+// putObjectFast skips the per-object existence stat. Overlay snapshots use it
+// for changed content and file objects: unchanged files keep their digest or
+// snapshot binding, so checking each new small object against the shared store
+// would turn one turn's snapshot into hundreds of synchronous metadata calls.
+// Packs are still content-addressed and deduplicated when stored.
+func (w *objectWriter) putObjectFast(ctx context.Context, digest format.Digest, data []byte) error {
+	return w.putObjectCheck(ctx, digest, data, false)
+}
+
+func (w *objectWriter) putObjectCheck(ctx context.Context, digest format.Digest, data []byte, checkExists bool) error {
 	if int64(len(data)) <= format.DefaultPackObjectMax {
+		w.mu.Lock()
 		if _, ok := w.pending[digest]; ok {
+			w.mu.Unlock()
+			return nil
+		}
+		if _, ok := w.seen[digest]; ok {
+			w.mu.Unlock()
 			return nil
 		}
 		if w.packed != nil && w.packed(digest) {
 			w.reusedObjects++
 			w.reusedBytes += int64(len(data))
+			w.seen[digest] = struct{}{}
+			w.mu.Unlock()
 			return nil
 		}
-		exists, err := w.hasExisting(ctx, digest)
-		if err != nil {
-			return fmt.Errorf("check object %s: %w", digest, err)
+		w.mu.Unlock()
+		if checkExists {
+			exists, err := w.hasExisting(ctx, digest)
+			if err != nil {
+				return fmt.Errorf("check object %s: %w", digest, err)
+			}
+			if exists {
+				w.mu.Lock()
+				if _, ok := w.pending[digest]; !ok {
+					if _, ok := w.seen[digest]; !ok {
+						w.reusedObjects++
+						w.reusedBytes += int64(len(data))
+						w.seen[digest] = struct{}{}
+					}
+				}
+				w.mu.Unlock()
+				return nil
+			}
 		}
-		if exists {
-			w.reusedObjects++
-			w.reusedBytes += int64(len(data))
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if _, ok := w.pending[digest]; ok {
+			return nil
+		}
+		if _, ok := w.seen[digest]; ok {
 			return nil
 		}
 		if w.pendingBytes+int64(len(data)) > format.DefaultPackTargetBytes {
-			if err := w.flushPack(ctx); err != nil {
+			if err := w.flushPackLocked(ctx); err != nil {
 				return err
 			}
 		}
 		// The chunk buffer is reused for the next chunk, so keep a copy.
 		w.pending[digest] = append([]byte(nil), data...)
 		w.pendingBytes += int64(len(data))
+		w.seen[digest] = struct{}{}
 		return nil
 	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	created, err := w.objects.Put(ctx, digest, data)
 	if err != nil {
 		return fmt.Errorf("store object %s: %w", digest, err)
 	}
+	w.seen[digest] = struct{}{}
 	if created {
 		w.newObjects++
 		w.newBytes += int64(len(data))
@@ -366,8 +413,9 @@ func (w *objectWriter) hasExisting(ctx context.Context, digest format.Digest) (b
 	return w.objects.Has(ctx, digest)
 }
 
-// flushPack encodes the pending small objects as one pack object.
-func (w *objectWriter) flushPack(ctx context.Context) error {
+// flushPack encodes the pending small objects as one pack object. The caller
+// holds w.mu.
+func (w *objectWriter) flushPackLocked(ctx context.Context) error {
 	if len(w.pending) == 0 {
 		return nil
 	}
@@ -388,6 +436,7 @@ func (w *objectWriter) flushPack(ctx context.Context) error {
 		w.reusedObjects++
 		w.reusedBytes += int64(len(data))
 	}
+	w.seen[digest] = struct{}{}
 	w.packs = append(w.packs, digest)
 	clear(w.pending)
 	w.pendingBytes = 0
@@ -398,14 +447,26 @@ func (w *objectWriter) flushPack(ctx context.Context) error {
 // metadata total. Chunks go through putObject directly, so content is never
 // counted as metadata.
 func (w *objectWriter) putMetaObject(ctx context.Context, digest format.Digest, data []byte) error {
+	return w.putMetaObjectCheck(ctx, digest, data, true)
+}
+
+func (w *objectWriter) putMetaObjectFast(ctx context.Context, digest format.Digest, data []byte) error {
+	return w.putMetaObjectCheck(ctx, digest, data, false)
+}
+
+func (w *objectWriter) putMetaObjectCheck(ctx context.Context, digest format.Digest, data []byte, checkExists bool) error {
+	w.mu.Lock()
 	w.metaBytes += int64(len(data))
-	return w.putObject(ctx, digest, data)
+	w.mu.Unlock()
+	return w.putObjectCheck(ctx, digest, data, checkExists)
 }
 
 // recordChunks adds an already written file's chunks to the statistics. A
 // snapshot that reuses a file object has to count its chunks, or the header
 // would describe less content than the tree references.
 func (w *objectWriter) recordChunks(chunks []format.Chunk) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	for _, chunk := range chunks {
 		if _, ok := w.chunkSet[chunk.Digest]; !ok {
 			w.chunkSet[chunk.Digest] = chunk.Size
@@ -415,64 +476,77 @@ func (w *objectWriter) recordChunks(chunks []format.Chunk) {
 
 // chunkFile slices one file into chunks, writes the chunks and the file object,
 // and returns the file object digest.
-func (w *objectWriter) chunkFile(ctx context.Context, filePath string, size int64) (format.Digest, int64, error) {
+func (w *objectWriter) chunkFile(ctx context.Context, filePath string, size int64) (format.Digest, int64, []format.Chunk, error) {
+	return w.chunkFileCheck(ctx, filePath, size, true)
+}
+
+// chunkFileFast is the snapshot path for overlay files: no per-object
+// existence stats on the shared store.
+func (w *objectWriter) chunkFileFast(ctx context.Context, filePath string, size int64) (format.Digest, int64, []format.Chunk, error) {
+	return w.chunkFileCheck(ctx, filePath, size, false)
+}
+
+func (w *objectWriter) chunkFileCheck(ctx context.Context, filePath string, size int64, checkExists bool) (format.Digest, int64, []format.Chunk, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
-		return "", 0, err
+		return "", 0, nil, err
 	}
 	defer file.Close()
-	return w.chunkReaderAt(ctx, file, size)
+	return w.chunkReaderAtCheck(ctx, file, size, checkExists)
 }
 
 // chunkReaderAt slices the content behind r into chunks. It reads sequentially:
 // a snapshot build is bounded by hashing and writing anyway, and sequential
 // reads let the operating system read ahead.
-func (w *objectWriter) chunkReaderAt(ctx context.Context, r io.ReaderAt, size int64) (format.Digest, int64, error) {
+func (w *objectWriter) chunkReaderAt(ctx context.Context, r io.ReaderAt, size int64) (format.Digest, int64, []format.Chunk, error) {
+	return w.chunkReaderAtCheck(ctx, r, size, true)
+}
+
+func (w *objectWriter) chunkReaderAtCheck(ctx context.Context, r io.ReaderAt, size int64, checkExists bool) (format.Digest, int64, []format.Chunk, error) {
 	count := w.layout.ChunkCount(size)
 	chunks := make([]format.Chunk, 0, count)
+	buf := make([]byte, min(w.layout.ChunkSize, 1<<20))
 	var offset int64
 	for index := range count {
 		length := w.layout.ChunkLength(size, index)
-		var buf []byte
-		if length <= int64(cap(w.buffer)) {
-			buf = w.buffer[:length]
-		} else {
+		if length > int64(cap(buf)) {
 			buf = make([]byte, length)
 		}
-		n, err := r.ReadAt(buf, offset)
+		work := buf[:length]
+		n, err := r.ReadAt(work, offset)
 		if err != nil && (!errors.Is(err, io.EOF) || int64(n) != length) {
-			return "", 0, fmt.Errorf("read at %d: %w", offset, err)
+			return "", 0, nil, fmt.Errorf("read at %d: %w", offset, err)
 		}
-		chunk := buf[:n]
+		chunk := work[:n]
 		digest := format.Sum(chunk)
-		if err := w.putObject(ctx, digest, chunk); err != nil {
-			return "", 0, err
-		}
-		if _, ok := w.chunkSet[digest]; !ok {
-			w.chunkSet[digest] = int64(n)
+		if err := w.putObjectCheck(ctx, digest, chunk, checkExists); err != nil {
+			return "", 0, nil, err
 		}
 		chunks = append(chunks, format.Chunk{Digest: digest, Size: int64(n)})
+		w.recordChunks(chunks[len(chunks)-1:])
 		offset += int64(n)
 	}
 	object := &format.FileObject{Format: format.FileFormat, Size: size, Chunks: chunks}
 	digest, err := object.Digest()
 	if err != nil {
-		return "", 0, err
+		return "", 0, nil, err
 	}
 	data, err := object.Marshal()
 	if err != nil {
-		return "", 0, err
+		return "", 0, nil, err
 	}
-	if err := w.putMetaObject(ctx, digest, data); err != nil {
-		return "", 0, err
+	if err := w.putMetaObjectCheck(ctx, digest, data, checkExists); err != nil {
+		return "", 0, nil, err
 	}
-	return digest, size, nil
+	return digest, size, chunks, nil
 }
 
 // finalize flushes the last pack, fills in the chunk statistics from the
 // unique chunks written, and returns the sorted pack list for the header.
 func (w *objectWriter) finalize(ctx context.Context, stats format.Stats) (format.Stats, []format.Digest, error) {
-	if err := w.flushPack(ctx); err != nil {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err := w.flushPackLocked(ctx); err != nil {
 		return format.Stats{}, nil, err
 	}
 	slices.Sort(w.packs)

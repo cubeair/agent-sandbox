@@ -228,10 +228,10 @@ func mergeReadStat(into *ReadStat, from ReadStat) {
 // chunkCOWFile writes the file object of a COW node. A chunk that still matches
 // its base chunk with no written bytes inside it is reused by digest; any other
 // chunk is assembled from the base bytes plus spool writes, hashed, and stored.
-func (f *FS) chunkCOWFile(ctx context.Context, writer *objectWriter, spoolPath string, size int64, base []format.Chunk, baseSize int64, ranges []byteRange, load func(context.Context, format.Digest) ([]byte, error)) (format.Digest, int64, error) {
+func (f *FS) chunkCOWFile(ctx context.Context, writer *objectWriter, spoolPath string, size int64, base []format.Chunk, baseSize int64, ranges []byteRange, load func(context.Context, format.Digest) ([]byte, error)) (format.Digest, int64, []format.Chunk, error) {
 	spool, err := os.Open(spoolPath)
 	if err != nil {
-		return "", 0, fmt.Errorf("open spool file: %w", err)
+		return "", 0, nil, fmt.Errorf("open spool file: %w", err)
 	}
 	defer spool.Close()
 	layout := f.layout
@@ -259,10 +259,10 @@ func (f *FS) chunkCOWFile(ctx context.Context, writer *objectWriter, spoolPath s
 				bLen := layout.ChunkLength(baseSize, bi)
 				data, err := load(ctx, base[bi].Digest)
 				if err != nil {
-					return "", 0, mapChunkError(base[bi].Digest, err)
+					return "", 0, nil, mapChunkError(base[bi].Digest, err)
 				}
 				if int64(len(data)) != base[bi].Size || bLen > base[bi].Size {
-					return "", 0, fmt.Errorf("%w: chunk %s is %d bytes, the chunk list says %d", ErrChunkCorrupt, base[bi].Digest, len(data), base[bi].Size)
+					return "", 0, nil, fmt.Errorf("%w: chunk %s is %d bytes, the chunk list says %d", ErrChunkCorrupt, base[bi].Digest, len(data), base[bi].Size)
 				}
 				from := max(start, bOff)
 				to := min(baseEnd, bOff+bLen)
@@ -277,12 +277,12 @@ func (f *FS) chunkCOWFile(ctx context.Context, writer *objectWriter, spoolPath s
 			}
 			nread, rerr := spool.ReadAt(buf[from-start:to-start], from)
 			if nread < int(to-from) && rerr != nil && rerr != io.EOF {
-				return "", 0, fmt.Errorf("read spool range: %w", rerr)
+				return "", 0, nil, fmt.Errorf("read spool range: %w", rerr)
 			}
 		}
 		digest := format.Sum(buf)
-		if err := writer.putObject(ctx, digest, buf); err != nil {
-			return "", 0, err
+		if err := writer.putObjectFast(ctx, digest, buf); err != nil {
+			return "", 0, nil, err
 		}
 		chunk := format.Chunk{Digest: digest, Size: length}
 		writer.recordChunks([]format.Chunk{chunk})
@@ -291,16 +291,16 @@ func (f *FS) chunkCOWFile(ctx context.Context, writer *objectWriter, spoolPath s
 	object := &format.FileObject{Format: format.FileFormat, Size: size, Chunks: chunks}
 	digest, err := object.Digest()
 	if err != nil {
-		return "", 0, err
+		return "", 0, nil, err
 	}
 	data, err := object.Marshal()
 	if err != nil {
-		return "", 0, err
+		return "", 0, nil, err
 	}
-	if err := writer.putMetaObject(ctx, digest, data); err != nil {
-		return "", 0, err
+	if err := writer.putMetaObjectFast(ctx, digest, data); err != nil {
+		return "", 0, nil, err
 	}
-	return digest, size, nil
+	return digest, size, chunks, nil
 }
 
 // reusableBaseChunk reports whether chunk index of the new file is identical

@@ -236,6 +236,85 @@ func TestSnapshotSharesUnchangedContent(t *testing.T) {
 	}
 }
 
+func TestSequentialOverlaySnapshotsKeepEarlierPacksAndContent(t *testing.T) {
+	f := newFixture(t)
+	f.write("seed.txt", "seed")
+	f.build()
+	fs := f.open(Options{SpoolDir: t.TempDir()})
+	ctx := context.Background()
+
+	write := func(name, content string) {
+		h, err := fs.Open(ctx, name, os.O_CREATE|os.O_RDWR, 0o644)
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+		if _, err := h.Write([]byte(content)); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		h.Close()
+	}
+	write("a.txt", "alpha")
+	write("b.txt", "beta")
+	first, err := fs.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("first Snapshot: %v", err)
+	}
+	edit, err := fs.Open(ctx, "a.txt", os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatalf("open a.txt: %v", err)
+	}
+	if _, err := edit.WriteAt([]byte("ALPHA"), 0); err != nil {
+		t.Fatalf("write a.txt: %v", err)
+	}
+	edit.Close()
+	second, err := fs.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("second Snapshot: %v", err)
+	}
+	firstSnap, err := f.snaps.LoadSnapshot(ctx, first.ID)
+	if err != nil {
+		t.Fatalf("load first snapshot: %v", err)
+	}
+	secondSnap, err := f.snaps.LoadSnapshot(ctx, second.ID)
+	if err != nil {
+		t.Fatalf("load second snapshot: %v", err)
+	}
+	// The second snapshot must carry every pack the first one wrote as well as
+	// its own, otherwise reusing an unchanged file digest loses its objects.
+	for _, pack := range firstSnap.Packs {
+		found := false
+		for _, candidate := range secondSnap.Packs {
+			if candidate == pack {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("second snapshot packs %v dropped first snapshot pack %s", secondSnap.Packs, pack)
+		}
+	}
+	if _, err := Verify(ctx, f.snaps, f.openCache(), second.ID); err != nil {
+		t.Fatalf("Verify second snapshot: %v", err)
+	}
+	reopened := f.open(Options{ID: second.ID, SpoolDir: t.TempDir()})
+	read := func(name string, want string) {
+		h, err := reopened.Open(ctx, name, os.O_RDONLY, 0)
+		if err != nil {
+			t.Fatalf("reopen %s: %v", name, err)
+		}
+		defer h.Close()
+		buf := make([]byte, len(want))
+		if n, err := h.ReadAt(buf, 0); err != nil && n != len(want) {
+			t.Fatalf("read %s: n=%d err=%v", name, n, err)
+		}
+		if got := string(buf); got != want {
+			t.Fatalf("%s = %q, want %q", name, got, want)
+		}
+	}
+	read("a.txt", "ALPHA")
+	read("b.txt", "beta")
+}
+
 func TestDiffTypeChanged(t *testing.T) {
 	f := newFixture(t)
 	f.write("thing", "file")
