@@ -485,3 +485,58 @@ func TestMemoryStoreIsCopyOnWrite(t *testing.T) {
 		t.Fatalf("Get returned a mutable reference: %q", again)
 	}
 }
+
+// TestMixedCompressionStore covers turning compression on for a store that
+// already holds objects: the PVC is upgraded in place, so the same directory
+// ends up with plain and gzip objects and every reader must handle both.
+func TestMixedCompressionStore(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	plain, err := OpenLocal(dir)
+	if err != nil {
+		t.Fatalf("OpenLocal: %v", err)
+	}
+	oldData := []byte("written before compression was enabled\n")
+	oldDigest := format.Sum(oldData)
+	if _, err := plain.Put(ctx, oldDigest, oldData); err != nil {
+		t.Fatalf("Put plain: %v", err)
+	}
+
+	compressed, err := OpenLocalWithOptions(dir, LocalOptions{Compress: true})
+	if err != nil {
+		t.Fatalf("OpenLocalWithOptions: %v", err)
+	}
+	if got, err := compressed.Get(ctx, oldDigest); err != nil || string(got) != string(oldData) {
+		t.Fatalf("compressed store reading a plain object = %q, %v", got, err)
+	}
+	newData := []byte("written after compression was enabled\n")
+	newDigest := format.Sum(newData)
+	if _, err := compressed.Put(ctx, newDigest, newData); err != nil {
+		t.Fatalf("Put compressed: %v", err)
+	}
+	if _, err := os.Stat(compressed.Path(newDigest) + zstdSuffix); err != nil {
+		t.Fatalf("new object is not stored compressed: %v", err)
+	}
+	if _, err := os.Stat(compressed.Path(newDigest)); err == nil {
+		t.Fatalf("new object was also written uncompressed, doubling the footprint")
+	}
+
+	// A reader that was never told about compression still reads both objects.
+	reopened, err := OpenLocal(dir)
+	if err != nil {
+		t.Fatalf("OpenLocal reopen: %v", err)
+	}
+	for _, want := range []struct {
+		digest format.Digest
+		data   []byte
+	}{{oldDigest, oldData}, {newDigest, newData}} {
+		got, err := reopened.Get(ctx, want.digest)
+		if err != nil || string(got) != string(want.data) {
+			t.Fatalf("plain store reading %s = %q, %v", want.digest.Short(8), got, err)
+		}
+		ok, err := reopened.Has(ctx, want.digest)
+		if err != nil || !ok {
+			t.Fatalf("Has(%s) = %v, %v", want.digest.Short(8), ok, err)
+		}
+	}
+}

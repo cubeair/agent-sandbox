@@ -110,7 +110,7 @@ func (l *Local) GC(ctx context.Context, keep []format.Digest) (GCResult, error) 
 		if d.IsDir() {
 			return nil
 		}
-		name := strings.TrimSuffix(d.Name(), compressedSuffix)
+		name := strings.TrimSuffix(strings.TrimSuffix(d.Name(), gzipSuffix), zstdSuffix)
 		digest, perr := format.ParseDigest(name)
 		if perr != nil {
 			return nil

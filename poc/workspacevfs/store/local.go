@@ -26,6 +26,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/klauspost/compress/zstd"
+
 	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/format"
 )
 
@@ -42,8 +44,8 @@ const objectDir = "objects"
 type Local struct {
 	root string
 
-	// compress stores objects as gzip frames under the .z suffix. The digest is
-	// still the address of the uncompressed bytes, so a compressed and an
+	// compress stores objects as zstd frames under the .zst suffix. The digest
+	// is still the address of the uncompressed bytes, so a compressed and an
 	// uncompressed store are interchangeable on the wire and in the cache.
 	compress bool
 
@@ -56,7 +58,7 @@ type Local struct {
 
 // LocalOptions configures a local store.
 type LocalOptions struct {
-	// Compress stores each object as an independent gzip frame. Small JSON
+	// Compress stores each object as an independent zstd frame. Small JSON
 	// metadata and repetitive chunks shrink; already-compressed content does
 	// not, and the per-object frame bounds decompression to one read.
 	Compress bool
@@ -86,27 +88,57 @@ func (l *Local) Path(d format.Digest) string {
 	return filepath.Join(l.root, objectDir, d.Short(2), string(d))
 }
 
-// compressedPath returns the file that holds the compressed form of d.
-func (l *Local) compressedPath(d format.Digest) string {
-	return l.Path(d) + compressedSuffix
+// Encodings an object file can use. The suffix keeps the encoding
+// self-describing without risking a collision with raw chunk bytes that happen
+// to start with a magic prefix.
+const (
+	// gzipSuffix marks a gzip frame. Writes use zstd, which decodes several
+	// times faster at a better ratio; gzip stays readable so objects written by
+	// an earlier build keep working.
+	gzipSuffix = ".z"
+	// zstdSuffix marks a zstd frame, the encoding a compressing store writes.
+	zstdSuffix = ".zst"
+)
+
+// zstdCodecs are shared across objects. Both EncodeAll and DecodeAll are safe
+// to call concurrently, and reusing them keeps the per-object allocation out of
+// a restore that reads thousands of small objects.
+var (
+	zstdEncoderOnce sync.Once
+	zstdEncoder     *zstd.Encoder
+	zstdDecoderOnce sync.Once
+	zstdDecoder     *zstd.Decoder
+)
+
+func encoder() *zstd.Encoder {
+	zstdEncoderOnce.Do(func() {
+		zstdEncoder, _ = zstd.NewWriter(nil,
+			zstd.WithEncoderLevel(zstd.SpeedFastest),
+			zstd.WithEncoderConcurrency(1))
+	})
+	return zstdEncoder
 }
 
-// compressedSuffix marks an object file whose bytes are a gzip frame. The
-// suffix keeps the encoding self-describing without risking a collision with
-// raw chunk bytes that happen to start with a magic prefix.
-const compressedSuffix = ".z"
+func decoder() *zstd.Decoder {
+	zstdDecoderOnce.Do(func() {
+		zstdDecoder, _ = zstd.NewReader(nil, zstd.WithDecoderConcurrency(1))
+	})
+	return zstdDecoder
+}
 
-// Get reads and verifies one object, decompressing a compressed frame.
+// Get reads and verifies one object, decompressing whichever encoding is on
+// disk.
 func (l *Local) Get(ctx context.Context, d format.Digest) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	l.reads.Add(1)
-	data, compressed, err := l.readObject(d)
+	data, encoding, err := l.readObject(d)
 	if err != nil {
 		return nil, err
 	}
-	if compressed {
+	switch encoding {
+	case gzipSuffix:
 		zr, zerr := gzip.NewReader(bytes.NewReader(data))
 		if zerr != nil {
 			return nil, fmt.Errorf("%w: object %s: %v", ErrCorruptObject, d, zerr)
@@ -120,6 +152,12 @@ func (l *Local) Get(ctx context.Context, d format.Digest) ([]byte, error) {
 			return nil, fmt.Errorf("%w: object %s: %v", ErrCorruptObject, d, closeErr)
 		}
 		data = raw
+	case zstdSuffix:
+		raw, derr := decoder().DecodeAll(data, nil)
+		if derr != nil {
+			return nil, fmt.Errorf("%w: object %s: %v", ErrCorruptObject, d, derr)
+		}
+		data = raw
 	}
 	if got := format.Sum(data); got != d {
 		return nil, fmt.Errorf("%w: %s hashes to %s", ErrCorruptObject, d, got)
@@ -127,42 +165,30 @@ func (l *Local) Get(ctx context.Context, d format.Digest) ([]byte, error) {
 	return data, nil
 }
 
-// readObject reads whichever encoding is on disk, preferring the raw form.
-func (l *Local) readObject(d format.Digest) ([]byte, bool, error) {
-	data, err := os.ReadFile(l.Path(d))
-	if err == nil {
-		return data, false, nil
+// objectEncodings lists the file suffix of every encoding an object may have,
+// raw first because that is what an uncompressed store writes.
+var objectEncodings = []string{"", gzipSuffix, zstdSuffix}
+
+// readObject reads whichever encoding is on disk and reports which one it was.
+func (l *Local) readObject(d format.Digest) ([]byte, string, error) {
+	for _, encoding := range objectEncodings {
+		data, err := os.ReadFile(l.Path(d) + encoding)
+		if err == nil {
+			return data, encoding, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, "", fmt.Errorf("read object %s: %w", d, err)
+		}
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, false, fmt.Errorf("read object %s: %w", d, err)
-	}
-	compressed, cerr := os.ReadFile(l.compressedPath(d))
-	if cerr == nil {
-		return compressed, true, nil
-	}
-	if errors.Is(cerr, os.ErrNotExist) {
-		return nil, false, fmt.Errorf("%w: %s", ErrNotFound, d)
-	}
-	return nil, false, fmt.Errorf("read object %s: %w", d, cerr)
+	return nil, "", fmt.Errorf("%w: %s", ErrNotFound, d)
 }
 
-// encodeObject returns the bytes to write and whether they are compressed.
-func (l *Local) encodeObject(_ format.Digest, data []byte) ([]byte, bool, error) {
+// encodeObject returns the bytes to write and the suffix they belong under.
+func (l *Local) encodeObject(data []byte) ([]byte, string, error) {
 	if !l.compress {
-		return data, false, nil
+		return data, "", nil
 	}
-	var buf bytes.Buffer
-	zw, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
-	if err != nil {
-		return nil, false, err
-	}
-	if _, err := zw.Write(data); err != nil {
-		return nil, false, err
-	}
-	if err := zw.Close(); err != nil {
-		return nil, false, err
-	}
-	return buf.Bytes(), true, nil
+	return encoder().EncodeAll(data, nil), zstdSuffix, nil
 }
 
 // Put writes one object, verifying that data hashes to d.
@@ -177,16 +203,14 @@ func (l *Local) Put(ctx context.Context, d format.Digest, data []byte) (bool, er
 	if _, err := os.Stat(path); err == nil {
 		return false, nil
 	}
-	if _, err := os.Stat(l.compressedPath(d)); err == nil {
+	if _, err := os.Stat(l.Path(d) + zstdSuffix); err == nil {
 		return false, nil
 	}
-	encoded, compressed, err := l.encodeObject(d, data)
+	encoded, suffix, err := l.encodeObject(data)
 	if err != nil {
 		return false, err
 	}
-	if compressed {
-		path = l.compressedPath(d)
-	}
+	path += suffix
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, fmt.Errorf("create object directory: %w", err)
 	}
@@ -205,8 +229,8 @@ func (l *Local) Has(ctx context.Context, d format.Digest) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	for _, path := range []string{l.Path(d), l.compressedPath(d)} {
-		info, err := os.Stat(path)
+	for _, encoding := range objectEncodings {
+		info, err := os.Stat(l.Path(d) + encoding)
 		if err == nil {
 			return !info.IsDir(), nil
 		}

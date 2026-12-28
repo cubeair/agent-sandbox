@@ -37,7 +37,7 @@ func runSnapshot(ctx context.Context, args []string) error {
 	chunkSize := fs.Int64("chunk-size", format.DefaultChunkSize, "chunk size for files above --small-file-max")
 	smallFileMax := fs.Int64("small-file-max", format.DefaultSmallFileMax, "largest file kept in one chunk")
 	ignoreMTime := fs.Bool("ignore-mtime", false, "store a zero modification time for every entry")
-	compress := fs.Bool("compress", false, "store objects compressed (gzip per object)")
+	compress := fs.Bool("compress", false, "store objects as zstd frames (reads auto-detect the encoding)")
 	parent := fs.String("parent", "", "parent snapshot ID recorded in metadata")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	var exclude stringList
