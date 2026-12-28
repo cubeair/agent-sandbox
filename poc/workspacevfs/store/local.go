@@ -200,11 +200,12 @@ func (l *Local) Put(ctx context.Context, d format.Digest, data []byte) (bool, er
 		return false, fmt.Errorf("%w: refusing to store %s under %s", ErrCorruptObject, got, d)
 	}
 	path := l.Path(d)
-	if _, err := os.Stat(path); err == nil {
-		return false, nil
-	}
-	if _, err := os.Stat(l.Path(d) + zstdSuffix); err == nil {
-		return false, nil
+	// Any encoding satisfies the address: a digest already on disk under .z or
+	// .zst must not be written a second time under the new suffix.
+	for _, encoding := range objectEncodings {
+		if _, err := os.Stat(path + encoding); err == nil {
+			return false, nil
+		}
 	}
 	encoded, suffix, err := l.encodeObject(data)
 	if err != nil {

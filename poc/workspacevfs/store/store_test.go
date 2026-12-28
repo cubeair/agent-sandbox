@@ -15,6 +15,8 @@
 package store
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"os"
@@ -538,5 +540,43 @@ func TestMixedCompressionStore(t *testing.T) {
 		if err != nil || !ok {
 			t.Fatalf("Has(%s) = %v, %v", want.digest.Short(8), ok, err)
 		}
+	}
+}
+
+// TestPutSkipsObjectsStoredInAnotherEncoding guards the "already present"
+// check across encodings: an object written as a gzip frame by an earlier build
+// must not be written a second time as zstd when the store turns compression on.
+func TestPutSkipsObjectsStoredInAnotherEncoding(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	data := []byte("compressed by a previous build\n")
+	d := format.Sum(data)
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, objectDir, d.Short(2)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, objectDir, d.Short(2), string(d))+gzipSuffix, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenLocalWithOptions(dir, LocalOptions{Compress: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := store.Put(ctx, d, data)
+	if err != nil || created {
+		t.Fatalf("Put over a gzip object = %v, %v; want false, nil", created, err)
+	}
+	if _, err := os.Stat(store.Path(d) + zstdSuffix); err == nil {
+		t.Fatal("Put wrote a second copy under .zst")
+	}
+	if got, err := store.Get(ctx, d); err != nil || string(got) != string(data) {
+		t.Fatalf("Get = %q, %v", got, err)
 	}
 }
