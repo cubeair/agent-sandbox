@@ -54,6 +54,7 @@ func run() int {
 	snapshot := fs.String("snapshot", "", "snapshot ID to serve (required)")
 	spool := fs.String("spool", "", "directory for overlay materialization (required)")
 	cacheDir := fs.String("cache", "", "persistent read cache directory (optional)")
+	compress := fs.Bool("compress", false, "store objects as gzip frames (the store layout stays readable either way)")
 	mountpoint := fs.String("mountpoint", "/workspace", "where the VFS is mounted in single-mount mode")
 	sessionRoot := fs.String("session-root", "", "mount one VFS workspace per session below this directory; enables session mode")
 	readyFile := fs.String("ready-file", "", "write a readiness marker here after mount")
@@ -82,7 +83,7 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: create store dir: %v\n", err)
 		return 1
 	}
-	local, err := store.OpenLocal(*storeDir)
+	local, err := store.OpenLocalWithOptions(*storeDir, store.LocalOptions{Compress: *compress})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: open store: %v\n", err)
 		return 1
@@ -111,10 +112,18 @@ func run() int {
 		snapshots = mirror
 		writes = mirror
 	}
+	// A disk cache only pays for itself when a miss is a network round trip.
+	// With a local store the "source" is a read of the same PVC the cache would
+	// write to, so the second copy costs a write and a re-hash per object and
+	// buys nothing; the in-process cache still absorbs repeat reads.
+	diskCacheDir := *cacheDir
+	if *remoteCAS == "" {
+		diskCacheDir = ""
+	}
 	cache, err := store.OpenCache(store.CacheOptions{
 		Source:      source,
 		MemoryBytes: 64 << 20,
-		DiskDir:     *cacheDir,
+		DiskDir:     diskCacheDir,
 		DiskBytes:   512 << 20,
 	})
 	if err != nil {

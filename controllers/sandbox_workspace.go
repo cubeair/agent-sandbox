@@ -141,6 +141,11 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 		"--store=" + workspaceVFSRuntimeDir + "/store",
 		"--spool=" + workspaceVFSLocalDir + "/spool",
 		"--cache=" + workspaceVFSLocalDir + "/cache",
+		// Compression is a property of the VFS store rather than a separate
+		// knob: objects are small and mostly JSON or text, a gzip frame per
+		// object halves the PVC footprint, and the encoding is self-describing
+		// per object, so an existing uncompressed store keeps working.
+		"--compress",
 		fmt.Sprintf("--uid=%d", uid),
 		fmt.Sprintf("--gid=%d", gid),
 		"--allow-other",

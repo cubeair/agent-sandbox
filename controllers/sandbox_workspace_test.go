@@ -98,7 +98,7 @@ func TestApplyWorkspaceVFSInjectsSidecarAndSharedMounts(t *testing.T) {
 		t.Fatalf("sidecar needs a startup probe to gate workload start")
 	}
 	joined := strings.Join(sidecar.Args, " ")
-	for _, want := range []string{"--snapshot=snap-initial", "--uid=1000", "--gid=1001", "--snapshot-on-exit", "--allow-other", "--mountpoint=/workspace", "--spool=" + workspaceVFSLocalDir + "/spool", "--cache=" + workspaceVFSLocalDir + "/cache"} {
+	for _, want := range []string{"--snapshot=snap-initial", "--uid=1000", "--gid=1001", "--snapshot-on-exit", "--allow-other", "--mountpoint=/workspace", "--compress", "--spool=" + workspaceVFSLocalDir + "/spool", "--cache=" + workspaceVFSLocalDir + "/cache"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("sidecar args missing %q: %s", want, joined)
 		}
