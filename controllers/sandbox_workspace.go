@@ -37,8 +37,13 @@ const (
 	workspaceVFSVolumeName      = "workspace-vfs-workspace"
 	workspaceVFSStoreVolumeName = "workspace-vfs-store"
 	workspaceVFSControlVolume   = "workspace-vfs-control"
+	workspaceVFSLocalVolumeName = "workspace-vfs-local"
 	workspaceVFSControlPath     = "/run/ws-vfs"
 	workspaceVFSRuntimeDir      = "/var/lib/ws-vfs"
+	// The spool and cache are pod-local scratch; keeping them on an EmptyDir
+	// avoids putting write amplification and tens of thousands of spool files
+	// on the shared workspace PVC.
+	workspaceVFSLocalDir = "/var/lib/ws-vfs-local"
 )
 
 // ApplyWorkspaceVFS injects the VFS sidecar and shared volumes into a Sandbox
@@ -87,7 +92,7 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 	}
 	for _, volume := range spec.Volumes {
 		switch volume.Name {
-		case workspaceVFSVolumeName, workspaceVFSStoreVolumeName, workspaceVFSControlVolume:
+		case workspaceVFSVolumeName, workspaceVFSStoreVolumeName, workspaceVFSControlVolume, workspaceVFSLocalVolumeName:
 			return fmt.Errorf("volume name %q is reserved for workspace.vfs", volume.Name)
 		}
 	}
@@ -124,12 +129,18 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 				EmptyDir: &corev1.EmptyDirVolumeSource{},
 			},
 		},
+		corev1.Volume{
+			Name: workspaceVFSLocalVolumeName,
+			VolumeSource: corev1.VolumeSource{
+				EmptyDir: &corev1.EmptyDirVolumeSource{},
+			},
+		},
 	)
 
 	args := []string{
 		"--store=" + workspaceVFSRuntimeDir + "/store",
-		"--spool=" + workspaceVFSRuntimeDir + "/spool",
-		"--cache=" + workspaceVFSRuntimeDir + "/cache",
+		"--spool=" + workspaceVFSLocalDir + "/spool",
+		"--cache=" + workspaceVFSLocalDir + "/cache",
 		fmt.Sprintf("--uid=%d", uid),
 		fmt.Sprintf("--gid=%d", gid),
 		"--allow-other",
@@ -209,6 +220,10 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 			{
 				Name:      workspaceVFSControlVolume,
 				MountPath: workspaceVFSControlPath,
+			},
+			{
+				Name:      workspaceVFSLocalVolumeName,
+				MountPath: workspaceVFSLocalDir,
 			},
 			{
 				Name:             workspaceVFSVolumeName,

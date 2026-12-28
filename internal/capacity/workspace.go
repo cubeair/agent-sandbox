@@ -23,13 +23,19 @@ import (
 
 const (
 	// WorkspaceVFSSidecarCPURequestMilli is the sidecar CPU request.
-	WorkspaceVFSSidecarCPURequestMilli int64 = 25
+	WorkspaceVFSSidecarCPURequestMilli int64 = 100
 	// WorkspaceVFSSidecarMemoryRequestBytes is the sidecar memory request.
-	WorkspaceVFSSidecarMemoryRequestBytes int64 = 32 << 20
-	// WorkspaceVFSSidecarCPULimitMilli is the sidecar CPU limit.
-	WorkspaceVFSSidecarCPULimitMilli int64 = 100
-	// WorkspaceVFSSidecarMemoryLimitBytes is the sidecar memory limit.
-	WorkspaceVFSSidecarMemoryLimitBytes int64 = 128 << 20
+	WorkspaceVFSSidecarMemoryRequestBytes int64 = 128 << 20
+	// WorkspaceVFSSidecarCPULimitMilli is the sidecar CPU limit. Snapshotting
+	// hashes and writes workspace content; 100m throttled a 10MB+200-file
+	// snapshot to ~640ms. 300m leaves burst headroom while keeping a 4-member
+	// fanout within a 10-CPU node's admission budget.
+	WorkspaceVFSSidecarCPULimitMilli int64 = 300
+	// WorkspaceVFSSidecarMemoryLimitBytes is the sidecar memory limit. The
+	// process holds a 64MiB memory cache plus snapshot packs and concurrent
+	// chunk buffers; 128MiB caused GC pressure, while 256MiB still fits four
+	// members on a 16GiB node.
+	WorkspaceVFSSidecarMemoryLimitBytes int64 = 256 << 20
 )
 
 // WorkspaceVFSSidecarResources returns the resources the controller injects

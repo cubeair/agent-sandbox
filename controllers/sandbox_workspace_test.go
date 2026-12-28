@@ -83,19 +83,22 @@ func TestApplyWorkspaceVFSInjectsSidecarAndSharedMounts(t *testing.T) {
 		sidecar.SecurityContext.ReadOnlyRootFilesystem == nil || !*sidecar.SecurityContext.ReadOnlyRootFilesystem {
 		t.Fatalf("sidecar security context must be root + read-only root filesystem: %+v", sidecar.SecurityContext)
 	}
-	if len(spec.Volumes) != 3 {
-		t.Fatalf("expected workspace/store/control volumes only (no hostPath), got %+v", spec.Volumes)
+	if len(spec.Volumes) != 4 {
+		t.Fatalf("expected workspace/store/control/local volumes only (no hostPath), got %+v", spec.Volumes)
 	}
 	for _, v := range spec.Volumes {
 		if v.HostPath != nil {
 			t.Fatalf("workspace injection must not add hostPath volume: %+v", v)
+		}
+		if v.Name == workspaceVFSLocalVolumeName && v.EmptyDir == nil {
+			t.Fatalf("local spool/cache volume must be EmptyDir: %+v", v)
 		}
 	}
 	if sidecar.StartupProbe == nil {
 		t.Fatalf("sidecar needs a startup probe to gate workload start")
 	}
 	joined := strings.Join(sidecar.Args, " ")
-	for _, want := range []string{"--snapshot=snap-initial", "--uid=1000", "--gid=1001", "--snapshot-on-exit", "--allow-other", "--mountpoint=/workspace"} {
+	for _, want := range []string{"--snapshot=snap-initial", "--uid=1000", "--gid=1001", "--snapshot-on-exit", "--allow-other", "--mountpoint=/workspace", "--spool=" + workspaceVFSLocalDir + "/spool", "--cache=" + workspaceVFSLocalDir + "/cache"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("sidecar args missing %q: %s", want, joined)
 		}
