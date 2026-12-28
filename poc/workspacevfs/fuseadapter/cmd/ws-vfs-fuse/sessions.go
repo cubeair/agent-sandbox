@@ -16,6 +16,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -118,8 +119,36 @@ type sessionMount struct {
 	volume   *vfs.FS
 	adapter  *fuseadapter.Adapter
 	snapshot string
+	// token is the capability issued by the chamber client at mount time; every
+	// later snapshot/unmount for this session must present it so a process
+	// sharing the pod uid cannot operate on another session's mount.
+	token string
 
 	mu sync.Mutex // serializes snapshots of this session
+}
+
+// errSessionForbidden reports a control request that lacks the session token.
+var errSessionForbidden = errors.New("invalid session token")
+
+// validSessionToken accepts the client-generated capability: 32–64 hex chars.
+func validSessionToken(token string) bool {
+	if len(token) < 32 || len(token) > 128 {
+		return false
+	}
+	for _, r := range token {
+		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func sessionTokenMatches(stored, provided string) bool {
+	if stored == "" || provided == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(stored), []byte(provided)) == 1
 }
 
 // sessionManager mounts a VFS workspace per session below root. The sidecar
@@ -207,10 +236,21 @@ func (m *sessionManager) resolveMountPath(sessionID, mountPath string) (string, 
 // with the requested snapshot at the same path the call is a no-op; remounting
 // with another snapshot or path unmounts the old volume first, which is what a
 // released and recreated session needs.
-func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPath string) (string, error) {
+func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPath, token string) (string, error) {
 	if err := validateSessionID(sessionID); err != nil {
 		return "", err
 	}
+	if !validSessionToken(token) {
+		return "", errSessionForbidden
+	}
+	// Check the existing session's capability before touching the snapshot store,
+	// so a foreign token is refused without side effects.
+	m.mu.Lock()
+	if existing, ok := m.sessions[sessionID]; ok && !sessionTokenMatches(existing.token, token) {
+		m.mu.Unlock()
+		return "", errSessionForbidden
+	}
+	m.mu.Unlock()
 	if snapshot == "" {
 		empty, err := m.emptySnapshot(ctx)
 		if err != nil {
@@ -228,6 +268,10 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPa
 
 	m.mu.Lock()
 	if existing, ok := m.sessions[sessionID]; ok {
+		if !sessionTokenMatches(existing.token, token) {
+			m.mu.Unlock()
+			return "", errSessionForbidden
+		}
 		if existing.snapshot == snapshot && existing.path == path {
 			m.mu.Unlock()
 			return snapshot, nil
@@ -242,7 +286,7 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPa
 		m.mu.Unlock()
 	}
 
-	if err := os.MkdirAll(path, 0o755); err != nil {
+	if err := os.MkdirAll(path, 0o700); err != nil {
 		return "", fmt.Errorf("create session workspace %s: %w", path, err)
 	}
 	volume, err := vfs.Open(ctx, vfs.Options{
@@ -283,12 +327,15 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPa
 		m.mu.Unlock()
 		_ = adapter.Unmount()
 		_ = volume.Close()
+		if !sessionTokenMatches(raced.token, token) {
+			return "", errSessionForbidden
+		}
 		if raced.snapshot == snapshot {
 			return snapshot, nil
 		}
 		return "", fmt.Errorf("session %s was concurrently mounted with snapshot %s", sessionID, raced.snapshot)
 	}
-	m.sessions[sessionID] = &sessionMount{id: sessionID, path: path, volume: volume, adapter: adapter, snapshot: snapshot}
+	m.sessions[sessionID] = &sessionMount{id: sessionID, path: path, volume: volume, adapter: adapter, snapshot: snapshot, token: token}
 	m.mu.Unlock()
 	fmt.Fprintf(os.Stderr, "ws-vfs-fuse: session %s mounted snapshot %s at %s\n", sessionID, snapshot, path)
 	return snapshot, nil
@@ -370,6 +417,18 @@ type sessionRequest struct {
 	SessionID string `json:"session_id"`
 	Snapshot  string `json:"snapshot,omitempty"`
 	MountPath string `json:"mount_path,omitempty"`
+	Token     string `json:"token,omitempty"`
+}
+
+// authorize checks that token owns the mounted session before a control call.
+func (m *sessionManager) authorize(sessionID, token string) bool {
+	m.mu.Lock()
+	session := m.sessions[sessionID]
+	m.mu.Unlock()
+	if session == nil {
+		return false
+	}
+	return sessionTokenMatches(session.token, token)
 }
 
 // startSessionControlServer exposes the per-session mount/snapshot endpoints
@@ -378,10 +437,21 @@ func startSessionControlServer(dir string, mgr *sessionManager) *controlServer {
 	if dir == "" {
 		return nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o770); err != nil {
 		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: create control dir: %v\n", err)
 		return nil
 	}
+	// The sidecar is privileged (root) while the chamber container and its
+	// provider children run as the pod's fsGroup uid. Keep the directory and
+	// socket reachable by that group only, and rely on per-session tokens for
+	// authorization because every provider child shares the chamber uid.
+	var gid = -1
+	if fi, statErr := os.Stat(dir); statErr == nil {
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+			gid = int(st.Gid)
+		}
+	}
+	_ = os.Chmod(dir, 0o770)
 	sock := filepath.Join(dir, controlSocketName)
 	_ = os.Remove(sock)
 	ln, err := net.Listen("unix", sock)
@@ -389,7 +459,10 @@ func startSessionControlServer(dir string, mgr *sessionManager) *controlServer {
 		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: listen control socket: %v\n", err)
 		return nil
 	}
-	_ = os.Chmod(sock, 0o666)
+	if gid >= 0 {
+		_ = os.Chown(sock, -1, gid)
+	}
+	_ = os.Chmod(sock, 0o660)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"mode": "sessions", "sessions": mgr.status()})
@@ -406,9 +479,13 @@ func startSessionControlServer(dir string, mgr *sessionManager) *controlServer {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		defer cancel()
-		snapshot, err := mgr.mount(ctx, req.SessionID, req.Snapshot, req.MountPath)
+		snapshot, err := mgr.mount(ctx, req.SessionID, req.Snapshot, req.MountPath, req.Token)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			status := http.StatusInternalServerError
+			if errors.Is(err, errSessionForbidden) {
+				status = http.StatusForbidden
+			}
+			writeJSON(w, status, map[string]string{"error": err.Error()})
 			return
 		}
 		mountPath, _ := mgr.resolveMountPath(req.SessionID, req.MountPath)
@@ -428,6 +505,10 @@ func startSessionControlServer(dir string, mgr *sessionManager) *controlServer {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if !mgr.authorize(req.SessionID, req.Token) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": errSessionForbidden.Error()})
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 		defer cancel()
 		id, err := mgr.snapshot(ctx, req.SessionID)
@@ -445,6 +526,10 @@ func startSessionControlServer(dir string, mgr *sessionManager) *controlServer {
 		var req sessionRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if !mgr.authorize(req.SessionID, req.Token) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": errSessionForbidden.Error()})
 			return
 		}
 		if err := mgr.unmount(req.SessionID); err != nil {

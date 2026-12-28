@@ -320,7 +320,7 @@ func startControlServer(dir string, svc *snapshotService) *controlServer {
 		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: listen control socket: %v\n", err)
 		return nil
 	}
-	_ = os.Chmod(sock, 0o666)
+	_ = os.Chmod(sock, 0o600)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{
