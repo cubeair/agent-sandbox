@@ -568,7 +568,7 @@ Go 1.27.4, 4 `GOMAXPROCS`):
 | `BenchmarkCacheGetWarm` | 33.6 ns per hit, 0 allocs | mutex + map |
 | `BenchmarkBuildChunking` | 665 MB/s | SHA-256 of 8 MiB plus slicing, 50 allocs |
 
-CPU profile (5.4 s of samples, `poc/workspacevfs/bench/results/20261217/` records
+CPU profile (5.4 s of samples, `work/vfs-sandbox-integration/bench/20261229-vfs-strategy/vfs-pr3-bench-results/20261217/` records
 the same run's report; the raw profile stays outside the repository):
 
 | flat | function |
@@ -790,7 +790,7 @@ Environment: Linux, 4 `GOMAXPROCS` on a 5-vCPU container, Go 1.27.4, 512 MiB dis
 cache, 256 MiB memory cache, workspace on virtiofs. Three repetitions; the
 bracket is `[min, max]` and is omitted when all repetitions agree. "Metadata" is
 the serialized tree and file objects, not the chunks behind them. Raw data:
-`poc/workspacevfs/bench/results/20261217/` (`results.json`, `sessions.csv`,
+`work/vfs-sandbox-integration/bench/20261229-vfs-strategy/vfs-pr3-bench-results/20261217/` (`results.json`, `sessions.csv`,
 `report.md`, `bench.log`). The generated workloads and the snapshot store stay
 outside the repository at `/workspace/bench-final2/wsvfs-bench-1707431157/`.
 
@@ -1024,9 +1024,11 @@ objects a session fetched through a bundle; the default rows are `-`.
    path keeps the comparison honest about what the VFS replaces.
 8. **Benchmark harness.** The runner is `poc/workspacevfs/bench` driven by
    `sandbox-workspace-vfs bench`, not a separate program. The three variants
-   share the session runner, and the raw output of the reported run is committed
-   under `poc/workspacevfs/bench/results/20261217/` so the numbers can be
-   checked without regenerating 7 GB of workload.
+   share the session runner, and the raw output of the reported run lives in
+   the workspace evidence directory
+   `work/vfs-sandbox-integration/bench/20261229-vfs-strategy/vfs-pr3-bench-results/20261217/`
+   (not committed to the repository) so the numbers can be checked without
+   regenerating 7 GB of workload.
 9. **No new dependencies in the main module.** The PoC there is standard
    library only, so `go.mod` and `go.sum` are untouched. `fuseadapter` is a
    separate module and is the only place with third-party code.
@@ -1079,7 +1081,7 @@ Executed in this environment (Linux, 4 `GOMAXPROCS`, Go 1.27.4):
 - CLI smoke: snapshot, stat, ls, cat with read statistics, verify, restore and
   byte comparison, diff
 - the benchmark in section 9, three repetitions, raw data under
-  `poc/workspacevfs/bench/results/20261217/`
+  `work/vfs-sandbox-integration/bench/20261229-vfs-strategy/vfs-pr3-bench-results/20261217/`
 
 Not executed here, and therefore inferred rather than measured:
 
