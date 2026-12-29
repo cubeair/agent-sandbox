@@ -49,7 +49,7 @@ const (
 // ApplyWorkspaceVFS injects the VFS sidecar and shared volumes into a Sandbox
 // PodSpec when spec.workspace.vfs is set. The workload containers keep their
 // existing security context; only the trusted sidecar mounts FUSE.
-func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) error {
+func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox, trustedImage string) error {
 	if sandbox == nil || sandbox.Spec.Workspace == nil || sandbox.Spec.Workspace.VFS == nil {
 		return nil
 	}
@@ -65,6 +65,16 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 	}
 	if vfs.Image == "" {
 		return fmt.Errorf("workspace.vfs.image is required")
+	}
+	// The sidecar runs privileged, so the image must never be tenant-chosen: the
+	// controller only ever runs the image it was started with, and a CR naming
+	// anything else is rejected instead of silently trusted.
+	trusted := strings.TrimSpace(trustedImage)
+	if trusted == "" {
+		return fmt.Errorf("workspace.vfs requires the controller to be started with --workspace-vfs-image")
+	}
+	if vfs.Image != trusted {
+		return fmt.Errorf("workspace.vfs.image %q does not match the controller workspace VFS image %q", vfs.Image, trusted)
 	}
 	if vfs.RemoteCAS != "" {
 		parsed, err := url.Parse(vfs.RemoteCAS)
@@ -180,7 +190,7 @@ func ApplyWorkspaceVFS(spec *corev1.PodSpec, sandbox *sandboxv1beta1.Sandbox) er
 	binary := []string{"/bin/sh", "-c", "test -f " + workspaceVFSControlPath + "/ready"}
 	sidecar := corev1.Container{
 		Name:            WorkspaceVFSSidecarName,
-		Image:           vfs.Image,
+		Image:           trusted,
 		ImagePullPolicy: corev1.PullIfNotPresent,
 		Command:         []string{"/usr/local/bin/ws-vfs-fuse"},
 		Args:            args,

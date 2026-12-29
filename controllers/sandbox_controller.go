@@ -359,6 +359,12 @@ type SandboxReconciler struct {
 	// that declares neither. See applyEphemeralStorageDefault.
 	PodEphemeralStorage *resource.Quantity
 
+	// WorkspaceVFSImage is the only image this controller runs as the privileged
+	// workspace VFS sidecar, set from --workspace-vfs-image. Empty rejects every
+	// Sandbox that asks for spec.workspace.vfs, because a tenant-selected image
+	// in a privileged container would be cluster-level escalation.
+	WorkspaceVFSImage string
+
 	// WriteBehindWindow, when > 0, defers this controller's RECOVERABLE
 	// metadata-only write — the pod label/annotation reconciliation patch —
 	// via RequeueAfter: the reconcile pass
@@ -2522,7 +2528,7 @@ func (r *SandboxReconciler) reconcilePod(ctx context.Context, sandbox *sandboxv1
 		})
 	}
 	mutatedSpec.Volumes = MergeVolumeClaimVolumes(mutatedSpec.Volumes, pvcVolumes)
-	if err := ApplyWorkspaceVFS(mutatedSpec, sandbox); err != nil {
+	if err := ApplyWorkspaceVFS(mutatedSpec, sandbox, r.WorkspaceVFSImage); err != nil {
 		return nil, 0, fmt.Errorf("apply workspace VFS: %w", err)
 	}
 	pod = &corev1.Pod{

@@ -61,7 +61,7 @@ func TestApplyWorkspaceVFSInjectsSidecarAndSharedMounts(t *testing.T) {
 			Command: []string{"sh", "-c", "cat /workspaces/hello"},
 		}},
 	}
-	if err := ApplyWorkspaceVFS(spec, sandbox); err != nil {
+	if err := ApplyWorkspaceVFS(spec, sandbox, "wsvfs-runtime:phase1"); err != nil {
 		t.Fatalf("ApplyWorkspaceVFS: %v", err)
 	}
 	if len(spec.InitContainers) != 1 {
@@ -160,7 +160,7 @@ func TestApplyWorkspaceVFSLiteralClaimAndRejectsBadConfig(t *testing.T) {
 	sandbox := workspaceTestSandbox()
 	sandbox.Spec.VolumeClaimTemplates = nil
 	spec := &corev1.PodSpec{Containers: []corev1.Container{{Name: "chamber"}}}
-	if err := ApplyWorkspaceVFS(spec, sandbox); err != nil {
+	if err := ApplyWorkspaceVFS(spec, sandbox, "wsvfs-runtime:phase1"); err != nil {
 		t.Fatalf("ApplyWorkspaceVFS: %v", err)
 	}
 	for _, v := range spec.Volumes {
@@ -195,7 +195,7 @@ func TestApplyWorkspaceVFSLiteralClaimAndRejectsBadConfig(t *testing.T) {
 			s := workspaceTestSandbox()
 			spec := &corev1.PodSpec{Containers: []corev1.Container{{Name: "chamber"}}}
 			tc.mutate(s, spec)
-			if err := ApplyWorkspaceVFS(spec, s); err == nil {
+			if err := ApplyWorkspaceVFS(spec, s, "wsvfs-runtime:phase1"); err == nil {
 				t.Fatalf("expected error for %s", tc.name)
 			}
 		})
@@ -205,7 +205,7 @@ func TestApplyWorkspaceVFSLiteralClaimAndRejectsBadConfig(t *testing.T) {
 	roSandbox := workspaceTestSandbox()
 	roSandbox.Spec.Workspace.VFS.ReadOnly = true
 	roSpec := &corev1.PodSpec{Containers: []corev1.Container{{Name: "chamber"}}}
-	if err := ApplyWorkspaceVFS(roSpec, roSandbox); err != nil {
+	if err := ApplyWorkspaceVFS(roSpec, roSandbox, "wsvfs-runtime:phase1"); err != nil {
 		t.Fatalf("read-only ApplyWorkspaceVFS: %v", err)
 	}
 	if !strings.Contains(strings.Join(roSpec.InitContainers[0].Args, " "), "--read-only") {
@@ -216,7 +216,7 @@ func TestApplyWorkspaceVFSLiteralClaimAndRejectsBadConfig(t *testing.T) {
 	remoteSandbox := workspaceTestSandbox()
 	remoteSandbox.Spec.Workspace.VFS.RemoteCAS = "http://cas.air.svc:9100"
 	remoteSpec := &corev1.PodSpec{Containers: []corev1.Container{{Name: "chamber"}}}
-	if err := ApplyWorkspaceVFS(remoteSpec, remoteSandbox); err != nil {
+	if err := ApplyWorkspaceVFS(remoteSpec, remoteSandbox, "wsvfs-runtime:phase1"); err != nil {
 		t.Fatalf("remote CAS ApplyWorkspaceVFS: %v", err)
 	}
 	if !strings.Contains(strings.Join(remoteSpec.InitContainers[0].Args, " "), "--remote-cas=http://cas.air.svc:9100") {
@@ -225,7 +225,7 @@ func TestApplyWorkspaceVFSLiteralClaimAndRejectsBadConfig(t *testing.T) {
 
 	// Nil workspace leaves the PodSpec untouched.
 	plain := &corev1.PodSpec{Containers: []corev1.Container{{Name: "chamber"}}}
-	if err := ApplyWorkspaceVFS(plain, &sandboxv1beta1.Sandbox{}); err != nil {
+	if err := ApplyWorkspaceVFS(plain, &sandboxv1beta1.Sandbox{}, "wsvfs-runtime:phase1"); err != nil {
 		t.Fatalf("nil workspace: %v", err)
 	}
 	if len(plain.InitContainers) != 0 || len(plain.Volumes) != 0 {
@@ -290,5 +290,27 @@ func TestComputeWorkspaceStatus(t *testing.T) {
 	preserved := ComputeWorkspaceStatus(sandbox, nil, got)
 	if preserved.SavedSnapshot != "snap-next" {
 		t.Fatalf("saved snapshot lost: %+v", preserved)
+	}
+}
+
+// The sidecar runs privileged, so its image must never be tenant-selected: the
+// CR may only name the image the controller was started with.
+func TestApplyWorkspaceVFSRejectsTenantSelectedSidecarImage(t *testing.T) {
+	sandbox := workspaceTestSandbox()
+	spec := &corev1.PodSpec{Containers: []corev1.Container{{Name: "chamber"}}}
+
+	sandbox.Spec.Workspace.VFS.Image = "evil/root:latest"
+	if err := ApplyWorkspaceVFS(spec, sandbox, "wsvfs-runtime:phase1"); err == nil ||
+		!strings.Contains(err.Error(), "does not match") {
+		t.Fatalf("mismatched image err = %v", err)
+	}
+	if len(spec.InitContainers) != 0 {
+		t.Fatalf("a rejected Sandbox must not get a sidecar")
+	}
+
+	sandbox.Spec.Workspace.VFS.Image = "wsvfs-runtime:phase1"
+	if err := ApplyWorkspaceVFS(spec, sandbox, ""); err == nil ||
+		!strings.Contains(err.Error(), "--workspace-vfs-image") {
+		t.Fatalf("controller without a trusted image err = %v", err)
 	}
 }

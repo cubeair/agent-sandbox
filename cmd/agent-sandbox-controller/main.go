@@ -93,6 +93,7 @@ func main() {
 	var capacityOvercommitFactor float64
 	var capacityAdmissionPolicy string
 	var sandboxEphemeralStorage string
+	var workspaceVFSImage string
 	var terminationProbePeriod int
 	var sandboxClaimWarmCandidateGracePeriod time.Duration
 	var sandboxWarmPoolReadinessGracePeriod time.Duration
@@ -202,6 +203,10 @@ func main() {
 		"Default ephemeral-storage request and limit written to every container of a Sandbox Pod that declares "+
 			"neither. Empty or 0 disables it. A container with no limit can fill the Node's disk, so this is the "+
 			"floor for templates that do not set one; a container that declares either value is left untouched.")
+	flag.StringVar(&workspaceVFSImage, "workspace-vfs-image", "",
+		"The only image this controller runs as the privileged workspace VFS sidecar. A Sandbox asking for "+
+			"spec.workspace.vfs must name this exact image; empty rejects every such Sandbox, because a "+
+			"tenant-selected image in a privileged container would be cluster-level escalation.")
 	flag.IntVar(&terminationProbePeriod, "sandbox-termination-probe-period", termination.DefaultProbePeriod,
 		"Deletions of a template at the shortest termination grace period before the controller spends one "+
 			"30s deletion to check whether the workload has grown to need the time again. Must be positive.")
@@ -603,6 +608,7 @@ func main() {
 		ClusterDomain:       clusterDomain,
 		WriteBehindWindow:   sandboxWriteBehindWindow,
 		PodEphemeralStorage: podEphemeralStorage,
+		WorkspaceVFSImage:   workspaceVFSImage,
 		Capacity:            capacityGate,
 		WatchTemplates:      extensions,
 		Termination: termination.NewLearner(termination.Options{
