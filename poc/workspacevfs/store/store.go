@@ -31,7 +31,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
@@ -143,25 +142,4 @@ func syncDir(dir string) {
 	}
 	defer f.Close()
 	_ = f.Sync()
-}
-
-// ReadAllLimited reads a file of at most limit bytes. A larger file is reported
-// as corrupt rather than allocated.
-func ReadAllLimited(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	if info, err := f.Stat(); err == nil && info.Size() > limit {
-		return nil, fmt.Errorf("%w: %s is %d bytes, limit is %d", ErrCorruptObject, path, info.Size(), limit)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("%w: %s exceeds %d bytes", ErrCorruptObject, path, limit)
-	}
-	return data, nil
 }

@@ -48,7 +48,6 @@ type SnapshotMeta struct {
 	Source      string    `json:"source,omitempty"`
 	Parent      string    `json:"parent,omitempty"`
 	DurationMs  int64     `json:"durationMs,omitempty"`
-	BuildBytes  int64     `json:"buildBytes,omitempty"`
 	ToolVersion string    `json:"toolVersion,omitempty"`
 }
 

@@ -53,9 +53,9 @@ const (
 
 	// CompressionNone means chunks are stored verbatim. Random access needs
 	// offsets that do not depend on earlier bytes, so a compressed chunk would
-	// have to be decompressed whole anyway. Store-level gzip frames are not
-	// recorded here: the encoding is self-describing per object, so a snapshot
-	// keeps its ID whether it lands in a plain or a compressing store.
+	// have to be decompressed whole anyway. Store-level compressed frames are
+	// not recorded here: the encoding is self-describing per object, so a
+	// snapshot keeps its ID whether it lands in a plain or a compressing store.
 	CompressionNone = "none"
 
 	// DefaultChunkSize slices files larger than DefaultSmallFileMax.

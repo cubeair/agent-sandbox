@@ -691,21 +691,3 @@ func directorySize(dir string) int64 {
 	}
 	return total
 }
-func VariantName(variant Variant) string {
-	switch variant {
-	case VariantFull:
-		return "A full restore"
-	case VariantOnDemand:
-		return "B on-demand"
-	case VariantAdaptive:
-		return "C adaptive"
-	case VariantColdstart:
-		return "H cold start"
-	case VariantAuto:
-		return "auto restore/on-demand"
-	case VariantPrewarm:
-		return "W prewarm"
-	default:
-		return string(variant)
-	}
-}

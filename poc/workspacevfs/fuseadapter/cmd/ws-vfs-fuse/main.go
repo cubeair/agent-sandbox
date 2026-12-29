@@ -54,7 +54,7 @@ func run() int {
 	snapshot := fs.String("snapshot", "", "snapshot ID to serve (required)")
 	spool := fs.String("spool", "", "directory for overlay materialization (required)")
 	cacheDir := fs.String("cache", "", "persistent read cache directory (optional)")
-	compress := fs.Bool("compress", false, "store objects as gzip frames (the store layout stays readable either way)")
+	compress := fs.Bool("compress", false, "store objects as compressed zstd frames (the store layout stays readable either way)")
 	mountpoint := fs.String("mountpoint", "/workspace", "where the VFS is mounted in single-mount mode")
 	sessionRoot := fs.String("session-root", "", "mount one VFS workspace per session below this directory; enables session mode")
 	readyFile := fs.String("ready-file", "", "write a readiness marker here after mount")
@@ -121,10 +121,11 @@ func run() int {
 		diskCacheDir = ""
 	}
 	cache, err := store.OpenCache(store.CacheOptions{
-		Source:      source,
-		MemoryBytes: 64 << 20,
-		DiskDir:     diskCacheDir,
-		DiskBytes:   512 << 20,
+		Source:         source,
+		MemoryBytes:    64 << 20,
+		DiskDir:        diskCacheDir,
+		DiskBytes:      512 << 20,
+		VerifyDiskRead: true,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: open cache: %v\n", err)

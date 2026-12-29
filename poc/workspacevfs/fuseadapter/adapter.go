@@ -243,9 +243,3 @@ func (a *Adapter) Server() Server {
 func (a *Adapter) InodeCount() int {
 	return a.state.inodes.size()
 }
-
-// Reload would swap the mounted snapshot. It is not implemented yet: a swap has
-// to invalidate every cached attribute and entry, which is a separate change.
-func (a *Adapter) Reload(_ context.Context, snapshotID string) error {
-	return fmt.Errorf("%w: reloading to snapshot %q", ErrUnsupported, snapshotID)
-}

@@ -63,16 +63,6 @@ func TestUnmountBeforeMount(t *testing.T) {
 	}
 }
 
-func TestReloadIsNotImplemented(t *testing.T) {
-	adapter, err := New(Config{Provider: newFakeProvider()})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	if err := adapter.Reload(context.Background(), "snap"); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("Reload = %v, want ErrUnsupported", err)
-	}
-}
-
 func TestInodeCountTracksPaths(t *testing.T) {
 	adapter, err := New(Config{Provider: newFakeProvider()})
 	if err != nil {

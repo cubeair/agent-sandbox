@@ -43,7 +43,6 @@ type CacheStats struct {
 	FetchErrors      int64 `json:"fetchErrors"`
 	L1Bytes          int64 `json:"l1Bytes"`
 	L2Bytes          int64 `json:"l2Bytes"`
-	Retained         int   `json:"retained"`
 }
 
 // CacheOptions configures the two cache levels. A zero MemoryBytes or an empty
@@ -62,10 +61,12 @@ type CacheOptions struct {
 	// DiskBytes bounds the persistent cache.
 	DiskBytes int64
 
-	// VerifyDiskRead re-hashes objects read from DiskDir. It is on by default
-	// because a cache file can be truncated by a crash or a full disk, and
-	// returning those bytes would silently corrupt a read. Turning it off
-	// trades correctness assurance for time on fast local disks.
+	// VerifyDiskRead re-hashes objects read from DiskDir. The bool zero value
+	// is false, so production entrypoints that enable DiskDir (ws-vfs-fuse, the
+	// sandbox-workspace-vfs CLI, the benchmark runner) set it true: a cache file
+	// can be truncated by a crash or a full disk, and returning those bytes
+	// would silently corrupt a read. Turning it off trades correctness
+	// assurance for time on fast local disks.
 	VerifyDiskRead bool
 
 	// Retries is how many extra attempts a missing object gets before the read
@@ -93,7 +94,6 @@ type Cache struct {
 	retries     int
 	backoff     time.Duration
 	verify      bool
-	closed      atomic.Bool
 	packsMu     sync.RWMutex
 	packs       map[format.Digest]packRef
 	packDigests map[format.Digest]struct{}
@@ -250,20 +250,11 @@ func (c *Cache) Stats() CacheStats {
 	}
 }
 
-// Close releases the cache. It is safe to call more than once.
+// Close releases the cache. It is safe to call more than once. Both cache
+// levels release their memory with the Cache value, so there is nothing to
+// flush; the method stays for callers that defer it.
 func (c *Cache) Close() error {
-	if c.closed.Swap(true) {
-		return nil
-	}
 	return nil
-}
-
-// Prefetch fetches an object into the cache and discards the result. The error
-// is returned so a caller can count prefetch failures; a foreground read must
-// never depend on it.
-func (c *Cache) Prefetch(ctx context.Context, d format.Digest) error {
-	_, _, err := c.Get(ctx, d)
-	return err
 }
 
 // Contains reports whether d is already in either cache level, without reading

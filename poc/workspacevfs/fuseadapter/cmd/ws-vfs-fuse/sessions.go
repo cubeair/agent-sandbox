@@ -125,13 +125,17 @@ type sessionMount struct {
 	// sharing the pod uid cannot operate on another session's mount.
 	token string
 
-	mu sync.Mutex // serializes snapshots of this session
+	mu sync.Mutex // serializes snapshots and unmount of this session
+	// closed is set once unmount starts tearing the session down; snapshots
+	// that win the lock before it see false and finish first, later ones fail.
+	closed bool
 }
 
 // errSessionForbidden reports a control request that lacks the session token.
 var errSessionForbidden = errors.New("invalid session token")
 
-// validSessionToken accepts the client-generated capability: 32–64 hex chars.
+// validSessionToken accepts the client-generated capability: 32–128 lowercase
+// hex chars (16–64 bytes).
 func validSessionToken(token string) bool {
 	if len(token) < 32 || len(token) > 128 {
 		return false
@@ -162,9 +166,8 @@ type sessionManager struct {
 	mu       sync.Mutex
 	sessions map[string]*sessionMount
 
-	emptyOnce sync.Once
-	emptyID   string
-	emptyErr  error
+	emptyMu sync.Mutex
+	emptyID string
 }
 
 func newSessionManager(opts sessionOptions) *sessionManager {
@@ -187,26 +190,29 @@ func validateSessionID(id string) error {
 }
 
 // emptySnapshot returns the snapshot ID of an empty tree, creating it in the
-// store once. A session with no checkpoint starts from this base.
+// store once. A session with no checkpoint starts from this base. Only success
+// is cached: a build that fails (for example because the first caller's context
+// was cancelled) must be retried by the next mount.
 func (m *sessionManager) emptySnapshot(ctx context.Context) (string, error) {
-	m.emptyOnce.Do(func() {
-		dir, err := os.MkdirTemp(m.opts.spool, ".empty-session-")
-		if err != nil {
-			m.emptyErr = err
-			return
-		}
-		defer os.RemoveAll(dir)
-		result, err := vfs.Build(ctx, m.opts.snapshots, m.opts.writes, dir, vfs.BuildOptions{
-			Source: "empty session workspace",
-		})
-		if err != nil {
-			m.emptyErr = err
-			return
-		}
-		m.emptyID = result.ID.String()
-		fmt.Fprintf(os.Stderr, "ws-vfs-fuse: empty session snapshot %s\n", m.emptyID)
+	m.emptyMu.Lock()
+	defer m.emptyMu.Unlock()
+	if m.emptyID != "" {
+		return m.emptyID, nil
+	}
+	dir, err := os.MkdirTemp(m.opts.spool, ".empty-session-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	result, err := vfs.Build(ctx, m.opts.snapshots, m.opts.writes, dir, vfs.BuildOptions{
+		Source: "empty session workspace",
 	})
-	return m.emptyID, m.emptyErr
+	if err != nil {
+		return "", err
+	}
+	m.emptyID = result.ID.String()
+	fmt.Fprintf(os.Stderr, "ws-vfs-fuse: empty session snapshot %s\n", m.emptyID)
+	return m.emptyID, nil
 }
 
 // resolveMountPath picks the directory a session is mounted at. The default is
@@ -268,7 +274,8 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPa
 	}
 
 	m.mu.Lock()
-	if existing, ok := m.sessions[sessionID]; ok {
+	existing, ok := m.sessions[sessionID]
+	if ok {
 		if !sessionTokenMatches(existing.token, token) {
 			m.mu.Unlock()
 			return "", errSessionForbidden
@@ -278,13 +285,12 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPa
 			return snapshot, nil
 		}
 		delete(m.sessions, sessionID)
-		m.mu.Unlock()
+	}
+	m.mu.Unlock()
+	if ok {
 		if err := unmountSession(existing); err != nil {
 			return "", err
 		}
-		m.mu.Lock()
-	} else {
-		m.mu.Unlock()
 	}
 
 	if err := os.MkdirAll(path, 0o700); err != nil {
@@ -340,17 +346,20 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPa
 
 	m.mu.Lock()
 	if raced, ok := m.sessions[sessionID]; ok {
-		// Another mount request won the race; drop this duplicate volume.
+		// Read the winner's fields under the lock: snapshot() updates
+		// raced.snapshot under the same lock.
+		racedToken, racedSnapshot := raced.token, raced.snapshot
 		m.mu.Unlock()
+		// Another mount request won the race; drop this duplicate volume.
 		_ = adapter.Unmount()
 		_ = volume.Close()
-		if !sessionTokenMatches(raced.token, token) {
+		if !sessionTokenMatches(racedToken, token) {
 			return "", errSessionForbidden
 		}
-		if raced.snapshot == snapshot {
+		if racedSnapshot == snapshot {
 			return snapshot, nil
 		}
-		return "", fmt.Errorf("session %s was concurrently mounted with snapshot %s", sessionID, raced.snapshot)
+		return "", fmt.Errorf("session %s was concurrently mounted with snapshot %s", sessionID, racedSnapshot)
 	}
 	m.sessions[sessionID] = &sessionMount{id: sessionID, path: path, volume: volume, adapter: adapter, snapshot: snapshot, token: token, spoolDir: spoolDir}
 	cleanupSpool = false
@@ -363,15 +372,16 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPa
 // the tree changed, reports the file-level diff against the previous snapshot.
 // The diff lets the caller derive per-turn artifacts without a separate
 // version-control layer inside the mounted workspace.
-func (m *sessionManager) snapshot(ctx context.Context, sessionID string, keepBase bool) (string, []vfs.FileChange, error) {
-	m.mu.Lock()
-	session := m.sessions[sessionID]
-	m.mu.Unlock()
-	if session == nil {
-		return "", nil, fmt.Errorf("session %s is not mounted", sessionID)
+func (m *sessionManager) snapshot(ctx context.Context, sessionID, token string, keepBase bool) (string, []vfs.FileChange, error) {
+	session, err := m.authorizedSession(sessionID, token)
+	if err != nil {
+		return "", nil, err
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
+	if session.closed {
+		return "", nil, fmt.Errorf("session %s is unmounted", sessionID)
+	}
 	// Read the base after taking the session lock: a snapshot that waited here
 	// already advanced it, so the diff covers exactly this turn.
 	m.mu.Lock()
@@ -384,9 +394,14 @@ func (m *sessionManager) snapshot(ctx context.Context, sessionID string, keepBas
 	id := result.ID.String()
 	changes := []vfs.FileChange{}
 	if base != "" && base != id && format.Digest(base).Valid() {
-		changes, err = vfs.DiffFiles(ctx, m.opts.snapshots, m.opts.cache, format.Digest(base), result.ID)
-		if err != nil {
-			return "", nil, fmt.Errorf("diff snapshot %s..%s: %w", base, id, err)
+		diff, derr := vfs.DiffFiles(ctx, m.opts.snapshots, m.opts.cache, format.Digest(base), result.ID)
+		if derr != nil {
+			// The snapshot is already committed and the volume has advanced its
+			// base, so failing the call would hide a valid ID and leave the next
+			// diff stuck on the same broken base. Report no changes instead.
+			fmt.Fprintf(os.Stderr, "ws-vfs-fuse: warning: session %s diff %s..%s failed: %v\n", sessionID, base, id, derr)
+		} else if diff != nil {
+			changes = diff
 		}
 	}
 	if !keepBase {
@@ -401,22 +416,43 @@ func (m *sessionManager) snapshot(ctx context.Context, sessionID string, keepBas
 }
 
 // unmount detaches a session and closes its volume. The directory itself is
-// kept because it is the mountpoint the workload path points at.
-func (m *sessionManager) unmount(sessionID string) error {
+// kept because it is the mountpoint the workload path points at. The token
+// check and removal happen under one lock so a stale token can never detach a
+// session that was remounted with a different capability.
+func (m *sessionManager) unmount(sessionID, token string) error {
 	m.mu.Lock()
 	session := m.sessions[sessionID]
+	if session == nil || !sessionTokenMatches(session.token, token) {
+		m.mu.Unlock()
+		return errSessionForbidden
+	}
 	delete(m.sessions, sessionID)
 	m.mu.Unlock()
-	if session == nil {
-		return nil
-	}
 	return unmountSession(session)
 }
 
+// unmountSession marks the session closed and releases its resources while
+// holding the session lock, so a snapshot already in flight finishes before the
+// volume is closed and a later snapshot fails cleanly instead of racing close.
 func unmountSession(session *sessionMount) error {
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if session.closed {
+		return nil
+	}
+	session.closed = true
 	err := session.adapter.Unmount()
 	if srv := session.adapter.Server(); srv != nil {
-		srv.Wait()
+		done := make(chan struct{})
+		go func() {
+			srv.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			fmt.Fprintf(os.Stderr, "ws-vfs-fuse: warning: session %s timed out waiting for FUSE server to stop\n", session.id)
+		}
 	}
 	closeErr := session.volume.Close()
 	if session.spoolDir != "" {
@@ -431,14 +467,15 @@ func unmountSession(session *sessionMount) error {
 // shutdown detaches every mounted session.
 func (m *sessionManager) shutdown() {
 	m.mu.Lock()
-	ids := make([]string, 0, len(m.sessions))
-	for id := range m.sessions {
-		ids = append(ids, id)
+	sessions := make([]*sessionMount, 0, len(m.sessions))
+	for id, session := range m.sessions {
+		sessions = append(sessions, session)
+		delete(m.sessions, id)
 	}
 	m.mu.Unlock()
-	sort.Strings(ids)
-	for _, id := range ids {
-		_ = m.unmount(id)
+	sort.Slice(sessions, func(i, j int) bool { return sessions[i].id < sessions[j].id })
+	for _, session := range sessions {
+		_ = unmountSession(session)
 	}
 }
 
@@ -462,15 +499,23 @@ type sessionRequest struct {
 	KeepBase bool `json:"keep_base,omitempty"`
 }
 
+// authorizedSession looks up a mounted session and verifies its token under
+// one manager lock, so a request authorized for one mount cannot act on a
+// replacement mounted later with a different token.
+func (m *sessionManager) authorizedSession(sessionID, token string) (*sessionMount, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	session := m.sessions[sessionID]
+	if session == nil || !sessionTokenMatches(session.token, token) {
+		return nil, errSessionForbidden
+	}
+	return session, nil
+}
+
 // authorize checks that token owns the mounted session before a control call.
 func (m *sessionManager) authorize(sessionID, token string) bool {
-	m.mu.Lock()
-	session := m.sessions[sessionID]
-	m.mu.Unlock()
-	if session == nil {
-		return false
-	}
-	return sessionTokenMatches(session.token, token)
+	session, err := m.authorizedSession(sessionID, token)
+	return err == nil && session != nil
 }
 
 // startSessionControlServer exposes the per-session mount/snapshot endpoints
@@ -547,15 +592,15 @@ func startSessionControlServer(dir string, mgr *sessionManager) *controlServer {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if !mgr.authorize(req.SessionID, req.Token) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": errSessionForbidden.Error()})
-			return
-		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 		defer cancel()
-		id, changes, err := mgr.snapshot(ctx, req.SessionID, req.KeepBase)
+		id, changes, err := mgr.snapshot(ctx, req.SessionID, req.Token, req.KeepBase)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			status := http.StatusInternalServerError
+			if errors.Is(err, errSessionForbidden) {
+				status = http.StatusForbidden
+			}
+			writeJSON(w, status, map[string]string{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -574,12 +619,12 @@ func startSessionControlServer(dir string, mgr *sessionManager) *controlServer {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if !mgr.authorize(req.SessionID, req.Token) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": errSessionForbidden.Error()})
-			return
-		}
-		if err := mgr.unmount(req.SessionID); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		if err := mgr.unmount(req.SessionID, req.Token); err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, errSessionForbidden) {
+				status = http.StatusForbidden
+			}
+			writeJSON(w, status, map[string]string{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"session_id": req.SessionID})
@@ -593,11 +638,11 @@ func startSessionControlServer(dir string, mgr *sessionManager) *controlServer {
 	return &controlServer{listener: ln, server: srv}
 }
 
-// snapshotSkip mirrors the legacy tar workspace snapshot's exclusions. Git
-// metadata and the provider's own dot-directories are never part of a workspace
-// snapshot (chamber re-initialises git on restore). Inside the provider scratch
-// only the resumable dsh state is kept: the rest holds credentials, tmp spill
-// and regenerated node_modules that must not reach the shared snapshot store.
+// snapshotSkip mirrors the legacy tar workspace snapshot's exclusions. The VFS
+// session does not create .git; it is excluded defensively together with the
+// provider's own dot-directories so none of them reach the shared snapshot
+// store. Inside the provider scratch only the resumable dsh state is kept: the
+// rest holds credentials, tmp spill and regenerated node_modules.
 func snapshotSkip(rel string, _ bool) bool {
 	switch rel {
 	case ".git", ".codex", ".pi", ".dsh":

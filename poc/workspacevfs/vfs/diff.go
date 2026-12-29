@@ -40,43 +40,63 @@ func DiffFiles(ctx context.Context, snapshots store.SnapshotStore, objects *stor
 	if base == next {
 		return changes, nil
 	}
-	baseSnapshot, err := snapshots.LoadSnapshot(ctx, base)
+	baseRoot, nextRoot, err := loadDiffRoots(ctx, snapshots, objects, base, next)
 	if err != nil {
-		return nil, fmt.Errorf("load base snapshot: %w", err)
-	}
-	nextSnapshot, err := snapshots.LoadSnapshot(ctx, next)
-	if err != nil {
-		return nil, fmt.Errorf("load next snapshot: %w", err)
-	}
-	if baseSnapshot.ChunkSize != nextSnapshot.ChunkSize || baseSnapshot.SmallFileMax != nextSnapshot.SmallFileMax {
-		return nil, fmt.Errorf("%w: snapshots were written with different chunk layouts", ErrUnsupported)
-	}
-	packs := append(append([]format.Digest{}, baseSnapshot.Packs...), nextSnapshot.Packs...)
-	if err := objects.AddPacks(ctx, packs); err != nil {
-		return nil, fmt.Errorf("load snapshot packs: %w", err)
-	}
-	if err := diffFileTrees(ctx, objects, baseSnapshot.Root, nextSnapshot.Root, "", &changes); err != nil {
 		return nil, err
 	}
-	sort.Slice(changes, func(i, j int) bool { return changes[i].Path < changes[j].Path })
+	if err := diffFileTrees(ctx, objects, baseRoot, nextRoot, "", &changes); err != nil {
+		return nil, err
+	}
+	sort.SliceStable(changes, func(i, j int) bool {
+		if changes[i].Path != changes[j].Path {
+			return changes[i].Path < changes[j].Path
+		}
+		return changes[i].Status < changes[j].Status
+	})
 	return changes, nil
 }
 
-// diffFileTrees walks two trees like diffTrees but records file-level changes
-// only. A type change between a directory and a file expands the directory so
-// every file below it is reported on the side it belongs to.
-func diffFileTrees(ctx context.Context, objects *store.Cache, base, next format.Digest, prefix string, out *[]FileChange) error {
-	if base == next {
-		return nil
+// loadDiffRoots loads two snapshot headers, verifies they share one chunk
+// layout, and registers both snapshots' packs on the cache so the tree walk can
+// read every object through it.
+func loadDiffRoots(ctx context.Context, snapshots store.SnapshotStore, objects *store.Cache, base, next format.Digest) (format.Digest, format.Digest, error) {
+	baseSnapshot, err := snapshots.LoadSnapshot(ctx, base)
+	if err != nil {
+		return "", "", fmt.Errorf("load base snapshot: %w", err)
 	}
+	nextSnapshot, err := snapshots.LoadSnapshot(ctx, next)
+	if err != nil {
+		return "", "", fmt.Errorf("load next snapshot: %w", err)
+	}
+	if baseSnapshot.ChunkSize != nextSnapshot.ChunkSize || baseSnapshot.SmallFileMax != nextSnapshot.SmallFileMax {
+		return "", "", fmt.Errorf("%w: snapshots were written with different chunk layouts", ErrUnsupported)
+	}
+	packs := append(append([]format.Digest{}, baseSnapshot.Packs...), nextSnapshot.Packs...)
+	if err := objects.AddPacks(ctx, packs); err != nil {
+		return "", "", fmt.Errorf("load snapshot packs: %w", err)
+	}
+	return baseSnapshot.Root, nextSnapshot.Root, nil
+}
+
+// loadTreePair decodes two tree objects and returns their entries indexed by
+// name plus the sorted union of names. Callers use it only when the two digests
+// differ; equal subtrees are pruned before this point.
+func loadTreePair(ctx context.Context, objects *store.Cache, base, next format.Digest) (map[string]format.Entry, map[string]format.Entry, []string, error) {
 	baseTree, err := loadTreeObject(ctx, objects, base)
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
 	nextTree, err := loadTreeObject(ctx, objects, next)
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
+	baseEntries, nextEntries, names := indexTreePair(baseTree, nextTree)
+	return baseEntries, nextEntries, names, nil
+}
+
+// indexTreePair indexes both trees and returns every name either side lists,
+// sorted once so both diffs process names deterministically.
+func indexTreePair(base, next *format.Tree) (map[string]format.Entry, map[string]format.Entry, []string) {
 	index := func(tree *format.Tree) map[string]format.Entry {
 		entries := make(map[string]format.Entry, len(tree.Entries))
 		for _, entry := range tree.Entries {
@@ -84,8 +104,8 @@ func diffFileTrees(ctx context.Context, objects *store.Cache, base, next format.
 		}
 		return entries
 	}
-	baseEntries := index(baseTree)
-	nextEntries := index(nextTree)
+	baseEntries := index(base)
+	nextEntries := index(next)
 	names := make([]string, 0, len(baseEntries)+len(nextEntries))
 	seen := make(map[string]struct{}, len(baseEntries)+len(nextEntries))
 	for name := range baseEntries {
@@ -98,6 +118,21 @@ func diffFileTrees(ctx context.Context, objects *store.Cache, base, next format.
 		}
 	}
 	slices.Sort(names)
+	return baseEntries, nextEntries, names
+}
+
+// diffFileTrees walks two trees like diffTrees but records file-level changes
+// only. A type change between a directory and a file expands the directory so
+// every file below it is reported on the side it belongs to. A change between
+// two non-directory kinds (file<->symlink) is reported as one modification.
+func diffFileTrees(ctx context.Context, objects *store.Cache, base, next format.Digest, prefix string, out *[]FileChange) error {
+	if base == next {
+		return nil
+	}
+	baseEntries, nextEntries, names, err := loadTreePair(ctx, objects, base, next)
+	if err != nil {
+		return err
+	}
 
 	for _, name := range names {
 		rel := joinPath(prefix, name)
@@ -113,6 +148,10 @@ func diffFileTrees(ctx context.Context, objects *store.Cache, base, next format.
 				return err
 			}
 		case before.Type != after.Type:
+			if before.Type != format.TypeDir && after.Type != format.TypeDir {
+				*out = append(*out, FileChange{Path: rel, Status: "M"})
+				continue
+			}
 			if err := collectFiles(ctx, objects, before, rel, "D", out); err != nil {
 				return err
 			}
@@ -176,22 +215,11 @@ type DiffResult struct {
 // directory that differs, no matter how much file content changed.
 func Diff(ctx context.Context, snapshots store.SnapshotStore, objects *store.Cache, base, next format.Digest) (DiffResult, error) {
 	result := DiffResult{}
-	baseSnapshot, err := snapshots.LoadSnapshot(ctx, base)
+	baseRoot, nextRoot, err := loadDiffRoots(ctx, snapshots, objects, base, next)
 	if err != nil {
-		return result, fmt.Errorf("load base snapshot: %w", err)
+		return result, err
 	}
-	nextSnapshot, err := snapshots.LoadSnapshot(ctx, next)
-	if err != nil {
-		return result, fmt.Errorf("load next snapshot: %w", err)
-	}
-	if baseSnapshot.ChunkSize != nextSnapshot.ChunkSize || baseSnapshot.SmallFileMax != nextSnapshot.SmallFileMax {
-		return result, fmt.Errorf("%w: snapshots were written with different chunk layouts", ErrUnsupported)
-	}
-	packs := append(append([]format.Digest{}, baseSnapshot.Packs...), nextSnapshot.Packs...)
-	if err := objects.AddPacks(ctx, packs); err != nil {
-		return result, fmt.Errorf("load snapshot packs: %w", err)
-	}
-	if err := diffTrees(ctx, objects, baseSnapshot.Root, nextSnapshot.Root, "", &result); err != nil {
+	if err := diffTrees(ctx, objects, baseRoot, nextRoot, "", &result); err != nil {
 		return result, err
 	}
 	slices.Sort(result.Added)
@@ -207,35 +235,10 @@ func diffTrees(ctx context.Context, objects *store.Cache, base, next format.Dige
 	if base == next {
 		return nil
 	}
-	baseTree, err := loadTreeObject(ctx, objects, base)
+	baseEntries, nextEntries, names, err := loadTreePair(ctx, objects, base, next)
 	if err != nil {
 		return err
 	}
-	nextTree, err := loadTreeObject(ctx, objects, next)
-	if err != nil {
-		return err
-	}
-	index := func(tree *format.Tree) map[string]format.Entry {
-		out := make(map[string]format.Entry, len(tree.Entries))
-		for _, entry := range tree.Entries {
-			out[entry.Name] = entry
-		}
-		return out
-	}
-	baseEntries := index(baseTree)
-	nextEntries := index(nextTree)
-	names := make([]string, 0, len(baseEntries)+len(nextEntries))
-	seen := make(map[string]struct{}, len(baseEntries)+len(nextEntries))
-	for name := range baseEntries {
-		names = append(names, name)
-		seen[name] = struct{}{}
-	}
-	for name := range nextEntries {
-		if _, ok := seen[name]; !ok {
-			names = append(names, name)
-		}
-	}
-	slices.Sort(names)
 
 	for _, name := range names {
 		rel := joinPath(prefix, name)
