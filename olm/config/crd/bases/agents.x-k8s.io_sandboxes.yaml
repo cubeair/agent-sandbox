@@ -4119,6 +4119,36 @@ spec:
                   rule: self.all(a, !has(a.metadata) || !has(a.metadata.name) || self.exists_one(b,
                     has(b.metadata) && has(b.metadata.name) && b.metadata.name ==
                     a.metadata.name))
+              workspace:
+                properties:
+                  vfs:
+                    properties:
+                      image:
+                        minLength: 1
+                        type: string
+                      mountPath:
+                        default: /workspace
+                        pattern: ^/
+                        type: string
+                      readOnly:
+                        type: boolean
+                      remoteCas:
+                        pattern: ^https?://
+                        type: string
+                      sessionMode:
+                        type: boolean
+                      snapshot:
+                        type: string
+                      snapshotOnExit:
+                        type: boolean
+                      storeClaimName:
+                        minLength: 1
+                        type: string
+                    required:
+                    - image
+                    - storeClaimName
+                    type: object
+                type: object
             required:
             - podTemplate
             type: object
@@ -4129,6 +4159,8 @@ spec:
                 oldSelf.volumeClaimTemplates)
           status:
             properties:
+              blueprintHash:
+                type: string
               conditions:
                 items:
                   properties:
@@ -4165,6 +4197,21 @@ spec:
                   - type
                   type: object
                 type: array
+              effectiveImages:
+                items:
+                  properties:
+                    image:
+                      type: string
+                    imageID:
+                      type: string
+                    init:
+                      type: boolean
+                    name:
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
               nodeName:
                 type: string
               podIPs:
@@ -4177,6 +4224,15 @@ spec:
                 type: string
               serviceFQDN:
                 type: string
+              workspace:
+                properties:
+                  initialSnapshot:
+                    type: string
+                  phase:
+                    type: string
+                  savedSnapshot:
+                    type: string
+                type: object
             type: object
         required:
         - spec

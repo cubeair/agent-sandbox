@@ -40,17 +40,19 @@ type WarmPoolSizeMetricKey struct {
 
 // WarmPoolCollector is a custom Prometheus collector that dynamically fetches warm pool sizes.
 type WarmPoolCollector struct {
-	client client.Client
-	logger logr.Logger
-	desc   *prometheus.Desc
+	client              client.Client
+	logger              logr.Logger
+	desc                *prometheus.Desc
+	capacityLimitedDesc *prometheus.Desc
 }
 
 // NewWarmPoolCollector initializes a WarmPoolCollector.
 func NewWarmPoolCollector(c client.Client, logger logr.Logger) *WarmPoolCollector {
 	return &WarmPoolCollector{
-		client: c,
-		logger: logger,
-		desc:   AgentSandboxWarmPoolSizeDesc,
+		client:              c,
+		logger:              logger,
+		desc:                AgentSandboxWarmPoolSizeDesc,
+		capacityLimitedDesc: AgentSandboxWarmPoolCapacityLimitedDesc,
 	}
 }
 
@@ -69,6 +71,7 @@ func RegisterWarmPoolCollector(c client.Client, logger logr.Logger) {
 // Describe sends the metric descriptor to the channel.
 func (c *WarmPoolCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.desc
+	ch <- c.capacityLimitedDesc
 }
 
 // Collect fetches warm pools and sandboxes, calculates labels, and sends metrics to the channel.
@@ -106,6 +109,18 @@ func (c *WarmPoolCollector) Collect(ch chan<- prometheus.Metric) {
 			Template:  pool.Spec.TemplateRef.Name,
 			UID:       pool.UID,
 		}
+
+		limited := 0.0
+		if condition := meta.FindStatusCondition(pool.Status.Conditions, extensionsv1beta1.SandboxWarmPoolConditionCapacityLimited); condition != nil && condition.Status == metav1.ConditionTrue {
+			limited = 1
+		}
+		ch <- prometheus.MustNewConstMetric(
+			AgentSandboxWarmPoolCapacityLimitedDesc,
+			prometheus.GaugeValue,
+			limited,
+			pool.Namespace,
+			pool.Name,
+		)
 
 		// Pre-populate counts map with zero entries for every status.
 		for _, status := range statuses {

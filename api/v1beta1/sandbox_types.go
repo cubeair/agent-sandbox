@@ -106,6 +106,38 @@ const (
 	// suspended (i.e., intentional action by the user to suspend the Sandbox).
 	SandboxReasonSuspended = "SandboxSuspended"
 
+	// SandboxConditionPodIssue reports a concrete backing Pod problem that the
+	// generic Ready/Finished reasons do not distinguish. It is present only
+	// while the issue exists and is removed once the issue resolves.
+	SandboxConditionPodIssue ConditionType = "PodIssue"
+	// SandboxReasonPodIssueEvicted is the PodIssue=True reason when the Pod was evicted.
+	SandboxReasonPodIssueEvicted = "Evicted"
+	// SandboxReasonPodIssueImagePullFailed is the PodIssue=True reason when a
+	// container cannot pull or resolve its image.
+	SandboxReasonPodIssueImagePullFailed = "ImagePullFailed"
+	// SandboxReasonPodIssueCrashLoopBackOff is the PodIssue=True reason when a
+	// container is waiting in CrashLoopBackOff.
+	SandboxReasonPodIssueCrashLoopBackOff = "CrashLoopBackOff"
+	// SandboxReasonPodIssueContainerStartFailed is the PodIssue=True reason for
+	// other container waiting reasons that prevent a container from starting.
+	SandboxReasonPodIssueContainerStartFailed = "ContainerStartFailed"
+
+	// SandboxConditionTemplateUpToDate reports whether a Sandbox created from
+	// a SandboxTemplate still matches that template's current SandboxBlueprint.
+	// It is set only for Sandboxes carrying the SandboxTemplateRefAnnotation,
+	// and is absent otherwise. False does not trigger an automatic rebuild of
+	// an existing Sandbox; it makes template drift observable.
+	SandboxConditionTemplateUpToDate ConditionType = "TemplateUpToDate"
+	// SandboxReasonTemplateCurrent is the TemplateUpToDate=True reason: the
+	// Sandbox's blueprint hash matches the current SandboxTemplate.
+	SandboxReasonTemplateCurrent = "TemplateCurrent"
+	// SandboxReasonTemplateChanged is the TemplateUpToDate=False reason: the
+	// current SandboxTemplate's blueprint differs from the Sandbox's.
+	SandboxReasonTemplateChanged = "TemplateChanged"
+	// SandboxReasonTemplateNotFound is the TemplateUpToDate=False reason: the
+	// referenced SandboxTemplate no longer exists.
+	SandboxReasonTemplateNotFound = "TemplateNotFound"
+
 	// SandboxConditionPodScheduled mirrors the backing Pod's PodScheduled
 	// condition so consumers can see why a Sandbox is not scheduled (e.g.
 	// Unschedulable, SchedulingGated) without reading the Pod. The Pod
@@ -155,6 +187,30 @@ const (
 	// Teardown of its underlying resources may still be pending (see Lifecycle).
 	SandboxReasonExpired = "SandboxExpired"
 
+	// SandboxConditionCapacityAvailable reports whether the controller admitted
+	// this Sandbox against the cluster capacity budget. The budget is the sum of
+	// the schedulable Nodes' allocatable CPU and memory, less what Pods that do
+	// not back a Sandbox already reserve.
+	//
+	// While the condition is False the Sandbox has no backing Pod. The controller
+	// keeps the Sandbox in a queue ordered by creation time and retries it with a
+	// growing delay, and a capacity change on a Node or the deletion of another
+	// Sandbox retries it immediately.
+	SandboxConditionCapacityAvailable ConditionType = "CapacityAvailable"
+	// SandboxReasonSufficientCapacity indicates the Sandbox was admitted and its
+	// share of the budget is reserved.
+	SandboxReasonSufficientCapacity = "SufficientCapacity"
+	// SandboxReasonInsufficientCapacity is a CapacityAvailable=False and
+	// Ready=False reason: the Sandboxes created before this one, together with
+	// this one, declare more CPU or memory than the budget allows. The message
+	// reports the request, the admitted total, the budget, and the queue position.
+	SandboxReasonInsufficientCapacity = "InsufficientCapacity"
+	// SandboxReasonMissingLimits is a CapacityAvailable=False reason: a container
+	// in the Pod template sets no CPU or memory limit, so the Sandbox declares no
+	// upper bound and cannot be admitted. Setting both limits for every container
+	// clears the condition.
+	SandboxReasonMissingLimits = "MissingLimits"
+
 	// SandboxPodNameAnnotation is the annotation used to track the pod name adopted from a warm pool.
 	// Deprecated: New Sandboxes use their own name for the backing pod while non-empty legacy annotations may still be honored.
 	SandboxPodNameAnnotation = "agents.x-k8s.io/pod-name"
@@ -190,6 +246,11 @@ const (
 	// SandboxUIDLabel identifies the Sandbox incarnation backing a Pod.
 	// Controller-managed Services select Pods using this label.
 	SandboxUIDLabel = "agents.x-k8s.io/sandbox-uid"
+	// SandboxCleanupFinalizer keeps a deleted Sandbox around until the
+	// controller has deleted its Pod. The Pod's termination grace period is
+	// fixed when the Pod is created, so this is what lets the controller delete
+	// it with a grace period that fits the workload instead of the 30s default.
+	SandboxCleanupFinalizer = "agents.x-k8s.io/sandbox-cleanup"
 )
 
 type PodMetadata struct {
@@ -358,6 +419,11 @@ type SandboxBlueprint struct {
 	// +required
 	PodTemplate PodTemplate `json:"podTemplate"`
 
+	// workspace configures an externally managed workspace filesystem for the
+	// Sandbox. Nil preserves the default sandbox behavior.
+	// +optional
+	Workspace *WorkspaceSpec `json:"workspace,omitempty"`
+
 	// volumeClaimTemplates is a list of claims that the sandbox pod is allowed to reference.
 	// When creating a sandbox, PVCs will be created from these templates.
 	// Every claim in this list must have at least one matching access mode with a provisioner volume.
@@ -479,6 +545,26 @@ type Lifecycle struct {
 	ShutdownPolicy *ShutdownPolicy `json:"shutdownPolicy,omitempty"`
 }
 
+// SandboxContainerImage reports a container image requested by the Sandbox
+// PodTemplate and the image ID the kubelet resolved for it.
+type SandboxContainerImage struct {
+	// name is the container name.
+	Name string `json:"name"`
+
+	// image is the image reference requested in the Pod template.
+	// +optional
+	Image string `json:"image,omitempty"`
+
+	// imageID is the resolved image ID reported by the kubelet, for example a
+	// digest-qualified reference.
+	// +optional
+	ImageID string `json:"imageID,omitempty"`
+
+	// init is true when this entry describes an init container.
+	// +optional
+	Init bool `json:"init,omitempty"`
+}
+
 // SandboxStatus defines the observed state of Sandbox.
 type SandboxStatus struct {
 	// serviceFQDN that is valid for default cluster settings
@@ -513,6 +599,24 @@ type SandboxStatus struct {
 	// Like podIPs, it is cleared whenever the pod is absent (e.g. while suspended).
 	// +optional
 	NodeName string `json:"nodeName,omitempty"`
+
+	// blueprintHash is a stable hash of spec.sandboxBlueprint describing this
+	// Sandbox's effective workload blueprint. For Sandboxes created from a
+	// SandboxTemplate it matches the template's blueprint hash used by the
+	// staleness checks (agents.x-k8s.io/sandbox-template-ref-hash label).
+	// +optional
+	BlueprintHash string `json:"blueprintHash,omitempty"`
+
+	// effectiveImages lists the images the backing Pod resolved (including
+	// init containers) once the kubelet reports them. It is cleared whenever
+	// the backing Pod is absent, like podIPs and nodeName.
+	// +optional
+	EffectiveImages []SandboxContainerImage `json:"effectiveImages,omitempty"`
+
+	// workspace reports the observed VFS workspace state when spec.workspace.vfs
+	// is configured.
+	// +optional
+	Workspace *WorkspaceStatus `json:"workspace,omitempty"`
 }
 
 // +genclient
