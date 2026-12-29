@@ -29,7 +29,9 @@ const (
 	// WorkspaceVFSSidecarCPULimitMilli is the sidecar CPU limit. Snapshotting
 	// hashes and writes workspace content; 100m throttled a 10MB+200-file
 	// snapshot to ~640ms. 300m leaves burst headroom while keeping a 4-member
-	// fanout within a 10-CPU node's admission budget.
+	// fanout within a 10-CPU node's admission budget: the template already
+	// admits 3 x 2000m plus the workbench pod, and 4 members at 2200m no longer
+	// fit (measured: 4th claim InsufficientCapacity at 500m).
 	WorkspaceVFSSidecarCPULimitMilli int64 = 300
 	// WorkspaceVFSSidecarMemoryLimitBytes is the sidecar memory limit. The
 	// process holds a 64MiB memory cache plus snapshot packs and concurrent

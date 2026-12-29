@@ -149,7 +149,10 @@ func (l *Local) SaveSnapshot(ctx context.Context, snapshot *format.Snapshot, met
 	if err != nil {
 		return "", false, fmt.Errorf("encode snapshot metadata: %w", err)
 	}
-	if err := WriteAtomic(filepath.Join(dir, snapshotMetaName), append(metaData, '\n'), 0o644); err != nil {
+	// The meta side file is diagnostic and not part of the snapshot identity:
+	// losing its last write never breaks a restore, so skip the fsync that the
+	// header needs on the per-turn snapshot hot path.
+	if err := WriteAtomicNoSync(filepath.Join(dir, snapshotMetaName), append(metaData, '\n'), 0o644); err != nil {
 		return "", false, err
 	}
 	return id, true, nil
