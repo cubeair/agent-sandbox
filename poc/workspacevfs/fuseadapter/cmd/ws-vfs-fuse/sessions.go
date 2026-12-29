@@ -359,27 +359,45 @@ func (m *sessionManager) mount(ctx context.Context, sessionID, snapshot, mountPa
 	return snapshot, nil
 }
 
-// snapshot commits the session workspace as a new immutable snapshot.
-func (m *sessionManager) snapshot(ctx context.Context, sessionID string) (string, error) {
+// snapshot commits the session workspace as a new immutable snapshot and, when
+// the tree changed, reports the file-level diff against the previous snapshot.
+// The diff lets the caller derive per-turn artifacts without a separate
+// version-control layer inside the mounted workspace.
+func (m *sessionManager) snapshot(ctx context.Context, sessionID string, keepBase bool) (string, []vfs.FileChange, error) {
 	m.mu.Lock()
 	session := m.sessions[sessionID]
 	m.mu.Unlock()
 	if session == nil {
-		return "", fmt.Errorf("session %s is not mounted", sessionID)
+		return "", nil, fmt.Errorf("session %s is not mounted", sessionID)
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
+	// Read the base after taking the session lock: a snapshot that waited here
+	// already advanced it, so the diff covers exactly this turn.
+	m.mu.Lock()
+	base := session.snapshot
+	m.mu.Unlock()
 	result, err := session.volume.Snapshot(ctx)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	id := result.ID.String()
-	m.mu.Lock()
-	session.snapshot = id
-	m.mu.Unlock()
-	fmt.Fprintf(os.Stderr, "ws-vfs-fuse: session %s saved snapshot %s files=%d dirs=%d bytes=%d\n",
-		sessionID, id, result.Stats.Files, result.Stats.Dirs, result.Stats.Bytes)
-	return id, nil
+	changes := []vfs.FileChange{}
+	if base != "" && base != id && format.Digest(base).Valid() {
+		changes, err = vfs.DiffFiles(ctx, m.opts.snapshots, m.opts.cache, format.Digest(base), result.ID)
+		if err != nil {
+			return "", nil, fmt.Errorf("diff snapshot %s..%s: %w", base, id, err)
+		}
+	}
+	if !keepBase {
+		m.mu.Lock()
+		session.snapshot = id
+		m.mu.Unlock()
+	}
+	fmt.Fprintf(os.Stderr, "ws-vfs-fuse: session %s saved snapshot %s files=%d dirs=%d bytes=%d changes=%d keep_base=%t duration_ms=%.1f\n",
+		sessionID, id, result.Stats.Files, result.Stats.Dirs, result.Stats.Bytes, len(changes), keepBase,
+		float64(result.Duration.Microseconds())/1000.0)
+	return id, changes, nil
 }
 
 // unmount detaches a session and closes its volume. The directory itself is
@@ -439,6 +457,9 @@ type sessionRequest struct {
 	Snapshot  string `json:"snapshot,omitempty"`
 	MountPath string `json:"mount_path,omitempty"`
 	Token     string `json:"token,omitempty"`
+	// KeepBase keeps the diff baseline unchanged (used by best-effort snapshots
+	// of failed turns so their files still show up as changes next collect).
+	KeepBase bool `json:"keep_base,omitempty"`
 }
 
 // authorize checks that token owns the mounted session before a control call.
@@ -532,12 +553,16 @@ func startSessionControlServer(dir string, mgr *sessionManager) *controlServer {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 		defer cancel()
-		id, err := mgr.snapshot(ctx, req.SessionID)
+		id, changes, err := mgr.snapshot(ctx, req.SessionID, req.KeepBase)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"session_id": req.SessionID, "snapshot": id})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"session_id": req.SessionID,
+			"snapshot":   id,
+			"changes":    changes,
+		})
 	})
 	mux.HandleFunc("/sessions/unmount", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
