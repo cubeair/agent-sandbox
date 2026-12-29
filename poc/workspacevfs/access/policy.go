@@ -520,7 +520,7 @@ func (s *Session) buildPlan(ctx context.Context) Plan {
 			continue
 		}
 		if s.cfg.Mode == ModeAuto && s.pool != nil {
-			s.pool.enqueue(prefetchJob{path: item.path, blocks: item.blocks, bytes: item.bytes, grade: 2})
+			s.pool.enqueue(prefetchJob{path: item.path, blocks: item.blocks, bytes: item.bytes})
 		}
 		files++
 		bytes += item.bytes
@@ -824,7 +824,7 @@ func (s *Session) maybePrefetchSuccessor(path string) {
 		if alreadyRead || alreadyPrefetched {
 			continue
 		}
-		if !s.pool.enqueueWithin(prefetchJob{path: edge.To, bytes: size, grade: 1}, s.cfg.AffinityBudgetBytes) {
+		if !s.pool.enqueueWithin(prefetchJob{path: edge.To, bytes: size}, s.cfg.AffinityBudgetBytes) {
 			continue
 		}
 	}
@@ -1177,7 +1177,6 @@ type prefetchJob struct {
 	path   string
 	blocks []uint32
 	bytes  int64
-	grade  uint8
 }
 
 // prefetcher runs jobs with a bounded worker pool. It never blocks a caller

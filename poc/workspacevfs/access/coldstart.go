@@ -396,7 +396,7 @@ func (s *Session) buildColdstart(ctx context.Context) {
 	}
 	pool := s.ensurePool(ctx)
 	for _, item := range items {
-		pool.enqueueWithin(prefetchJob{path: item.Path, blocks: item.Blocks, bytes: item.Bytes, grade: 2}, budget)
+		pool.enqueueWithin(prefetchJob{path: item.Path, blocks: item.Blocks, bytes: item.Bytes}, budget)
 	}
 }
 

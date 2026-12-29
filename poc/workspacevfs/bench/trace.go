@@ -34,7 +34,6 @@ const (
 	TraceSparse   TraceKind = "T1"
 	TraceFullScan TraceKind = "T2"
 	TraceRepeat   TraceKind = "T3"
-	TraceNone     TraceKind = "none"
 )
 
 // Op is one traced operation. Traces are data: the runner reads them and the

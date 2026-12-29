@@ -16,14 +16,12 @@ package nfsmount
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 
 	gonfs "github.com/willscott/go-nfs"
 
 	wops "sigs.k8s.io/agent-sandbox/poc/workspacevfs/fuseadapter/ops"
-	"sigs.k8s.io/agent-sandbox/poc/workspacevfs/vfs"
 )
 
 // statusOf turns an ops error into the NFS status a handler returns directly.
@@ -104,15 +102,5 @@ func osPathError(op, path string, err error) error {
 		return &os.PathError{Op: op, Path: path, Err: fs.ErrExist}
 	default:
 		return &os.PathError{Op: op, Path: path, Err: err}
-	}
-}
-
-// unsupportedError is the error a refused metadata change returns. The
-// wrapped text explains what the caller tried; the status is what the client
-// actually sees.
-func unsupportedError(what string) error {
-	return &gonfs.NFSStatusError{
-		NFSStatus:  gonfs.NFSStatusNotSupp,
-		WrappedErr: fmt.Errorf("%s: %w", what, vfs.ErrUnsupported),
 	}
 }

@@ -92,7 +92,6 @@ func (f *FS) open(ctx context.Context, p string, flag int, perm os.FileMode) (*H
 		fs:       f,
 		node:     n,
 		path:     rel,
-		flag:     flag,
 		readable: readable,
 		writable: writable,
 		append:   flag&os.O_APPEND != 0,
@@ -198,7 +197,6 @@ type Handle struct {
 	fs   *FS
 	node *node
 	path string
-	flag int
 
 	mu       sync.Mutex
 	off      int64
